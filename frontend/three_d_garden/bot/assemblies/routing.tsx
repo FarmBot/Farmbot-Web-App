@@ -194,6 +194,7 @@ const YRouting = React.memo((props: RoutingAssemblyProps) => {
       beamLength={config.beamLength}
       botSizeY={config.botSizeY}
       kitVersion={version.number}
+      x={x}
       y={y}
       positionRef={props.positionRef}
       position={[
@@ -217,6 +218,7 @@ const ZRouting = React.memo((props: RoutingAssemblyProps) => {
       botSizeY={config.botSizeY}
       botSizeZ={config.botSizeZ}
       negativeZ={config.negativeZ}
+      x={x}
       y={y}
       z={z}
       positionRef={props.positionRef}
