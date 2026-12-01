@@ -5,9 +5,10 @@ import {
   buildXAxisBeltPath, buildYAxisBeltPath, buildZAxisBeltPath,
   buildBeltGeometry, XAxisBelt, XAxisBeltPair, YAxisBelt, ZAxisBelt,
   xAxisBeltPairPropsEqual, xAxisBeltPropsEqual, yAxisBeltPropsEqual,
+  zAxisBeltPropsEqual,
 } from "../belts";
 import { BufferAttribute, BufferGeometry, Vector3 } from "three";
-import { BeltPath } from "../belt_path";
+import { BeltPath, InvalidBeltPathError } from "../belt_path";
 import { MutableBeltGeometry } from "../components/mutable_routing_geometry";
 import * as components from "../../components";
 
@@ -133,6 +134,86 @@ describe("belts", () => {
       ...pair,
       positions: [[1, 2, 3], [4, 5, 6]],
     })).toBeTruthy();
+  });
+
+  it.each([yAxisBeltPropsEqual, zAxisBeltPropsEqual])(
+    "compares frame belt offsets independently of movement", compare => {
+      const props = {
+        beamLength: 1500,
+        botSizeY: 1230,
+        botSizeZ: 500,
+        negativeZ: true,
+        x: 100,
+        y: 200,
+        z: -100,
+        position: [71, -100, 599] as [number, number, number],
+        positionRef: { current: { x: 300, y: 200, z: -100 } },
+      };
+      expect(compare(props, { ...props })).toBeTruthy();
+      expect(compare(props, {
+        ...props, x: 200, position: [171, -100, 599],
+      })).toBeTruthy();
+      expect(compare(props, {
+        ...props, position: [72, -100, 599],
+      })).toBeFalsy();
+      expect(compare(props, {
+        ...props, position: [71, -99, 599],
+      })).toBeFalsy();
+      expect(compare(props, {
+        ...props, position: [71, -100, 600],
+      })).toBeFalsy();
+    });
+
+  it("compares static Z belt positions", () => {
+    const props = {
+      botSizeY: 1230,
+      botSizeZ: 500,
+      negativeZ: true,
+      x: 100,
+      y: 200,
+      z: -100,
+      position: [71, -100, 599] as [number, number, number],
+    };
+    expect(zAxisBeltPropsEqual(props, { ...props })).toBeTruthy();
+    expect(zAxisBeltPropsEqual(props, {
+      ...props, position: [72, -100, 599],
+    })).toBeFalsy();
+  });
+
+  it.each([
+    new InvalidBeltPathError("Invalid route"),
+    new Error("Unexpected geometry failure"),
+  ])("retries failed frame updates: %s", error => {
+    const callbacks: Parameters<typeof useFrame>[0][] = [];
+    (useFrame as jest.Mock).mockImplementation(
+      (callback: Parameters<typeof useFrame>[0]) => {
+        callbacks.push(callback);
+      });
+    const positionRef = { current: { x: 300, y: 0, z: 0 } };
+    const { unmount } = render(<XAxisBelt
+      name={"x1Belt"} position={[4, 5, 6]} positionRef={positionRef}
+      length={2987} x={300} columnLength={500} />);
+    const update = jest.spyOn(MutableBeltGeometry.prototype, "update")
+      .mockImplementationOnce(() => { throw error; });
+    const frame = () => act(() => callbacks.forEach(callback =>
+      callback({} as never, 0)));
+    try {
+      positionRef.current = { x: 301, y: 0, z: 0 };
+      if (error instanceof InvalidBeltPathError) {
+        expect(frame).not.toThrow();
+      } else {
+        expect(frame).toThrow(error);
+      }
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(frame).not.toThrow();
+      expect(update).toHaveBeenCalledTimes(2);
+      frame();
+      expect(update).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      update.mockRestore();
+      (useFrame as jest.Mock).mockReset();
+    }
   });
 
   it("releases geometry on replacement and unmount", () => {

@@ -2,7 +2,7 @@ let mockResponse = Promise.resolve({ data: { version: "1.1.1" } });
 
 import React from "react";
 import axios from "axios";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { bot } from "../../../__test_support__/fake_state/bot";
 import { fetchOsUpdateVersion, OsUpdateButton } from "../os_update_button";
 import { OsUpdateButtonProps } from "../interfaces";
@@ -168,21 +168,24 @@ describe("<OsUpdateButton />", () => {
   });
 
   it("fetches releases from API", async () => {
-    console.error = jest.fn();
-    jest.clearAllMocks();
     API.setBaseUrl("");
     const p = fakeProps();
     const dispatch = jest.fn();
-    p.dispatch = mockDispatch(dispatch);
+    const outerDispatch = mockDispatch(dispatch);
+    p.dispatch = outerDispatch;
     p.bot.hardware.informational_settings.target = "rpi";
     render(<OsUpdateButton {...p} />);
-    fireEvent.pointerEnter(screen.getByRole("button"));
+    await act(async () => {
+      fireEvent.pointerEnter(screen.getByRole("button"));
+      await outerDispatch.mock.results[0].value;
+    });
+    expect(axios.get).toHaveBeenCalledTimes(1);
     expect(axios.get).toHaveBeenCalledWith(
       "http://localhost/api/releases?platform=rpi");
-    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
       type: Actions.FETCH_OS_UPDATE_INFO_OK, payload: { version: "1.1.1" },
-    }));
-    await waitFor(() => expect(console.error).not.toHaveBeenCalled());
+    });
   });
 
   it("calls checkUpdates", () => {

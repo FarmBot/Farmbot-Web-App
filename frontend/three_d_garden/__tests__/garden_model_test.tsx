@@ -710,7 +710,7 @@ describe("<GardenModel />", () => {
     expect(findPlantInstanceNodes(wrapper).length).toEqual(2);
   });
 
-  it("keeps the perspective camera unchanged in section view", () => {
+  it("keeps the perspective camera unchanged in section view", async () => {
     const getCameraFromUrlParamsSpy = jest
       .spyOn(cameraModule, "getCameraFromUrlParams")
       .mockReturnValue({
@@ -729,7 +729,12 @@ describe("<GardenModel />", () => {
     const camera = wrapper.root.findAll(node => node.props.name == "camera")[0];
     const cutFaces = wrapper.root.findAll(node =>
       node.props.name == "section-cut-faces")[0];
-    const sceneObjects = wrapper.root.findByProps({ name: "scene-objects" });
+    await waitFor(() =>
+      expect(wrapper.root.findAllByProps({ name: "scene-objects" }).length)
+        .toBeGreaterThan(0));
+    const sceneObjects = wrapper.root.findAllByProps({
+      name: "scene-objects",
+    })[0];
     const bedSupports = wrapper.root.findByProps({ name: "bed-supports" });
     const controls = wrapper.root.findByType(OrbitControls);
 
