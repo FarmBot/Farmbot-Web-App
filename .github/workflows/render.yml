@@ -80,30 +80,11 @@ jobs:
             playwright-apt-${{ steps.playwright_apt_cache_key.outputs.platform }}-
 
       - name: Configure Playwright apt download cache
-        run: |
-          sudo install -d -m 755 "$GITHUB_WORKSPACE/.cache/playwright-apt"
-          sudo install -d -o _apt -g root -m 700 "$GITHUB_WORKSPACE/.cache/playwright-apt/partial"
-          sudo tee /etc/apt/apt.conf.d/99-playwright-ci-cache >/dev/null <<EOF
-          Dir::Cache::archives "$GITHUB_WORKSPACE/.cache/playwright-apt";
-          Binary::apt::APT::Keep-Downloaded-Packages "true";
-          Binary::apt-get::APT::Keep-Downloaded-Packages "true";
-          APT::Update::Post-Invoke-Success {
-            "install -d -o _apt -g root -m 700 $GITHUB_WORKSPACE/.cache/playwright-apt/partial";
-          };
-          EOF
+        run: bash scripts/ci/playwright-apt-cache configure
 
       - name: Install cached Playwright system dependencies
         id: install_cached_playwright_deps
-        run: |
-          shopt -s nullglob
-          packages=("$GITHUB_WORKSPACE/.cache/playwright-apt/"*.deb)
-          if [ "${#packages[@]}" -eq 0 ]; then
-            echo "installed=false" >> "$GITHUB_OUTPUT"
-          elif sudo dpkg -i "${packages[@]}"; then
-            echo "installed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "installed=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/ci/playwright-apt-cache install-cached
 
       - name: Install missing Playwright system dependencies
         run: |
@@ -115,16 +96,7 @@ jobs:
 
       - name: Prepare Playwright apt cache
         id: prepare_playwright_apt_cache
-        run: |
-          sudo chmod -R a+rX "$GITHUB_WORKSPACE/.cache/playwright-apt"
-          du -sh "$GITHUB_WORKSPACE/.cache/playwright-apt"
-          shopt -s nullglob
-          packages=("$GITHUB_WORKSPACE/.cache/playwright-apt/"*.deb)
-          if [ "${#packages[@]}" -gt 0 ]; then
-            echo "has_packages=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_packages=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/ci/playwright-apt-cache prepare
 
       - name: Save Playwright apt downloads
         if: steps.playwright_apt_cache.outputs.cache-hit != 'true' && steps.prepare_playwright_apt_cache.outputs.has_packages == 'true'

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+
+case "${1:-}" in
+  configure)
+    echo "Configuring Playwright apt cache at /var/cache/apt/playwright-archives"
+    echo "GitHub download cache: $GITHUB_WORKSPACE/.cache/playwright-apt"
+    # Keep apt's working directory outside the checkout; cache only downloads.
+    sudo install -d -m 755 /var/cache/apt/playwright-archives
+    sudo install -d -o _apt -g root -m 700 /var/cache/apt/playwright-archives/partial
+    packages=("$GITHUB_WORKSPACE/.cache/playwright-apt/"*.deb)
+    echo "Found ${#packages[@]} cached package downloads to copy."
+    if [ "${#packages[@]}" -gt 0 ]; then
+      sudo cp "${packages[@]}" /var/cache/apt/playwright-archives/
+    fi
+    sudo tee /etc/apt/apt.conf.d/99-playwright-ci-cache >/dev/null <<EOF
+Dir::Cache::archives "/var/cache/apt/playwright-archives";
+Binary::apt::APT::Keep-Downloaded-Packages "true";
+Binary::apt-get::APT::Keep-Downloaded-Packages "true";
+EOF
+    echo "Effective apt archive directory:"
+    sudo apt-config shell PLAYWRIGHT_APT_ARCHIVES Dir::Cache::archives
+    echo "Cache directory permissions and ownership:"
+    sudo stat -c '%A %U:%G %n' /var/cache/apt/playwright-archives /var/cache/apt/playwright-archives/partial
+    if sudo -u _apt test -x /var/cache/apt/playwright-archives/partial; then
+      echo "The _apt user can traverse the partial directory."
+    else
+      echo "::warning::The _apt user cannot traverse the partial directory."
+    fi
+    ;;
+  install-cached)
+    packages=(/var/cache/apt/playwright-archives/*.deb)
+    echo "Found ${#packages[@]} packages in /var/cache/apt/playwright-archives."
+    echo "Cache directory permissions and ownership before installation:"
+    sudo stat -c '%A %U:%G %n' /var/cache/apt/playwright-archives /var/cache/apt/playwright-archives/partial || true
+    if [ "${#packages[@]}" -eq 0 ]; then
+      echo "No cached packages available; falling back to Playwright dependency installation."
+      echo "installed=false" >> "$GITHUB_OUTPUT"
+    else
+      echo "Installing cached packages:"
+      printf '  %s\n' "${packages[@]}"
+      if sudo dpkg -i "${packages[@]}"; then
+        echo "Cached package installation succeeded."
+        echo "installed=true" >> "$GITHUB_OUTPUT"
+      else
+        dpkg_status=$?
+        echo "::warning::Cached package installation failed (dpkg exit $dpkg_status); falling back to Playwright dependency installation."
+        echo "Cache directories and selected archives after failure:"
+        sudo stat -c '%A %U:%G %s bytes %n' /var/cache/apt/playwright-archives /var/cache/apt/playwright-archives/partial "${packages[@]}" || true
+        echo "installed=false" >> "$GITHUB_OUTPUT"
+      fi
+    fi
+    ;;
+  prepare)
+    sudo install -d -m 755 "$GITHUB_WORKSPACE/.cache/playwright-apt"
+    packages=(/var/cache/apt/playwright-archives/*.deb)
+    if [ "${#packages[@]}" -gt 0 ]; then
+      sudo cp "${packages[@]}" "$GITHUB_WORKSPACE/.cache/playwright-apt/"
+    fi
+    sudo chmod -R a+rX "$GITHUB_WORKSPACE/.cache/playwright-apt"
+    du -sh "$GITHUB_WORKSPACE/.cache/playwright-apt"
+    packages=("$GITHUB_WORKSPACE/.cache/playwright-apt/"*.deb)
+    if [ "${#packages[@]}" -gt 0 ]; then
+      echo "has_packages=true" >> "$GITHUB_OUTPUT"
+    else
+      echo "has_packages=false" >> "$GITHUB_OUTPUT"
+    fi
+    ;;
+  *)
+    echo "Usage: bash scripts/ci/playwright-apt-cache {configure|install-cached|prepare}" >&2
+    exit 1
+    ;;
+esac
