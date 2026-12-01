@@ -165,7 +165,7 @@ namespace :api do
     sh "cp -r #{src}/loader.js #{dst}"
     sh "cp -r #{src}/nls.messages-loader.js #{dst}"
     sh "cp -r #{src}/editor-*.js #{dst}"
-    sh "cp -r #{src}/editorWorkerHost-*.js #{dst}"
+    sh "cp -r #{src}/workers-*.js #{dst}"
     sh "cp -r #{src}/index-*.js #{dst}"
     sh "cp -r #{src}/toggleHighContrast-*.js #{dst}"
     sh "cp -r #{src}/*.worker-*.js #{dst}"
