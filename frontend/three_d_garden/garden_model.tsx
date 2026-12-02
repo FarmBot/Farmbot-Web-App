@@ -68,11 +68,12 @@ import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
 import {
   applyCameraClippingRange, applyCameraViewOffset, cameraInit,
   cameraPositionForFov, CameraViewOffset, CameraViewport, canonicalCamera,
-  distanceForFov, getCameraFit, getCameraFromUrlParams,
+  distanceForFov, getCameraFit, getCameraFromUrlParams, getDevCamera,
   getPanelCameraViewOffset, getSphereCameraFit,
   NARROW_CAMERA_FOV, getCameraClippingRange, nearestCardinalTopViewDirection,
   nextViewPrismKeyboardPreset, NORMAL_CAMERA_FOV,
-  positionForViewDirection, setCameraUrlParams, ViewPrismKeyboardKey,
+  positionForViewDirection, setCameraUrlParams, trackCurrentCamera,
+  ViewPrismKeyboardKey,
   ViewPrismKeyboardPreset,
 } from "./camera";
 import { filterSoilPoints, getSurface } from "./triangles";
@@ -3240,6 +3241,8 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   }), [cameraConfig.botSizeX, cameraConfig.botSizeY]);
   const defaultCamera = React.useMemo(
     () => {
+      const devCamera = !topDownAtStart && getDevCamera();
+      if (devCamera) { return devCamera; }
       const nextCamera = cameraInit({
         topDownAtStart,
         viewpointHeading: cameraConfig.viewpointHeading,
@@ -3972,27 +3975,35 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     window.clearTimeout(timeoutId);
     cameraUrlSaveTimeoutRef.current = undefined;
   }, []);
-  const saveCameraUrl = React.useCallback(() => {
-    if (!followMode && !sectionOpen
-      && baseConfig.urlCameraPos && controlsCamera && controls) {
-      const state = readSmoothCameraState({
-        position: camera.position,
-        target: camera.target,
-        zoom: targetZoom,
-        fov: cameraFov,
-      }, controlsCamera, controls);
-      setCameraUrlParams(canonicalCamera(state, state.fov));
-    }
+  const captureCamera = React.useCallback(() => {
+    const state = readSmoothCameraState({
+      position: camera.position,
+      target: camera.target,
+      zoom: targetZoom,
+      fov: cameraFov,
+    }, controlsCamera, controls);
+    return canonicalCamera(state, state.fov);
   }, [
-    baseConfig.urlCameraPos,
     camera.position,
     camera.target,
     cameraFov,
     controls,
     controlsCamera,
+    targetZoom,
+  ]);
+  React.useEffect(() => trackCurrentCamera(captureCamera), [captureCamera]);
+  const saveCameraUrl = React.useCallback(() => {
+    if (!followMode && !sectionOpen
+      && baseConfig.urlCameraPos && controlsCamera && controls) {
+      setCameraUrlParams(captureCamera());
+    }
+  }, [
+    baseConfig.urlCameraPos,
+    captureCamera,
+    controls,
+    controlsCamera,
     followMode,
     sectionOpen,
-    targetZoom,
   ]);
   const finishCameraUrlSave = React.useCallback(() => {
     clearCameraUrlSaveTimeout();

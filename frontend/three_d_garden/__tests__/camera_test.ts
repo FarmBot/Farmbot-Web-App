@@ -8,6 +8,7 @@ import {
   FARM_DESIGNER_DESKTOP_MIN_WIDTH, FARM_DESIGNER_PANEL_MARGIN,
   FARM_DESIGNER_PANEL_OUTER_WIDTH, FARM_DESIGNER_PANEL_WIDTH,
   getCameraClippingRange, getCameraFromUrlParams, getDefaultCameraPosition,
+  getCurrentCamera, getDevCamera, trackCurrentCamera,
   getCameraFit, getPanelCameraViewOffset, getSphereCameraFit,
   getViewPrismKeyboardPreset, getViewportFramingTangents,
   GetDefaultCameraPositionProps, nearestCardinalHeading,
@@ -91,6 +92,35 @@ describe("camera URL params", () => {
   });
 });
 
+describe("current camera", () => {
+  it("reads the live view and retains it after the garden unmounts", () => {
+    const camera = {
+      position: [1, 2, 3] as [number, number, number],
+      target: [4, 5, 6] as [number, number, number],
+    };
+    const readCamera = jest.fn(() => camera);
+    const stopTracking = trackCurrentCamera(readCamera);
+    expect(getCurrentCamera()).toEqual(camera);
+    camera.position = [7, 8, 9];
+    expect(getCurrentCamera()?.position).toEqual([7, 8, 9]);
+    stopTracking();
+    readCamera.mockClear();
+    expect(getCurrentCamera()).toEqual(camera);
+    expect(readCamera).not.toHaveBeenCalled();
+  });
+});
+
+describe("getDevCamera()", () => {
+  it.each(["{}", "null", "{", JSON.stringify({
+    position: [1, 2], target: [3, 4, 5],
+  }), JSON.stringify({
+    position: [1, 2, "3"], target: [3, 4, 5],
+  })])("rejects invalid dev camera data: %s", value => {
+    mockDev = value;
+    expect(getDevCamera()).toBeUndefined();
+  });
+});
+
 describe("cameraInit()", () => {
   const fakeProps = (): CameraInitProps => ({
     viewpointHeading: 45,
@@ -121,6 +151,7 @@ describe("cameraInit()", () => {
     mockDev = "{";
     mockIsDesktop = true;
     const camera = cameraInit(fakeProps());
+    expect(camera.target).toEqual([0, 0, 0]);
     expect(camera.position[0]).toBeCloseTo(2483.3613);
     expect(camera.position[1]).toBeCloseTo(-2483.3613);
     expect(camera.position[2]).toBeCloseTo(2483.3613);
@@ -217,6 +248,11 @@ describe("perspective camera framing", () => {
     minFar: 75000,
     maxCameraScale: 1,
   };
+
+  it("preserves exact coordinates when FOV is unchanged", () => {
+    expect(cameraPositionForFov([100, -200, 300], [10, 20, 30], 40, 40))
+      .toEqual([100, -200, 300]);
+  });
 
   it("preserves apparent scale while changing FOV", () => {
     const distance = distanceForFov(1000, 40, 1);

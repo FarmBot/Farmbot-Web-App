@@ -1518,6 +1518,35 @@ describe("<GardenModel />", () => {
       .toEqual(expectedCamera.target);
   });
 
+  it("restores the dev camera without changing its saved distance", () => {
+    const expectedCamera = {
+      position: [100, -200, 300] as [number, number, number],
+      target: [10, 20, 30] as [number, number, number],
+    };
+    const devCameraSpy = jest.spyOn(cameraModule, "getDevCamera")
+      .mockReturnValue(expectedCamera);
+    const p = fakeProps();
+    p.config.urlCameraPos = false;
+    const wrapper = createWrapper(p);
+    const camera = wrapper.root.findAll(node => node.props.name == "camera")[0];
+    expect(camera?.props.position).toEqual(expectedCamera.position);
+    expect(wrapper.root.findByType(OrbitControls).props.target)
+      .toEqual(expectedCamera.target);
+    devCameraSpy.mockRestore();
+  });
+
+  it("captures the current view with URL camera saving disabled", () => {
+    const { controls, expectedCamera, p, wrapper } = createCameraUrlWrapper(false);
+    p.config.urlCameraPos = false;
+    actRenderer(() => wrapper.update(<GardenModel {...p} />));
+    actRenderer(() => {
+      controls().props.onStart();
+      controls().props.onEnd();
+    });
+    expect(cameraModule.getCurrentCamera()).toEqual(expectedCamera);
+    expect(setCameraUrlParamsSpy).not.toHaveBeenCalled();
+  });
+
   it("loads app camera position and target from the URL", () => {
     const expectedCamera = {
       position: [100, 200, 300] as [number, number, number],

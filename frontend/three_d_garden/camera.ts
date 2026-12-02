@@ -238,6 +238,7 @@ export const cameraPositionForFov = (
   currentFov: number,
   nextFov: number,
 ): Camera["position"] => {
+  if (currentFov == nextFov) { return position; }
   const offset = position.map((value, index) => value - target[index]);
   const distance = Math.hypot(...offset);
   if (!distance) { return position; }
@@ -586,6 +587,37 @@ export const setCameraUrlParams = (camera: Camera) =>
 
 export const clearCameraUrlParams = () => replaceCameraUrlParams();
 
+let lastCamera: Camera | undefined;
+let readCurrentCamera: (() => Camera) | undefined;
+
+/** Read the live view, or the last view before leaving the garden. */
+export const getCurrentCamera = (): Camera | undefined =>
+  readCurrentCamera?.() || lastCamera;
+
+export const trackCurrentCamera = (readCamera: () => Camera) => {
+  readCurrentCamera = readCamera;
+  return () => {
+    lastCamera = readCamera();
+    readCurrentCamera = undefined;
+  };
+};
+
+export const getDevCamera = (): Camera | undefined => {
+  try {
+    const camera = JSON.parse(DevSettings.get3dCamera());
+    const validVector = (vector: unknown): boolean =>
+      Array.isArray(vector) && vector.length == 3
+      && vector.every(value => typeof value == "number"
+        && Number.isFinite(value));
+    if (validVector(camera?.position) && validVector(camera?.target)) {
+      return camera;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+};
+
 export interface CameraInitProps {
   topDownAtStart?: boolean;
   viewpointHeading: number;
@@ -595,13 +627,7 @@ export interface CameraInitProps {
 
 export const cameraInit = (props: CameraInitProps): Camera => {
   const { topDownAtStart, viewpointHeading, bedSize, zoomFactor } = props;
-  const devCameraString = DevSettings.get3dCamera();
-  let devCamera;
-  try {
-    devCamera = JSON.parse(devCameraString);
-  } catch {
-    devCamera = undefined;
-  }
+  const devCamera = getDevCamera();
 
   const topDownHeading = radians(nearestCardinalHeading(viewpointHeading));
   const cameraPositionInit = topDownAtStart
@@ -621,7 +647,7 @@ export const cameraInit = (props: CameraInitProps): Camera => {
       viewpointHeading,
     );
 
-  const defaultCameraTarget = [0, 0, 0];
+  const defaultCameraTarget: Camera["target"] = [0, 0, 0];
   const cameraTargetInit = topDownAtStart
     ? defaultCameraTarget
     : devCamera?.target
