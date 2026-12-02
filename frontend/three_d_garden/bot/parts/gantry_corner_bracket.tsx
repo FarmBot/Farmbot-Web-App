@@ -68,8 +68,8 @@ export const rightGantryCornerBracketGeometry = (
     {
       geometry: nodes[PartName.gantryCornerBracketNutBar].geometry,
       color: materials[GantryCornerBracketMaterial.hardware].color,
-      position: [20, 11, -70],
-      rotation: [Math.PI / 2, 0, -Math.PI],
+      position: [0, -5.6, -30],
+      rotation: [-Math.PI / 2, 0, -Math.PI / 2],
       scale: 1000,
     },
     {
@@ -99,9 +99,9 @@ export const RightGantryCornerBracketModel =
           <Mesh
             geometry={nodes[PartName.gantryCornerBracketNutBar].geometry}
             material={materials[GantryCornerBracketMaterial.hardware]}
-            position={[20, 11, -70]}
+            position={[0, -5.6, -30]}
             scale={1000}
-            rotation={[Math.PI / 2, 0, -Math.PI]} />
+            rotation={[-Math.PI / 2, 0, -Math.PI / 2]} />
           <Mesh
             geometry={nodes[PartName.rightBracket].geometry}
             material={materials[GantryCornerBracketMaterial.bracket]}
