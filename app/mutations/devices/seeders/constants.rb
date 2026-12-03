@@ -4,7 +4,7 @@ module Devices
       ANALOG = CeleryScriptSettingsBag::ANALOG
       DIGITAL = CeleryScriptSettingsBag::DIGITAL
 
-      TOOL_X = 6
+      TOOL_X = 37
       TOOL_Y = 100
       TOOL_Z = -340
       TOOL_SPACING = 100

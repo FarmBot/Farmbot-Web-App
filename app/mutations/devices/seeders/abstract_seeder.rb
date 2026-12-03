@@ -121,9 +121,6 @@ module Devices
       def sequences_water_plant
         s = SequenceSeeds::WATER_PLANT.deep_dup
 
-        s.dig(:body, 1, :args, :pin_number, :args)[:pin_id] = water_id
-        s.dig(:body, 3, :args, :pin_number, :args)[:pin_id] = water_id
-
         Sequences::Create.run!(s, device: device)
       end
 
@@ -352,10 +349,6 @@ module Devices
 
       def all_plants_group_id
         @all_plants_group_id ||= device.point_groups.find_by!(name: "All plants").id
-      end
-
-      def water_id
-        @water_id ||= device.peripherals.find_by!(label: "Water").id
       end
     end
   end

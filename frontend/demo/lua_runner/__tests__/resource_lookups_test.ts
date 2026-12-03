@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { evalLua, executeLua, runLua } from "../run";
 import {
   buildResourceIndex, fakeDevice,
@@ -104,6 +105,42 @@ describe("Lua resource lookups", () => {
       });
       expect(evalLua(`${name}{id = 123}`)).toEqual({
         ...first.body, name: first.body.label,
+      });
+    });
+  });
+
+  describe("seed fixture vacuum pins", () => {
+    const fixture = readFileSync(
+      "app/mutations/devices/seeders/sequence_fixtures.yml", "utf8");
+    const lookups = fixture.match(
+      /local vacuum_pump = [^\n]+\n[^\n]+/g) || [];
+
+    it("covers all six seed and pickup sequences", () => {
+      expect(lookups).toHaveLength(6);
+    });
+
+    it.each<[number | undefined, number]>([
+      [0, 0], [10, 10], [undefined, 9],
+    ])("resolves vacuum pin %s to %s", (pin, expectedPin) => {
+      const peripheral = fakePeripheral();
+      peripheral.body.type = "vacuum";
+      peripheral.body.pin = pin;
+      state.resources = buildResourceIndex([peripheral]);
+      lookups.forEach(lookup => {
+        expect(executeLua(0, `${lookup}\nreturn vacuum_pump_pin`, []))
+          .toEqual({ returnValue: expectedPin, actions: [] });
+      });
+    });
+
+    it("falls back to pin 9 when no vacuum peripheral exists", () => {
+      lookups.forEach(lookup => {
+        const result = executeLua(0, `${lookup}\nreturn vacuum_pump_pin`, []);
+        expect(result.returnValue).toEqual(9);
+        expect(result.actions).toEqual([{
+          type: "send_message",
+          args: ["error", "get_peripheral(): No matching peripheral found.",
+            "toast"],
+        }]);
       });
     });
   });

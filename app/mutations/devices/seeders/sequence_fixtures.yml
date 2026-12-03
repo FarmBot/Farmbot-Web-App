@@ -63,89 +63,18 @@
       :body:
       - :kind: parameter_declaration
         :args:
-          :label: parent
+          :label: Plant
           :default_value:
-            :kind: coordinate
-            :args:
-              :z: 0
-              :y: 0
-              :x: 0
+            :kind: location_placeholder
+            :args: {}
   :color: blue
   :pinned: true
   :name: Water plant
   :body:
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_addition
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: lua
-            :args:
-              :lua: "-get_tool({type=\"watering_nozzle\"}).effector_offset_x"
-      - :kind: axis_addition
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: lua
-            :args:
-              :lua: "-get_tool({type=\"watering_nozzle\"}).effector_offset_y"
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "safe_height"
-      - :kind: safe_z
-        :args: {}
-    :comment: Move above plant
-  - :kind: write_pin
+  - :kind: lua
     :args:
-      :pin_mode: 0
-      :pin_value: 1
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn on water
-  - :kind: wait
-    :args:
-      :milliseconds: 2000
-    :comment: Wait 2 seconds
-  - :kind: write_pin
-    :args:
-      :pin_mode: 0
-      :pin_value: 0
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn off water
+      :lua: |
+        water(variable("Plant"))
 
 :PLANT_SEED_GENESIS: # ===================================
   :args:
@@ -191,7 +120,8 @@
         local depth = plant.depth or 25
 
         -- Check vacuum state
-        local vacuum_pump_pin = 9
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         if read_pin(vacuum_pump_pin) ~= 1 then
           fail("Vacuum must be on to carry seed.")
           return
@@ -278,7 +208,8 @@
         local depth = plant.depth or 25
 
         -- Check vacuum state
-        local vacuum_pump_pin = 9
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         if read_pin(vacuum_pump_pin) ~= 1 then
           fail("Vacuum must be on to carry seed.")
           return
@@ -394,7 +325,8 @@
 
         -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
-        local vacuum_pump_pin = 9
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
         move(insertion)
 
@@ -417,7 +349,7 @@
     :body:
     - :kind: parameter_application
       :args:
-        :label: parent
+        :label: Plant
         :data_value:
           :kind: point_group
           :args:
@@ -641,7 +573,8 @@
 
         -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
-        local vacuum_pump_pin = 9
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
         move(insertion)
 
@@ -702,7 +635,7 @@
         local approach = resolve_tool_move{
           id = seeder.id,
           y = location.y,
-          z = location.z + 25,
+          z = location.z + 5,
           grouping = "xy,z",
           route = "high"
         }
@@ -724,7 +657,8 @@
 
         -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
-        local vacuum_pump_pin = 9
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
         move(insertion)
 
@@ -808,7 +742,8 @@
 
         -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
-        local vacuum_pump_pin = 9
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
         move(insertion)
 

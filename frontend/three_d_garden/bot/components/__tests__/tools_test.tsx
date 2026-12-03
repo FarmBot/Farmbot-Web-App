@@ -34,7 +34,7 @@ const mockRotaryRef = () => {
 };
 
 import { fireEvent, render } from "@testing-library/react";
-import { useGLTF } from "@react-three/drei";
+import { useGLTF, useTexture } from "@react-three/drei";
 import { INITIAL, INITIAL_POSITION } from "../../../config";
 import { ASSETS, LIB_DIR } from "../../../constants";
 import * as components from "../../../components";
@@ -473,6 +473,59 @@ describe("<Tools />", () => {
     }]} />);
     expect(container.querySelector('[name="wateringNozzleV19"]')).toBeTruthy();
     expect(container.querySelector('[name="wateringNozzle"]')).toBeFalsy();
+  });
+
+  it.each([
+    [ToolPulloutDirection.POSITIVE_X, false, false, 3],
+    [ToolPulloutDirection.NEGATIVE_X, false, false, 1],
+    [ToolPulloutDirection.POSITIVE_Y, false, false, 4],
+    [ToolPulloutDirection.NEGATIVE_Y, false, false, 2],
+    [ToolPulloutDirection.POSITIVE_X, true, false, 1],
+    [ToolPulloutDirection.POSITIVE_Y, false, true, 2],
+  ])("adds a wooden mounting block behind slot %s with mirrors %s/%s",
+    (direction, mirrorX, mirrorY, rotation) => {
+      const p = fakeProps();
+      p.config.mirrorX = mirrorX;
+      p.config.mirrorY = mirrorY;
+      p.toolSlots = savedToolSlots(["seeder"]);
+      p.toolSlots[0].toolSlot.body.pullout_direction = direction;
+      p.mountedToolId = 1;
+      p.mountedToolType = "seeder";
+      const { container } = render(<Tools {...p} />);
+      const blocks = container.querySelectorAll(
+        "[name=tool-slot-mounting-block]");
+      expect(blocks).toHaveLength(1);
+      const block = blocks[0];
+      expect(block.getAttribute("position")).toEqual("0,-126.07,-106.57");
+      expect(block.querySelector("[args]")?.getAttribute("args"))
+        .toEqual("100,39,50");
+      expect(block.closest("[name=bay]")?.getAttribute("rotation"))
+        .toEqual([0, 0, rotation * Math.PI / 2].join(","));
+      expect(block.closest("[name=opacity-filter]")).toBeNull();
+      expect(useTexture).toHaveBeenCalledWith(ASSETS.textures.wood);
+    });
+
+  it("matches the bed wood brightness and updates it with the bed", () => {
+    const p = fakeProps();
+    p.config.bedBrightness = 8;
+    p.toolSlots = savedToolSlots(["seeder"]);
+    p.toolSlots[0].toolSlot.body.pullout_direction =
+      ToolPulloutDirection.POSITIVE_X;
+    const { container, rerender } = render(<Tools {...p} />);
+    const material = () => container.querySelector(
+      "[name=tool-slot-mounting-block] [color]");
+    expect(material()?.getAttribute("color")).toEqual("#bbb");
+    rerender(<Tools {...p} config={{ ...p.config, bedBrightness: 2 }} />);
+    expect(material()?.getAttribute("color")).toEqual("#555");
+  });
+
+  it("omits mounting blocks for slots without a bracket", () => {
+    const p = fakeProps();
+    p.toolSlots = savedToolSlots(["seeder"]);
+    p.toolSlots[0].toolSlot.body.pullout_direction = ToolPulloutDirection.NONE;
+    const { container } = render(<Tools {...p} />);
+    expect(container.querySelector("[name=tool-slot-mounting-block]"))
+      .toBeNull();
   });
 
   it("renders user tools", () => {

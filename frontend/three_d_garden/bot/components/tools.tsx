@@ -1,7 +1,7 @@
 import React from "react";
 import * as THREE from "three";
 import { useGLTF, useTexture } from "@react-three/drei";
-import { threeSpace, zZero } from "../../helpers";
+import { getColorFromBrightness, threeSpace, zZero } from "../../helpers";
 import { Config, PositionConfig } from "../../config";
 import type { GLTF } from "three-stdlib";
 import {
@@ -14,7 +14,7 @@ import {
   SeedTroughHolderFull, SeedTroughHolderModel,
 } from "../parts";
 import {
-  Group, Mesh, MeshBasicMaterial, MeshPhongMaterial, PlaneGeometry,
+  BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshPhongMaterial, PlaneGeometry,
   SphereGeometry,
 } from "../../components";
 import { SlotWithTool } from "../../../resources/interfaces";
@@ -50,6 +50,7 @@ import { useToolHardware, useToolMaterials } from "../tool_hardware";
 import { letteredToolGeometry } from "../tool_lettering";
 import { frontSideMaterial } from "../../geometry_batching";
 import { CustomToolModel } from "./custom_tool";
+import { useTextureVariant } from "../../texture_variants";
 
 const distinguishableBlack = "#333";
 
@@ -141,6 +142,7 @@ export interface ThreeDTool {
 }
 
 const TOOLS_CONFIG_FIELDS: (keyof Config)[] = [
+  "bedBrightness",
   "bedLengthOuter",
   "bedWallThickness",
   "bedWidthOuter",
@@ -479,6 +481,34 @@ const rotationFactor = (toolPulloutDirection: ToolPulloutDirection) => {
   }
 };
 
+const TOOL_SLOT_MOUNT_BLOCK_DEPTH = 39;
+const TOOL_SLOT_MOUNT_BLOCK_HEIGHT = 50;
+
+const ToolSlotMountingBlock = React.memo((props: { brightness: number }) => {
+  const woodTexture = useTextureVariant(ASSETS.textures.wood, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    // Match the bed grain scale on the block's normalized box UVs.
+    repeat: [100 * 0.0003, TOOL_SLOT_MOUNT_BLOCK_HEIGHT * 0.003],
+  });
+  // The mounting notch is 50mm above the bottom of the bracket.
+  const mountingFaceY = -106.57;
+  const mountingNotchZ = -81.57;
+  return <Mesh name={"tool-slot-mounting-block"}
+    position={[
+      0,
+      mountingFaceY - TOOL_SLOT_MOUNT_BLOCK_DEPTH / 2,
+      mountingNotchZ - TOOL_SLOT_MOUNT_BLOCK_HEIGHT / 2,
+    ]}
+    castShadow={true} receiveShadow={true}>
+    <BoxGeometry args={[
+      100, TOOL_SLOT_MOUNT_BLOCK_DEPTH, TOOL_SLOT_MOUNT_BLOCK_HEIGHT,
+    ]} />
+    <MeshPhongMaterial map={woodTexture}
+      color={getColorFromBrightness(props.brightness)} />
+  </Mesh>;
+});
+
 const Toolbay1ModelBase = () => {
   const toolbay1 = useGLTF(ASSETS.models.toolbay1, LIB_DIR) as unknown as Toolbay1;
   return <>
@@ -590,6 +620,8 @@ const ToolbaySlot = (props: ToolbaySlotProps) => {
         <Group name={"bay"}
           rotation={[0, 0, rotationMultiplier * Math.PI / 2]}>
           <Toolbay1Model />
+          {props.inToolbay &&
+            <ToolSlotMountingBlock brightness={props.config.bedBrightness} />}
         </Group>}
       <OpacityFilter opacity={mounted ? 0.25 : 1}>
         {children}
@@ -939,8 +971,11 @@ const ToolBase = (props: ToolProps) => {
   const watering = config.waterFlow && props.wateringSource;
   const nozzleWorld = props.defaultWateringPosition
     ? kinematics.anchors.wateringNozzle.worldPosition
-    : [worldPosition.x, worldPosition.y,
-      worldPosition.z + TOOLBAY_SLOT_Z_OFFSET];
+    : [
+      worldPosition.x,
+      worldPosition.y,
+      worldPosition.z + TOOLBAY_SLOT_Z_OFFSET,
+    ];
   let nozzleRadius = 12.5;
   if (props.utmMountable === false || (props.defaultWateringPosition &&
     getBotVersion(config.kitVersion).number == "v1.9")) {
