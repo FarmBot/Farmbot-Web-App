@@ -403,6 +403,22 @@
             :args: {}
   :color: gray
   :name: Mount Tool
+  :description: |2-
+    **Upgrade note:** Version 4 of this sequence requires FBOS v15.3.4 or greater.
+
+    ## Info
+
+    This sequence will **mount the chosen tool** to the FarmBot Genesis UTM.
+
+    ### Order of operations:
+
+    1) Check to make sure a tool is not already mounted.
+    2) Retract the Z axis to 0.
+    3) Move the X and Y axes above to above the tool.
+    4) Lower the Z axis to mount the tool.
+    5) Pull the tool out of the slot.
+    6) Use the tool verification pin to check that the tool is correctly mounted.
+    7) Update the **MOUNTED TOOL** field shown in the Tools panel.
   :body:
   - :kind: lua
     :args:
@@ -416,6 +432,23 @@
       :args: {}
   :color: gray
   :name: Dismount Tool
+  :description: |2-
+    **Upgrade note:** Version 4 of this sequence requires FBOS v15.3.4 or greater.
+
+    ## Info
+
+    This sequence will check for the presence of a tool mounted to the FarmBot Genesis UTM and **dismount the tool** in the slot where it belongs.
+
+    ### Order of operations:
+
+    1) Read the tool verification pin to check for the presence of a tool.
+    2) Check the **MOUNTED TOOL** field (available in the Tools panel) to find out which tool is mounted and where it belongs.
+    3) Retract the Z axis to 0.
+    4) Move the X and Y axes to above the front of the tool slot.
+    5) Lower the Z axis to the height of the tool slot.
+    6) Put the tool back in the slot.
+    7) Dismount the tool.
+    8) Verify that the tool has been dismounted and update the **MOUNTED TOOL** field accordingly.
   :body:
   - :kind: lua
     :args:
@@ -429,6 +462,10 @@
       :args: {}
   :color: blue
   :name: Water all
+  :description: |2-
+    This sequence will **water all your plants** that have a **STATUS** of "Planted" using their assigned watering curve and current age.
+
+    Note that this sequence will not operate offline. Ensure that your device has a good internet connection before using.
   :body:
   - :kind: lua
     :args:
@@ -461,6 +498,14 @@
       :args: {}
   :color: gray
   :name: Soil Height Grid
+  :description: |2-
+    This sequence will **measure soil height** in a grid across the entire garden bed.
+
+    This sequence does not require configuration, but you must do the following prior to running it:
+
+     * [Calibrate the camera](https://software.farm.bot/docs/camera-calibration)
+     * [Calibrate soil height](https://software.farm.bot/docs/measure-soil-height#calibrate)
+     * [Set axis lengths](https://software.farm.bot/docs/axis-setup#axis-length)
   :body:
   - :kind: lua
     :args:
@@ -504,15 +549,46 @@
             :kind: text
             :args:
               :string: B3
-      - :kind: parameter_declaration
+      - :kind: variable_declaration
         :args:
           :label: Cell Depth
-          :default_value:
+          :data_value:
             :kind: numeric
             :args:
               :number: 5
   :color: yellow
   :name: Pick from Seed Tray
+  :description: |2-
+    ## Important setup notes
+
+    This sequence was updated on December 4, 2026 and requires the following:
+
+    - You must mount the seeder tool before using this sequence.
+    - The coordinates of the **SLOT** that the seed tray is inserted into must have been setup via the setup wizard on September 3, 2025 or later. If you setup your FarmBot prior, please review the slot coordinate setup instructions below.
+    - The seeder tool must have accurate **EFFECTOR OFFSET** values for X and Z. See the instructions below.
+    - If you need to make fine adjustments to the depth at which the FarmBot descends to pick up a seed, adjust the Cell Depth sequence variable rather than the slot coordinates or seeder tip z offset.
+
+    ## Description
+
+    This sequence will pick up a seed from the chosen cell in a Seed Tray (only included with FarmBot Genesis kits).
+
+    The sequence performs the following operations:
+
+    1. Moves to 25mm above the chosen seed tray cell, accounting for the length and position of the needle as defined by the **EFFECTOR OFFSET** values of the Seeder tool.
+    2. Turns on the vacuum pump and descends into the cell the amount defined by the Cell Depth variable.
+    3. Retracts the Z-axis to 25mm above the cell.
+
+    ## Slot coordinate setup
+
+    1. Temporarily remove the physical seed tray from its slot and insert a mountable tool, such as the seeder.
+    2. Using the manual controls, move the FarmBot's UTM such that it has mounted the tool in the slot.
+    3. In the tools panel, press the blue coordinates button to save FarmBot’s current position to the coordinate fields of the **SLOT**.
+    4. Move the Z-axis up to dismount the tool.
+    5. Place the mountable tool back into its normal slot, and insert the seed tray back into its slot, ensuring the slot assignments in the web app match the physical configuration.
+
+    ## Effector offset setup
+
+    This sequence requires accurate **EFFECTOR OFFSET** values for X and Z assigned to your seeder tool, which is the distance from the top center of the seeder tool plastic to the bottom of the needle tip. If you are using the stock needles included with your FarmBot, this value should be `17.5mm` for X and `-80mm` for Z. If you are using non-stock needles, measure this distance and save it to the seeder tool in the tools panel.
   :body:
   - :kind: lua
     :args:
@@ -604,6 +680,35 @@
               :number: 10
   :color: yellow
   :name: Pick from Seed Trough
+  :description: |2-
+    ## Important setup notes
+
+    This sequence requires the following:
+
+    - You must mount the seeder tool before using this sequence.
+    - The coordinates of the **SLOT** that the seed trough is inserted into must have been setup via the setup wizard on September 3, 2025 or later. If you setup your FarmBot prior, please review the slot coordinate setup instructions below.
+    - The seeder tool must have accurate **EFFECTOR OFFSET** values for X and Z. See the instructions below.
+    - If you need to make fine adjustments to the depth at which the FarmBot descends to pick up a seed, adjust the Trough Depth sequence variable rather than the slot coordinates or seeder tip z offset.
+
+    ## Description
+
+    This sequence will pick up a seed from the chosen Seed Trough using the UTM-mountable Seeder Tool (only included with FarmBot Genesis kits).
+
+    The sequence performs the following operations:
+
+    1. Moves to 5mm above the chosen seed trough, accounting for the length and position of the needle as defined by the **EFFECTOR OFFSET** values of the Seeder tool.
+    2. Turns on the vacuum pump and descends into the bin the amount defined by the Bin Depth variable.
+    3. Retracts the Z-axis to 5mm above the cell.
+
+    ## Slot coordinate setup
+
+    1. Make sure there is no tool mounted to the UTM.
+    2. Using the manual controls, move the FarmBot's UTM along the Y and Z axes such that the vacuum air port in the center front of the UTM (closest to the FarmBot logo) is about 1mm above the center of the trough.
+    3. In the tools panel, press the blue coordinates button to save FarmBot’s current position to the coordinate fields of the **SLOT**.
+
+    ## Effector offset setup
+
+    This sequence requires accurate **EFFECTOR OFFSET** values for X and Z assigned to your seeder tool, which is the distance from the top center of the seeder tool plastic to the bottom of the needle tip. If you are using the stock needles included with your FarmBot, this value should be `17.5mm` for X and `-80mm` for Z. If you are using non-stock needles, measure this distance and save it to the seeder tool in the tools panel.
   :body:
   - :kind: lua
     :args:
@@ -673,12 +778,6 @@
       :kind: scope_declaration
       :args: {}
       :body:
-      - :kind: parameter_declaration
-        :args:
-          :label: Seed Bin
-          :default_value:
-            :kind: location_placeholder
-            :args: {}
       - :kind: variable_declaration
         :args:
           :label: Bin Depth
@@ -686,8 +785,45 @@
             :kind: numeric
             :args:
               :number: 20
+      - :kind: parameter_declaration
+        :args:
+          :label: Seed Bin
+          :default_value:
+            :kind: location_placeholder
+            :args: {}
   :color: yellow
   :name: Pick from Seed Bin
+  :description: |2-
+    ## Important setup notes
+
+    This sequence requires the following:
+
+    - You must mount the seeder tool before using this sequence.
+    - The coordinates of the **SLOT** that the seed bin is inserted into must have been setup via the setup wizard on September 3, 2025 or later. If you setup your FarmBot prior, please review the slot coordinate setup instructions below.
+    - The seeder tool must have accurate **EFFECTOR OFFSET** values for X and Z. See the instructions below.
+    - If you need to make fine adjustments to the depth at which the FarmBot descends to pick up a seed, adjust the Bin Depth sequence variable rather than the slot coordinates or seeder tip z offset.
+
+    ## Description
+
+    This sequence will pick up a seed from the chosen Seed Bin (only included with FarmBot Genesis kits).
+
+    The sequence performs the following operations:
+
+    1. Moves to 25mm above the chosen seed bin, accounting for the length and position of the needle as defined by the **EFFECTOR OFFSET** values of the Seeder tool.
+    2. Turns on the vacuum pump and descends into the bin the amount defined by the Bin Depth variable.
+    3. Retracts the Z-axis to 25mm above the cell.
+
+    ## Slot coordinate setup
+
+    1. Temporarily remove the physical seed bin from its slot and insert a mountable tool, such as the watering nozzle.
+    2. Using the manual controls, move the FarmBot's UTM such that it has mounted the tool in the slot.
+    3. In the tools panel, press the blue coordinates button to save FarmBot’s current position to the coordinate fields of the **SLOT**.
+    4. Move the Z-axis up to dismount the tool.
+    5. Place the mountable tool back into its normal slot, and insert the seed bin back into its slot, ensuring the slot assignments in the web app match the physical configuration.
+
+    ## Effector offset setup
+
+    This sequence requires accurate **EFFECTOR OFFSET** values for X and Z assigned to your seeder tool, which is the distance from the top center of the seeder tool plastic to the bottom of the needle tip. If you are using the stock needles included with your FarmBot, this value should be `17.5mm` for X and `-80mm` for Z. If you are using non-stock needles, measure this distance and save it to the seeder tool in the tools panel.
   :body:
   - :kind: lua
     :args:
@@ -759,6 +895,13 @@
       :args: {}
   :color: gray
   :name: Photo Grid
+  :description: |2-
+    This sequence will **take photos** in a grid across the entire garden bed.
+
+    This sequence does not require configuration, but you must do the following prior to running it:
+
+     * [Calibrate the camera](https://software.farm.bot/docs/camera-calibration)
+     * [Set axis lengths](https://software.farm.bot/docs/axis-setup#axis-length)
   :body:
   - :kind: lua
     :args:
@@ -790,6 +933,33 @@
       :args: {}
   :color: red
   :name: Mow All Weeds
+  :description: |2-
+    This sequence uses the FarmBot Genesis v1.6+ **[Rotary Tool](https://genesis.farm.bot/docs/rotary-tool)** with the weed whacking implement to perform **powered weeding** on all active weeds in the garden.
+
+    It uses the load sensing capabilities of the Farmduino to monitor if the Rotary Tool motor goes over the max load threshold as set in custom settings. If the max load is exceeded, FarmBot will halt its movements, turn off the Rotary Tool, return to the staging position, and try again. The total number of attempts is configurable in custom settings as well.
+
+    ![image of rotary tool](https://genesis.farm.bot/v1.6/assembly/tools/_images/rotary_tool.png)
+
+    # Order of operations
+
+    1. Check to make sure the Rotary Tool is mounted to the UTM.
+    2. Begin monitoring the Rotary Tool's load sense pin.
+    3. Safe Z move to a staging position 20mm above the weed.
+    4. Turn on the Rotary Tool.
+    5. Descend to the weed's height. Note: FarmBot will calculate the weed's Z coordinate by interpolating between the nearest soil height measurements. If no soil height measurements are available, the weed's Z coordinate will be set to the **FALLBACK SOIL HEIGHT** as defined in the settings panel.
+    6. Mow the weed at 25% speed.
+    7. Ascend and turn off the Rotary Tool.
+    8. Proceed to the next weed.
+
+    Note: This sequence does not mount the Rotary Tool in the beginning or dismount it at the end.
+
+    # Custom settings
+
+    The sequence can be customized with the following [custom settings](https://software.farm.bot/docs/custom-settings):
+
+    - `rotary_tool_max_load` is the max load allowed before FarmBot will consider the Rotary Tool motor to have stalled. The default value is 90.
+    - The Z distance in millimeters from the bottom of the UTM to the weed whacking implement can be adjusted in the tool's settings as **EFFECTOR OFFSET Z**. The default value is -80mm.
+    - `rotary_tool_max_attempts` is the max number of attempts FarmBot should try mowing a single weed before moving on to the next one. Default value is 3.
   :body:
   - :kind: lua
     :args:
@@ -919,15 +1089,6 @@
       :body:
       - :kind: parameter_declaration
         :args:
-          :label: Starting location
-          :default_value:
-            :kind: coordinate
-            :args:
-              :x: 0
-              :y: 0
-              :z: 0
-      - :kind: parameter_declaration
-        :args:
           :label: Number of points
           :default_value:
             :kind: coordinate
@@ -946,6 +1107,15 @@
               :z: 0
       - :kind: parameter_declaration
         :args:
+          :label: Starting location
+          :default_value:
+            :kind: coordinate
+            :args:
+              :x: 0
+              :y: 0
+              :z: 0
+      - :kind: parameter_declaration
+        :args:
           :label: Subsequence
           :default_value:
             :kind: resource_placeholder
@@ -953,6 +1123,20 @@
               :resource_type: Sequence
   :color: gray
   :name: Grid
+  :description: |2-
+    This sequence will execute the chosen **subsequence** at every point in a 2D grid, 3D grid, or row as determined by a **starting location**, the **number of points** in each direction (X, Y, and Z), and the **spacing** between those points.
+
+    ## 2D Grids
+
+    Be default, the **number of points** in the Z direction is set to `1`, meaning there will only be one Z level with grid points in it. FarmBot will travel to all of the points in a serpentine fashion that minimizes X-axis travel.
+
+    ## 3D Grids
+
+    Setting the **number of points** in the Z direction to a value greater than `1` will result in FarmBot performing the 2D grid at the starting Z level, followed by the same 2D grid at subsequent Z levels. You may wish to use a negative value for Z **spacing** to instruct FarmBot to move the Z-axis lower with each grid level.
+
+    ## Rows
+
+    If the **number of points** is set to `1` for two of the axes, then FarmBot will execute the subsequence in a row along the remaining axis.
   :body:
   - :kind: lua
     :args:
@@ -1000,15 +1184,24 @@
       :kind: scope_declaration
       :args: {}
       :body:
-      - :kind: parameter_declaration
+      - :kind: variable_declaration
         :args:
           :label: Water (mL)
-          :default_value:
+          :data_value:
             :kind: numeric
             :args:
               :number: 250
   :color: blue
   :name: Dispense Water
+  :description: |2-
+    This sequence will turn the solenoid valve **ON** for the amount of time needed to **dispense** the chosen **volume of water in mL**.
+
+    ## Setup
+
+    Every FarmBot will dispense water at a different rate depending on input water pressure, length of tubing, output nozzle, and other factors. For this sequence to calculate the correct amount of time needed to keep the solenoid valve open to dispense the chosen volume of water, you must provide a **WATER FLOW RATE** with the units of **mL/s** for a tool named "Watering Nozzle".
+
+    1. If you don't already have one in your account, add a tool named "Watering Nozzle".
+    2. In the edit tool panel, find the **WATER FLOW RATE** setting and follow the instructions in the tooltip to calculate the value for your FarmBot.
   :body:
   - :kind: lua
     :args:
@@ -1022,6 +1215,14 @@
       :args: {}
   :color: gray
   :name: Weed Detection Grid
+  :description: |2-
+    # Weed Detection Grid
+
+    A zero-configuration sequence to detect weeds across the entire garden bed.
+
+    # Setup
+
+    This sequence does not require configuration, but you must [perform camera calibration](https://software.farm.bot/v14/The-FarmBot-Web-App/photos/camera-calibration) before running it.
   :body:
   - :kind: lua
     :args:
@@ -1063,7 +1264,7 @@
               :y: 0
               :z: 0
   :color: orange
-  :name: Measure soil moisture
+  :name: Measure Soil Moisture
   :body:
   - :kind: lua
     :args:

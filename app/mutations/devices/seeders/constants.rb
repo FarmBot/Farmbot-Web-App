@@ -157,7 +157,7 @@ module Devices
         PICK_FROM_SEED_TRAY = "Pick from Seed Tray"
         PICK_FROM_SEED_TROUGH = "Pick from Seed Trough"
         PICK_FROM_SEED_BIN = "Pick from Seed Bin"
-        MEASURE_SOIL_MOISTURE = "Measure soil moisture"
+        MEASURE_SOIL_MOISTURE = "Measure Soil Moisture"
       end
     end
   end

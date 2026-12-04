@@ -1498,7 +1498,7 @@ describe("selection popup controls", () => {
   });
 
   it.each([
-    ["Measure soil moisture", "coordinate"],
+    ["Measure Soil Moisture", "coordinate"],
     ["Water point", "point"],
   ])("runs point sequence %s with a point reference", (name, kind) => {
     const execSequence = jest.spyOn(deviceActions, "execSequence")
@@ -1517,8 +1517,10 @@ describe("selection popup controls", () => {
         label: "location",
         default_value: kind == "coordinate"
           ? { kind: "coordinate", args: { x: 0, y: 0, z: 0 } }
-          : { kind: "point",
-            args: { pointer_type: "GenericPointer", pointer_id: 1 } },
+          : {
+            kind: "point",
+            args: { pointer_type: "GenericPointer", pointer_id: 1 },
+          },
       },
     }];
     p.sequences = [sequence];
@@ -1562,7 +1564,7 @@ describe("selection popup controls", () => {
     mow.body.args.locals.body = undefined;
     const other = cloneDeep(mow);
     other.body.id = 41;
-    other.body.name = "Measure soil moisture";
+    other.body.name = "Measure Soil Moisture";
     p.sequences = [mow, other];
     const object = weedObject();
     const controls = render(<ObjectPopupControls {...p} object={object} />);
