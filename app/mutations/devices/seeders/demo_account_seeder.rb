@@ -182,11 +182,6 @@ module Devices
             discard_unsaved: true,
           )
         stress_data(product_line)&.update_demo_settings
-        device
-          .fbos_config
-          .update!(
-            safe_height: -150,
-          )
         add_curves
       end
 

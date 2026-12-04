@@ -242,7 +242,7 @@ describe Devices::CreateSeedData do
 
     expect(device.reload.account_seeded_at).to be_present
     expect(device.curves.count).to eq(2)
-    expect(device.fbos_config.reload.safe_height).to eq(-150)
+    expect(device.fbos_config.reload.safe_height).to eq(original_safe_height)
     expect(device.plants.count).to be > 0
   end
 
