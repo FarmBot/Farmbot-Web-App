@@ -3,7 +3,7 @@ module Devices
     class AbstractSeeder
       include Constants
 
-      attr_reader :device
+      attr_reader :device, :force_fallback_install
 
       # DO NOT ALPHABETIZE. ORDER MATTERS! - RC
       COMMAND_ORDER = [
@@ -28,6 +28,7 @@ module Devices
         # SENSORS ================================
         :sensors_soil_sensor,
         :sensors_tool_verification,
+        :sensors_all_current,
 
         # SETTINGS ===============================
         :settings_default_map_size_x,
@@ -80,10 +81,12 @@ module Devices
         :sequences_pick_from_seed_tray,
         :sequences_pick_from_seed_trough,
         :sequences_pick_from_seed_bin,
+        :sequences_measure_soil_moisture,
       ]
 
-      def initialize(device)
+      def initialize(device, force_fallback_install: false)
         @device = device
+        @force_fallback_install = force_fallback_install
       end
 
       def settings_hide_sensors; end
@@ -99,6 +102,7 @@ module Devices
       def pin_bindings_button_2; end
       def sensors_soil_sensor; end
       def sensors_tool_verification; end
+      def sensors_all_current; end
       def sequences_mount_tool; end
       def sequences_dismount_tool; end
       def sequences_pick_up_seed; end
@@ -107,6 +111,7 @@ module Devices
       def sequences_pick_from_seed_tray; end
       def sequences_pick_from_seed_trough; end
       def sequences_pick_from_seed_bin; end
+      def sequences_measure_soil_moisture; end
 
       def sequences_take_photo_of_plant
         s = SequenceSeeds::TAKE_PHOTO_OF_PLANT.deep_dup
@@ -115,9 +120,6 @@ module Devices
 
       def sequences_water_plant
         s = SequenceSeeds::WATER_PLANT.deep_dup
-
-        s.dig(:body, 1, :args, :pin_number, :args)[:pin_id] = water_id
-        s.dig(:body, 3, :args, :pin_number, :args)[:pin_id] = water_id
 
         Sequences::Create.run!(s, device: device)
       end
@@ -237,6 +239,11 @@ module Devices
       private
 
       def install_sequence_version_by_name(name)
+        if force_fallback_install
+          msg = "Using bundled sequence: #{name}"
+          device.tell(msg)
+          return false
+        end
         sv = SequenceVersion
         .publicly_available
         .where(sequence_publications: { cached_author_email: ENV["AUTHORIZED_PUBLISHER"] })
@@ -257,8 +264,19 @@ module Devices
         end
       end
 
-      def add_tool(name)
-        Tools::Create.run!(name: name, device: device)
+      def add_tool(name,
+                   utm_mountable: TOOL_MOUNTABLE_VALUES.fetch(name),
+                   effector_offset_x: 0,
+                   effector_offset_y: 0,
+                   effector_offset_z: 0)
+        type = TOOL_TYPES.fetch(name)
+        Tools::Create.run!(name: name,
+                           device: device,
+                           type: type,
+                           utm_mountable: utm_mountable,
+                           effector_offset_x: effector_offset_x,
+                           effector_offset_y: effector_offset_y,
+                           effector_offset_z: effector_offset_z)
       end
 
       def add_pin_binding(pin, label, action)
@@ -269,16 +287,20 @@ module Devices
       end
 
       def add_peripheral(pin, label)
+        type = PERIPHERAL_TYPES.fetch(label)
         Peripherals::Create.run!(device: device,
                                  pin: pin,
-                                 label: label)
+                                 label: label,
+                                 type: type)
       end
 
       def add_sensor(pin, label, mode)
+        type = SENSOR_TYPES.fetch(label)
         Sensors::Create.run!(device: device,
                              pin: pin,
                              label: label,
-                             mode: mode)
+                             mode: mode,
+                             type: type)
       end
 
       def add_tool_slot(x:,
@@ -286,7 +308,10 @@ module Devices
                         z:,
                         tool:,
                         pullout_direction: ToolSlot::POSITIVE_X,
-                        gantry_mounted: false)
+                        gantry_mounted: false,
+                        mount_offset_x: 0,
+                        mount_offset_y: 0,
+                        mount_stage: MountStage::NONE)
         Points::Create.run!(pointer_type: "ToolSlot",
                             name: "Slot",
                             x: x,
@@ -295,6 +320,9 @@ module Devices
                             tool_id: tool && tool.id,
                             pullout_direction: pullout_direction,
                             gantry_mounted: gantry_mounted,
+                            mount_offset_x: mount_offset_x,
+                            mount_offset_y: mount_offset_y,
+                            mount_stage: mount_stage,
                             device: device)
       end
 
@@ -321,14 +349,6 @@ module Devices
 
       def all_plants_group_id
         @all_plants_group_id ||= device.point_groups.find_by!(name: "All plants").id
-      end
-
-      def water_id
-        @water_id ||= device.peripherals.find_by!(label: "Water").id
-      end
-
-      def vacuum_id
-        @vacuum_id ||= device.peripherals.find_by!(label: ToolNames::VACUUM).id
       end
     end
   end

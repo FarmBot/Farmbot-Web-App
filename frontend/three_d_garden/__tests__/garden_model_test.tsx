@@ -2,6 +2,7 @@ let mockIsDesktop = false;
 let mockIsMobile = false;
 
 import React from "react";
+import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
   OrbitControls, PerspectiveCamera, useGLTF, useTexture,
 } from "@react-three/drei";
@@ -16,6 +17,7 @@ import {
   createCameraFitRequest, createGardenRouteSnapshot,
   createStartingCameraSelector,
   createViewDirectionRequest,
+  farmbotLayerLoadProgress,
   FarmDesignerViewPrism,
   GardenCameraRig,
   GardenSceneBackground,
@@ -33,6 +35,7 @@ import {
   useGardenCameraController,
   useShiftModifier,
   usePanelCameraViewOffset,
+  useStableNavigate,
   SPACEFLIGHT_CAMERA,
   SPACEFLIGHT_FOV,
   SPACEFLIGHT_VIEWPORT_MARGIN_RATIO,
@@ -380,6 +383,15 @@ describe("<GardenModel />", () => {
     expect(selectGardenViewportHeight({ size } as never)).toEqual(600);
   });
 
+  it("provides a stable navigation callback", () => {
+    const { result, rerender } = renderHook(() => useStableNavigate());
+    const navigate = result.current;
+    act(() => result.current("/test"));
+    expect(mockNavigate).toHaveBeenCalledWith("/test");
+    rerender();
+    expect(result.current).toBe(navigate);
+  });
+
   it("notifies when the progressive reveal completes", async () => {
     const p = fakeProps();
     p.onLoadComplete = jest.fn();
@@ -427,6 +439,25 @@ describe("<GardenModel />", () => {
       .map(node => node.props.step);
     expect(readySteps).toContain("grid");
     expect(wrapper.root.findAllByType(GridRevealGroup)).toHaveLength(0);
+  });
+
+  it("marks each visible garden layer after its reveal rests", () => {
+    const p = fakeProps();
+    p.threeDPlants = convertPlants(p.config, [fakePlant()]);
+    p.weeds = [fakeWeed()];
+    p.mapPoints = [fakePoint()];
+    const wrapper = createWrapper(p);
+    const revealGroups = [
+      ...wrapper.root.findAllByType(PopInGroup),
+      ...wrapper.root.findAllByType(GridRevealGroup),
+    ];
+
+    ["bed-load-in", "grid-load-in", "plants-load-in",
+      "weeds-load-in", "points-load-in"].forEach(name => {
+      const group = revealGroups.find(node => node.props.name == name);
+      expect(group).toBeDefined();
+      actRenderer(() => group?.props.onRest());
+    });
   });
 
   it("skips disabled default-off helper mounts", () => {
@@ -679,7 +710,7 @@ describe("<GardenModel />", () => {
     expect(findPlantInstanceNodes(wrapper).length).toEqual(2);
   });
 
-  it("keeps the perspective camera unchanged in section view", () => {
+  it("keeps the perspective camera unchanged in section view", async () => {
     const getCameraFromUrlParamsSpy = jest
       .spyOn(cameraModule, "getCameraFromUrlParams")
       .mockReturnValue({
@@ -698,7 +729,12 @@ describe("<GardenModel />", () => {
     const camera = wrapper.root.findAll(node => node.props.name == "camera")[0];
     const cutFaces = wrapper.root.findAll(node =>
       node.props.name == "section-cut-faces")[0];
-    const sceneObjects = wrapper.root.findByProps({ name: "scene-objects" });
+    await waitFor(() =>
+      expect(wrapper.root.findAllByProps({ name: "scene-objects" }).length)
+        .toBeGreaterThan(0));
+    const sceneObjects = wrapper.root.findAllByProps({
+      name: "scene-objects",
+    })[0];
     const bedSupports = wrapper.root.findByProps({ name: "bed-supports" });
     const controls = wrapper.root.findByType(OrbitControls);
 
@@ -1290,6 +1326,34 @@ describe("<GardenModel />", () => {
       type: Actions.SET_3D_CAMERA_FOLLOW,
       payload: false,
     });
+
+    location.pathname = Path.mock(Path.designer());
+    actRenderer(() => wrapper.update(<GardenModel {...p} />));
+    const currentSelectionLayer = () =>
+      wrapper.root.findByType(ThreeDObjectSelectionLayer);
+    actRenderer(() => currentSelectionLayer().props.onUpdateLocationSelection({
+      kind: "location", x: 1, y: 2, z: 3,
+    }));
+    expect(currentSelectionLayer().props.locationSelection).toBeDefined();
+    dispatch.mockClear();
+    actRenderer(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", cancelable: true,
+      }));
+    });
+    expect(currentSelectionLayer().props.locationSelection).toBeUndefined();
+    expect(dispatch).not.toHaveBeenCalledWith({
+      type: Actions.SET_3D_CAMERA_FOLLOW, payload: false,
+    });
+
+    actRenderer(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", cancelable: true,
+      }));
+    });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.SET_3D_CAMERA_FOLLOW, payload: false,
+    });
   });
 
   it("exits UTM follow from the view prism", () => {
@@ -1346,7 +1410,15 @@ describe("<GardenModel />", () => {
     const bridgeRef = {
       current: { camera: sourceCamera, selectDirection },
     };
-    const useThreeCallCount = (threeFiber.useThree as jest.Mock).mock.calls.length;
+    const element = document.createElement("canvas");
+    element.style.setProperty("--main-bg", "rgb(1, 2, 3)");
+    document.body.appendChild(element);
+    const useThreeMock = threeFiber.useThree as jest.Mock;
+    const state = useThreeMock() as { gl: object };
+    useThreeMock.mockReturnValueOnce({
+      ...state, gl: { ...state.gl, domElement: element },
+    });
+    const useThreeCallCount = useThreeMock.mock.calls.length;
     const wrapper = createRenderer(
       <FarmDesignerViewPrism
         bridgeRef={bridgeRef} />,
@@ -1369,8 +1441,10 @@ describe("<GardenModel />", () => {
     expect(gizmoCamera.position.toArray()[1]).toEqual(0);
     expect(gizmoCamera.fov).toEqual(40);
     const gizmo = wrapper.root.findByType(ViewPrism);
+    expect(gizmo.props.color).toEqual("rgb(1, 2, 3)");
     actRenderer(() => gizmo.props.onDirection([1, 0, 0]));
     expect(selectDirection).toHaveBeenCalledWith([1, 0, 0]);
+    element.remove();
   });
 
   it("preserves gizmo scale throughout perspective transitions", () => {
@@ -1442,6 +1516,35 @@ describe("<GardenModel />", () => {
     expect(camera?.props.position).toEqual(expectedCamera.position);
     expect(wrapper.root.findByType(OrbitControls).props.target)
       .toEqual(expectedCamera.target);
+  });
+
+  it("restores the dev camera without changing its saved distance", () => {
+    const expectedCamera = {
+      position: [100, -200, 300] as [number, number, number],
+      target: [10, 20, 30] as [number, number, number],
+    };
+    const devCameraSpy = jest.spyOn(cameraModule, "getDevCamera")
+      .mockReturnValue(expectedCamera);
+    const p = fakeProps();
+    p.config.urlCameraPos = false;
+    const wrapper = createWrapper(p);
+    const camera = wrapper.root.findAll(node => node.props.name == "camera")[0];
+    expect(camera?.props.position).toEqual(expectedCamera.position);
+    expect(wrapper.root.findByType(OrbitControls).props.target)
+      .toEqual(expectedCamera.target);
+    devCameraSpy.mockRestore();
+  });
+
+  it("captures the current view with URL camera saving disabled", () => {
+    const { controls, expectedCamera, p, wrapper } = createCameraUrlWrapper(false);
+    p.config.urlCameraPos = false;
+    actRenderer(() => wrapper.update(<GardenModel {...p} />));
+    actRenderer(() => {
+      controls().props.onStart();
+      controls().props.onEnd();
+    });
+    expect(cameraModule.getCurrentCamera()).toEqual(expectedCamera);
+    expect(setCameraUrlParamsSpy).not.toHaveBeenCalled();
   });
 
   it("loads app camera position and target from the URL", () => {
@@ -2088,6 +2191,8 @@ describe("<GardenModel />", () => {
       });
     });
     expect(progressNodes.length).toBeGreaterThan(0);
+    expect(farmbotLayerLoadProgress.markStep("farmbot")).toBeUndefined();
+    expect(farmbotLayerLoadProgress.isStepAllowed("farmbot")).toBeTruthy();
   });
 
   it("renders other options", async () => {
@@ -2116,7 +2221,8 @@ describe("<GardenModel />", () => {
     const p = fakeProps();
     const sensor = fakeSensor();
     sensor.body.id = 1;
-    sensor.body.label = "soil moisture";
+    sensor.body.label = "arbitrary sensor";
+    sensor.body.type = "soil_moisture";
     p.sensors = [sensor];
     const reading0 = fakeSensorReading();
     reading0.body.pin = 1;
@@ -2273,6 +2379,7 @@ describe("<GardenModel />", () => {
     const p = fakeProps();
     p.config.labels = true;
     p.config.labelsOnHover = false;
+    p.threeDPlants = convertPlants(p.config, [fakePlant()]);
     const wrapper = createWrapper(p);
     const e = { stopPropagation: jest.fn() };
     const plants = wrapper.root.findAll(node => node.props.name == "plants")[0];
@@ -2601,13 +2708,23 @@ describe("<GardenModel />", () => {
     gantrySlot.body.id = 4;
     gantrySlot.body.x = 0;
     gantrySlot.body.y = 250;
-    gantrySlot.body.gantry_mounted = true;
+    gantrySlot.body.mount_stage = MountStage.X;
+    gantrySlot.body.mount_offset_x = 500;
+    const yStageSlot = fakeToolSlot();
+    yStageSlot.body.id = 5;
+    yStageSlot.body.x = 0;
+    yStageSlot.body.y = 250;
+    yStageSlot.body.mount_stage = MountStage.Y;
+    yStageSlot.body.mount_offset_y = 250;
     const p = fakeProps();
     p.config.pan = true;
     p.plants = [plant, outsidePlant];
     p.weeds = [weed];
-    p.toolSlots = [{ toolSlot: gantrySlot, tool: undefined }];
-    p.allPoints = [weed, gantrySlot];
+    p.toolSlots = [
+      { toolSlot: gantrySlot, tool: undefined },
+      { toolSlot: yStageSlot, tool: undefined },
+    ];
+    p.allPoints = [weed, gantrySlot, yStageSlot];
     p.currentBotLocation = { x: 250, y: 0, z: 0 };
     p.addPlantProps = fakeAddPlantProps();
     const dispatch = jest.fn();
@@ -2759,7 +2876,7 @@ describe("<GardenModel />", () => {
     overlay = wrapper.root.findByType(GardenAreaSelectionOverlay);
     expect(overlay.props.selectedCount).toEqual(1);
     expect(wrapper.root.findByType(ThreeDObjectSelectionLayer)
-      .props.selectedObjects).toEqual([{ kind: "slot", id: 4 }]);
+      .props.selectedObjects).toEqual([{ kind: "slot", id: 5 }]);
     actRenderer(() => overlay.props.onPointTypeChange("Weed"));
     p.addPlantProps = {
       ...p.addPlantProps,
@@ -2997,6 +3114,16 @@ describe("<GardenModel />", () => {
     });
     expect(getSelectionLayer().popupSelection).toBeUndefined();
 
+    const onMissingSelection = jest.fn();
+    requestMapSelection(onMissingSelection, jest.fn());
+    actRenderer(() => {
+      objectSelected = selectObject({ kind: "plant", id: 999 });
+    });
+    expect(objectSelected).toBeTruthy();
+    expect(onMissingSelection).not.toHaveBeenCalled();
+    expect(getSelectionLayer().popupSelection)
+      .toEqual({ kind: "plant", id: 999 });
+
     const onSoilSelection = jest.fn();
     requestMapSelection(onSoilSelection, jest.fn());
     actRenderer(() => hoverTarget.props.onClick(event));
@@ -3024,7 +3151,9 @@ describe("<GardenModel />", () => {
 
   it("updates selection callbacks from the model", () => {
     const p = fakeProps();
-    p.peripheralValues = [{ label: "Vacuum", value: true }];
+    p.peripheralValues = [{
+      uuid: "Peripheral.1.1", type: "vacuum", pin: 9, value: true,
+    }];
     p.addPlantProps = fakeAddPlantProps();
     const sceneObject = fakeSceneObject({ id: 42 });
     p.sceneObjects = [sceneObject];
@@ -3145,6 +3274,16 @@ describe("<GardenModel />", () => {
         x1: p.config.botSizeX,
         y1: p.config.botSizeY,
       });
+    getModeSpy.mockReturnValue(Mode.boxSelect);
+    location.pathname = Path.mock(Path.plants("select"));
+    p.addPlantProps.designer.selectionPointType = ["ToolSlot"];
+    actRenderer(() => wrapper.update(<GardenModel {...p} />));
+    const farmbot = wrapper.root.findAll(node =>
+      typeof node.props.onToolSlotHoverObject == "function")[0];
+    expect(farmbot).toBeDefined();
+    expect(farmbot.props.onHoverObject).toBeUndefined();
+    expect(farmbot.props.onSelectObject).toEqual(expect.any(Function));
+    actRenderer(() => farmbot.props.onToolSlotHoverObject(true));
     getModeSpy.mockRestore();
   });
 
@@ -3575,21 +3714,23 @@ describe("<GardenModel />", () => {
     expect(springSpy).toHaveBeenCalled();
   });
 
-  it("preloads inactive environment scenes", async () => {
-    const p = fakeProps();
-    p.preloadEnvironmentScenes = true;
-    p.config.bot = false;
-    p.config.zoomBeacons = false;
-    p.onLoadComplete = jest.fn();
-    (useTexture as unknown as jest.Mock).mockClear();
-    render(<GardenModel {...p} />);
-    await waitFor(() =>
-      expect(p.onLoadComplete).toHaveBeenCalled());
-    const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-      .map(([url]) => url);
-    GROUND_TEXTURE_URLS.forEach(texture =>
-      expect(loadedTextures).toContain(texture));
-  });
+  it.each(["Genesis", "Genesis XL"])(
+    "preloads inactive environment scenes for %s", async sizePreset => {
+      const p = fakeProps();
+      p.config.sizePreset = sizePreset;
+      p.preloadEnvironmentScenes = true;
+      p.config.bot = false;
+      p.config.zoomBeacons = false;
+      p.onLoadComplete = jest.fn();
+      (useTexture as unknown as jest.Mock).mockClear();
+      render(<GardenModel {...p} />);
+      await waitFor(() =>
+        expect(p.onLoadComplete).toHaveBeenCalled());
+      const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
+        .map(([url]) => url);
+      GROUND_TEXTURE_URLS.forEach(texture =>
+        expect(loadedTextures).toContain(texture));
+    });
 
   it("adds a scene object from ground clicks", async () => {
     useStateSpy.mockRestore();

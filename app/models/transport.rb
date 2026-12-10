@@ -4,12 +4,16 @@ require "bunny"
 # change protocols
 class Transport
   OPTS = { read_timeout: 10, heartbeat: 10, log_level: "warn" }
-  CLOUDAMQP_ENV_KEY = ENV.fetch("WHERE_IS_CLOUDAMQP_URL", "CLOUDAMQP_URL")
+  CLOUDAMQP_ENV_KEY = ENV["WHERE_IS_CLOUDAMQP_URL"].presence || "CLOUDAMQP_URL"
 
   def self.amqp_url
-    @amqp_url ||= ENV[CLOUDAMQP_ENV_KEY] ||
-                  ENV["RABBITMQ_URL"] ||
-                  "amqp://admin:#{ENV.fetch("ADMIN_PASSWORD")}@mqtt:5672"
+    @amqp_url ||= ENV[CLOUDAMQP_ENV_KEY].presence ||
+                  ENV["RABBITMQ_URL"].presence ||
+                  default_amqp_url
+  end
+
+  def self.default_amqp_url(password = ENV.fetch("ADMIN_PASSWORD"))
+    "amqp://admin:#{URI.encode_uri_component(password)}@mqtt:5672"
   end
 
   def self.default_amqp_adapter=(value)
@@ -91,23 +95,31 @@ class Transport
     require "rabbitmq/http/client"
 
     def self.username
-      @username ||= URI(Transport.amqp_url).user || "admin"
+      @username ||= decode(URI(Transport.amqp_url).user) || "admin"
     end
 
     def self.password
-      @password ||= URI(Transport.amqp_url).password
+      @password ||= decode(URI(Transport.amqp_url).password)
+    end
+
+    def self.decode(value)
+      value && URI.decode_uri_component(value)
     end
 
     def self.api_url
       uri = URI(Transport.amqp_url)
-      uri.scheme = ENV["FORCE_SSL"] ? "https" : "http"
+      uri.scheme = if ENV["FORCE_SSL"].to_s.strip.casecmp?("TRUE")
+                     "https"
+                   else
+                     "http"
+                   end
       uri.user = nil
       uri.port = 15672
       uri.to_s
     end
 
     def self.client
-      @client ||= RabbitMQ::HTTP::Client.new(ENV["RABBIT_MGMT_URL"] || api_url,
+      @client ||= RabbitMQ::HTTP::Client.new(ENV["RABBIT_MGMT_URL"].presence || api_url,
                                              username: self.username,
                                              password: self.password)
     end

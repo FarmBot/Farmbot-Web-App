@@ -249,22 +249,8 @@ function dismount_tool()
         return
     end
 
-    -- Get all points
-    local points = api({ url = "/api/points/" })
-    if not points then
-        toast("API error", "error")
-        return
-    end
-
     -- Pluck the tool slot point where the currently mounted tool belongs
-    local slot
-    local slot_dir
-    for key, point in pairs(points) do
-        if point.tool_id == tool_id then
-            slot = point
-            slot_dir = slot.pullout_direction
-        end
-    end
+    local slot = get_slot_for_tool{id = tool_id}
 
     -- Get tool name
     local tool_name = get_tool{id = tool_id}.name
@@ -273,11 +259,14 @@ function dismount_tool()
     if not slot then
         toast("No slot found for the currently mounted tool (" .. tool_name .. ") - check the Tools panel", "error")
         return
-    elseif slot_dir == 0 then
+    end
+
+    local slot_dir = slot.pullout_direction
+    if slot_dir == 0 then
         toast("Tool slot must have a direction", "error")
         return
-    elseif slot.gantry_mounted then
-        toast("Tool slot cannot be gantry mounted", "error")
+    elseif (slot.mount_stage or 0) ~= 0 then
+        toast("Tool slot cannot be axis mounted", "error")
         return
     end
 
@@ -334,20 +323,29 @@ end
 
 function dispense(ml, params)
     params = params or {}
-    local tool_name = params.tool_name or "Watering Nozzle"
-    local pin_number = params.pin or 8
+    local pin_number = params.pin
 
     -- Get flow_rate
-    local tool = get_tool{name = tool_name}
-    if not tool then
-        toast('Tool "' .. tool_name .. '" not found', 'error')
-        return
+    local tool
+    if params.tool_name then
+        tool = get_tool{name = params.tool_name}
+        if not tool then
+            toast('Tool "' .. params.tool_name .. '" not found', 'error')
+            return
+        end
+    else
+        tool = get_tool{type = "watering_nozzle"}
+        if not tool then
+            toast('Watering nozzle not found', 'error')
+            return
+        end
     end
+    local tool_name = tool.name
     local flow_rate = tool.flow_rate_ml_per_s
 
     -- Checks
     if not flow_rate then
-        toast('You must have a tool named "' .. tool_name .. '" to use this sequence.', 'error')
+        toast('You must have a watering nozzle to use this sequence.', 'error')
         return
     elseif flow_rate == 0 then
         toast("**FLOW RATE (mL/s)** must be greater than 0 for the " .. tool_name .. " tool.", "error")
@@ -358,6 +356,15 @@ function dispense(ml, params)
     elseif ml > 10000 then
         toast("Liquid volume cannot be more than 10,000mL", "error")
         return
+    end
+
+    if not pin_number then
+        local peripheral = get_peripheral{type = "water"}
+        if not peripheral or not peripheral.pin then
+            toast("Water peripheral not found or has no pin configured", "error")
+            return
+        end
+        pin_number = peripheral.pin
     end
 
     local seconds = math.floor(ml / flow_rate * 10) / 10
@@ -376,23 +383,23 @@ function dispense(ml, params)
 end
 
 function get_curve(curve_id)
-  local api_curve_data = api({ url = "/api/curves/" .. curve_id })
-  if not api_curve_data then
-      toast("API error. Is your curve ID correct?", "error")
+  local curve_data = get_raw_curve{id = curve_id}
+  if not curve_data then
+      toast("Failed to fetch curve. Is your curve ID correct?", "error")
       return
   end
 
   function get_day_value(day)
     local day = tonumber(day)
     local day_string = tostring(day)
-    local value = api_curve_data.data[day_string]
+    local value = curve_data.data[day_string]
     if value ~= nil then
       return value
     end
 
     local data_days = {}
     local i = 0
-    for day_key, _ in pairs(api_curve_data.data) do
+    for day_key, _ in pairs(curve_data.data) do
       i = i + 1
       data_days[i] = tonumber(day_key)
     end
@@ -423,16 +430,16 @@ function get_curve(curve_id)
 
     if prev_day == nil then
       local first_day = tostring(math.floor(data_days[1]))
-      return api_curve_data.data[first_day]
+      return curve_data.data[first_day]
     end
 
     if next_day == nil then
       local last_day = tostring(math.floor(data_days[#data_days]))
-      return api_curve_data.data[last_day]
+      return curve_data.data[last_day]
     end
 
-    local prev_value = api_curve_data.data[tostring(math.floor(prev_day))]
-    local next_value = api_curve_data.data[tostring(math.floor(next_day))]
+    local prev_value = curve_data.data[tostring(math.floor(prev_day))]
+    local next_value = curve_data.data[tostring(math.floor(next_day))]
 
     local exact_value = (prev_value * (next_day - day) + next_value * (day - prev_day))
       / (next_day - prev_day)
@@ -440,15 +447,15 @@ function get_curve(curve_id)
   end
 
   local unit
-  if api_curve_data.type == "water" then
+  if curve_data.type == "water" then
     unit = "mL"
   else
     unit = "mm"
   end
 
   local curve = {
-    name = api_curve_data.name,
-    type = api_curve_data.type,
+    name = curve_data.name,
+    type = curve_data.type,
     unit = unit,
     day = get_day_value,
   }
@@ -458,7 +465,6 @@ end
 
 function get_seed_tray_cell(tray, tray_cell)
   local cell = string.upper(tray_cell)
-  local seeder_needle_offset = 17.5
   local cell_spacing = 12.5
   local cells = {
       A1 = {label = "A1", x = 0, y = 0},
@@ -501,7 +507,7 @@ function get_seed_tray_cell(tray, tray_cell)
 
   -- A1 coordinates
   local A1 = {
-      x = tray.x - seeder_needle_offset + (1.5 * cell_spacing * flip),
+      x = tray.x + (1.5 * cell_spacing * flip),
       y = tray.y - (1.5 * cell_spacing * flip),
       z = tray.z
   }
@@ -523,24 +529,7 @@ end
 function mount_tool(input)
     local slot
     if type(input) == "string" then
-      local prelim_tool
-      local tool_name = input
-      prelim_tool = get_tool{name = tool_name}
-      if not prelim_tool then
-          toast("'" .. tool_name .. "' tool not found", "error")
-          return
-      end
-
-      local points = api({ url = "/api/points/" })
-      if not points then
-          toast("API error", "error")
-          return
-      end
-      for key, point in pairs(points) do
-        if point.tool_id == prelim_tool.id then
-          slot = point
-        end
-      end
+      slot = get_slot_for_tool{name = input}
     else
       slot = input
     end
@@ -566,14 +555,17 @@ function mount_tool(input)
     elseif slot_dir == 0 then
         toast("Tool slot must have a direction", "error")
         return
-    elseif slot.gantry_mounted then
-        toast("Tool slot cannot be gantry mounted", "error")
+    elseif (slot.mount_stage or 0) ~= 0 then
+        toast("Tool slot cannot be axis mounted", "error")
         return
     end
 
     local tool = get_tool{id = slot.tool_id}
     if not tool then
         toast("Tool slot must have a tool", "error")
+        return
+    elseif not tool.utm_mountable then
+        toast("Tool must be UTM mountable", "error")
         return
     end
 
@@ -634,6 +626,16 @@ function axis_overwrite(axis, num)
     }
 end
 
+function axis_addition(axis, num)
+    return {
+        kind = "axis_addition",
+        args = {
+            axis = axis,
+            axis_operand = {kind = "numeric", args = {number = num}}
+        }
+    }
+end
+
 function speed_overwrite(axis, num)
     return {
         kind = "speed_overwrite",
@@ -650,6 +652,40 @@ function axis_order(params)
     return { kind = "axis_order", args = { grouping = grouping, route = route } }
 end
 
+function move_body(input)
+    local body = {}
+    local offset = input.offset or {}
+    local variance = input.variance or {}
+
+    if input.x then body[#body + 1] = axis_overwrite("x", input.x) end
+    if input.y then body[#body + 1] = axis_overwrite("y", input.y) end
+    if input.z then body[#body + 1] = axis_overwrite("z", input.z) end
+    if offset.x then body[#body + 1] = axis_addition("x", offset.x) end
+    if offset.y then body[#body + 1] = axis_addition("y", offset.y) end
+    if offset.z then body[#body + 1] = axis_addition("z", offset.z) end
+    for _, axis in ipairs({"x", "y", "z"}) do
+        if variance[axis] then
+            body[#body + 1] = {
+                kind = "axis_addition",
+                args = {
+                    axis = axis,
+                    axis_operand = {
+                        kind = "random",
+                        args = {variance = variance[axis]}
+                    }
+                }
+            }
+        end
+    end
+    if input.speed then body[#body + 1] = speed_overwrite("x", input.speed) end
+    if input.speed then body[#body + 1] = speed_overwrite("y", input.speed) end
+    if input.speed then body[#body + 1] = speed_overwrite("z", input.speed) end
+    if input.grouping or input.route then body[#body + 1] = axis_order(input) end
+    if input.safe_z then body[#body + 1] = {kind = "safe_z", args = {}} end
+
+    return body
+end
+
 function move(input)
     cs_eval({
         kind = "rpc_request",
@@ -658,19 +694,51 @@ function move(input)
             {
                 kind = "move",
                 args = {},
-                body = {
-                    input.x and axis_overwrite("x", input.x),
-                    input.y and axis_overwrite("y", input.y),
-                    input.z and axis_overwrite("z", input.z),
-                    input.speed and speed_overwrite("x", input.speed),
-                    input.speed and speed_overwrite("y", input.speed),
-                    input.speed and speed_overwrite("z", input.speed),
-                    (input.grouping or input.route) and axis_order(input),
-                    input.safe_z and {kind = "safe_z", args = {}}
-                }
+                body = move_body(input)
             }
         }
     })
+end
+
+function resolve_tool_move(input)
+    local selector = {id = input.id, name = input.name, type = input.type}
+    local tool = get_tool(selector)
+    if not tool then
+        error("Tool not found")
+    end
+    local slot = get_slot_for_tool(selector) or {}
+    local stage = slot.mount_stage or 0
+    local offset = input.offset or {}
+    local result = {}
+
+    for key, value in pairs(input) do
+        if key ~= "id" and key ~= "name"
+            and key ~= "type" and key ~= "offset" then
+            result[key] = value
+        end
+    end
+
+    for index, axis in ipairs({"x", "y", "z"}) do
+        if input[axis] ~= nil then
+            local mount_offset = 0
+            if stage >= index then
+                mount_offset = slot["mount_offset_" .. axis] or 0
+            end
+            result[axis] = input[axis]
+                - mount_offset
+                - (tool["effector_offset_" .. axis] or 0)
+                + (offset[axis] or 0)
+        elseif offset[axis] ~= nil then
+            result.offset = result.offset or {}
+            result.offset[axis] = offset[axis]
+        end
+    end
+
+    return result
+end
+
+function move_with_tool(input)
+    move(resolve_tool_move(input))
 end
 
 function rpc(rpc_node)
@@ -705,10 +773,17 @@ function sequence(sequence_id, params)
     })
 end
 
-function verify_tool()
+function verify_tool(params)
+  params = params or {}
   local mounted_tool_id = get_device("mounted_tool_id")
 
-  if read_pin(63) == 1 then
+  local sensor = get_sensor{type = "tool_verification"}
+  if not sensor or not sensor.pin then
+      toast("Tool verification sensor not found or has no pin configured", "error")
+      return false
+  end
+
+  if read_pin(sensor.pin) == 1 then
       toast("No tool detected on the UTM - there is no electrical connection between UTM pins B and C.", "error")
       return false
   end
@@ -718,8 +793,37 @@ function verify_tool()
       return false
   end
 
-  local mounted_tool_name = get_tool{id = mounted_tool_id}.name
-  send_message("success", "The " .. mounted_tool_name .. " is mounted on the UTM")
+  local mounted_tool = get_tool{id = mounted_tool_id}
+  if not mounted_tool then
+      toast("Mounted tool not found - check the **MOUNTED TOOL** dropdown in the Tools panel.", "error")
+      return false
+  end
+
+  if params.name and params.name ~= mounted_tool.name then
+      toast("Expected the " .. params.name .. " to be mounted, but the " .. mounted_tool.name .. " is.", "error")
+      return false
+  end
+
+  if params.type and params.type ~= mounted_tool.type then
+      local expected_type = string.gsub(params.type, "_", " ")
+      local received_type = string.gsub(mounted_tool.type, "_", " ")
+      toast("Expected a " .. expected_type .. " to be mounted, but a " .. received_type .. " is.", "error")
+      return false
+  end
+
+  if params.id then
+      local expected_mounted_tool = get_tool{id = params.id}
+      if not expected_mounted_tool then
+        toast("Expected tool not found - check the provided tool ID.", "error")
+        return false
+      end
+      if params.id ~= mounted_tool_id then
+        toast("Expected the " .. expected_mounted_tool.name .. " to be mounted, but the " .. mounted_tool.name .. " tool is.", "error")
+        return false
+      end
+  end
+
+  send_message("success", "The " .. mounted_tool.name .. " is mounted on the UTM")
   return true
 end
 
@@ -775,15 +879,92 @@ function water(plant, params)
         return
     end
 
+    -- Get watering nozzle
+    local tool_name = params and params.tool_name
+    local tool
+    if tool_name then
+        tool = get_tool{name = tool_name}
+        if not tool then
+            toast('Tool "' .. tool_name .. '" not found', 'warn')
+            return
+        end
+    else
+        tool = get_tool{type = "watering_nozzle"}
+        if not tool then
+            toast('Watering nozzle not found', 'warn')
+            return
+        end
+    end
+
     -- Move to the plant
     set_job(job_name, { status = "Moving" })
-    move{ x = plant.x, y = plant.y, z = safe_z() }
+    local position = resolve_tool_move{
+        id = tool.id,
+        x = plant.x,
+        y = plant.y
+    }
+    position.z = safe_z()
+    if not verify_in_bounds(position) then
+        fail()
+        return
+    end
+    move(position)
 
     -- Water the plant
     set_job(job_name, { status = "Watering", percent = 50 })
     send_message("info", "Watering " .. plant_age .. " day old " .. plant.name .. " " .. water_ml .. "mL")
     dispense(water_ml, params)
     complete_job(job_name)
+end
+
+function verify_in_bounds(params)
+    local bounds = garden_size()
+    local settings = get_firmware_config()
+    local negative_z = settings.movement_home_up_z == 1
+
+    local bound_exceeded = ""
+    for _, axis in ipairs({"x", "y", "z"}) do
+        local coordinate = params[axis]
+        local stop_at_home = settings["movement_stop_at_home_" .. axis] == 1
+        local stop_at_max = settings["movement_stop_at_max_" .. axis] == 1
+        local direction = 1
+        if axis == "z" and negative_z then
+            direction = -1
+        end
+
+        if coordinate then
+            local distance = coordinate * direction
+            if stop_at_home and distance < 0 then
+                if direction == -1 then
+                    bound_exceeded = bound_exceeded .. coordinate .. "mm is above 0mm z-axis maximum. "
+                else
+                    bound_exceeded = bound_exceeded .. coordinate .. "mm is below 0mm " .. axis .. "-axis minimum. "
+                end
+            elseif stop_at_max and bounds[axis] > 0 and distance > bounds[axis] then
+                if direction == -1 then
+                    bound_exceeded = bound_exceeded .. coordinate .. "mm is below " .. -bounds.z .. "mm z-axis minimum. "
+                else
+                    bound_exceeded = bound_exceeded .. coordinate .. "mm exceeds " .. bounds[axis] .. "mm " .. axis .. "-axis length. "
+                end
+            end
+        end
+    end
+
+    if #bound_exceeded > 0 then
+        toast("The target coordinate is out of bounds: " .. bound_exceeded, "error")
+        return false
+    end
+
+    return true
+end
+
+function get_mounted_tool()
+    local tool_id = get_device("mounted_tool_id")
+    if not tool_id then
+        return nil
+    end
+
+    return get_tool{id = tool_id}
 end
 `;
 
@@ -811,8 +992,9 @@ function iso8601(date)
     date.hour, date.min, date.sec)
 end
 
-function utc(part)
-  local now = os.date("*t")
+function utc(...)
+  local args = table.pack(...)
+  local now = os.date("!*t")
   local map = {
     year = now.year,
     month = now.month,
@@ -821,7 +1003,10 @@ function utc(part)
     minute = now.min,
     second = now.sec,
   }
-  return map[part] or iso8601(now)
+  if args.n == 1 and map[args[1]] ~= nil then
+    return map[args[1]]
+  end
+  return iso8601(now)
 end
 
 function current_year()
@@ -848,14 +1033,113 @@ function current_second()
   return utc("second")
 end
 
+function firmware_version(...)
+  return read_status("informational_settings", "firmware_version"), nil
+end
+
+function fbos_version(...)
+  return read_status("informational_settings", "controller_version"), nil
+end
+
+function coordinate(...)
+  local args = table.pack(...)
+  if args.n ~= 3 or type(args[1]) ~= "number"
+    or type(args[2]) ~= "number" or type(args[3]) ~= "number" then
+    error("coordinate expects three numbers")
+  end
+  return {x = args[1], y = args[2], z = args[3]}
+end
+
+function get_fbos_config(...)
+  local args = table.pack(...)
+  local config = api({ url = "/api/fbos_config" })
+  if args.n == 1 then
+    if type(args[1]) ~= "string" then
+      error("get_fbos_config expects a string field name")
+    end
+    return config[args[1]]
+  end
+  return config
+end
+
+function get_xyz(...)
+  return read_status("location_data", "position")
+end
+
+function get_position(...)
+  local args = table.pack(...)
+  local axis = args[1]
+  local position = read_status("location_data", "position") or {}
+  if args.n == 1 and (axis == "x" or axis == "y" or axis == "z") then
+    if type(position[axis]) ~= "number" then
+      return nil, "Current " .. axis .. " position is unavailable"
+    end
+    return position[axis]
+  end
+  for _, axis in ipairs({"x", "y", "z"}) do
+    if type(position[axis]) ~= "number" then
+      return nil, "Current " .. axis .. " position is unavailable"
+    end
+  end
+  return {x = position.x, y = position.y, z = position.z}
+end
+
+function check_position(vec3, tolerance)
+  local current = read_status("location_data", "position") or {}
+  local matches = true
+  for _, axis in ipairs({"x", "y", "z"}) do
+    local coordinate = current[axis]
+    if type(coordinate) ~= "number" then
+      return nil, "Current " .. axis .. " position is unavailable"
+    end
+    local target = vec3[axis] or coordinate
+    if target < coordinate - tolerance or target > coordinate + tolerance then
+      matches = false
+    end
+  end
+  return matches
+end
+
+function get_firmware_config(field)
+  local config = api({ url = "/api/firmware_config" })
+  if field ~= nil then
+    return config[field]
+  end
+  return config
+end
+
+function get_raw_curve(params)
+  if not params.id then
+    return nil
+  end
+  return api({ url = "/api/curves/" .. params.id })
+end
+
 function get_tool(params)
-  local tool_id = params.id or 0
-  local tool_name = params.name or ""
   local tools = api({ url = "/api/tools" })
   tools = tools or {}
   for _, tool in ipairs(tools) do
-    if tool.id == tool_id or tool.name == tool_name then
+    if (not params.id or tool.id == params.id)
+      and (not params.name or tool.name == params.name)
+      and (not params.type or tool.type == params.type) then
       return tool
+    end
+  end
+  return nil
+end
+
+function get_slot_for_tool(params)
+  local tool = get_tool(params)
+  if not tool then
+    return nil
+  end
+  local points = api({ url = "/api/points" })
+  points = points or {}
+  for _, point in ipairs(points) do
+    if point.pointer_type == "ToolSlot"
+      and point.tool_id == tool.id
+      and point.discarded_at == nil then
+      return point
     end
   end
   return nil
@@ -870,7 +1154,11 @@ function complete_job(name)
 end
 
 function get_job_progress(name)
-  get_job(name)
+  return get_job(name)
+end
+
+function watch_pin(pin, callback)
+  -- Demo pin watchers never invoke callbacks, so load limits never trigger.
 end
 
 function is_demo()

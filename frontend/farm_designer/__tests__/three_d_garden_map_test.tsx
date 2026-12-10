@@ -6,7 +6,7 @@ import {
 import { fakeMapTransformProps } from "../../__test_support__/map_transform_props";
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import {
-  fakeFarmwareEnv, fakeLog, fakePlant, fakePoint,
+  fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePoint,
 } from "../../__test_support__/fake_state/resources";
 import { render } from "@testing-library/react";
 import { clone, cloneDeep } from "lodash";
@@ -113,7 +113,8 @@ describe("<ThreeDGardenMap />", () => {
     weeds: [],
     botPosition: { x: 1, y: 2, z: 3 },
     negativeZ: false,
-    mountedToolName: undefined,
+    mountedToolId: undefined,
+    mountedToolType: undefined,
     peripheralValues: [],
     peripherals: [],
     allPoints: [],
@@ -127,6 +128,49 @@ describe("<ThreeDGardenMap />", () => {
     farmwareEnvs: fake3DConfigValues(),
     logs: [],
   });
+
+  it("loads, updates, and clears the saved extrusion color string", () => {
+    const p = fakeProps();
+    p.farmwareEnvs = [];
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    expect(lastThreeDGardenProps().config.extrusionColor).toEqual("");
+    ["#123456", "white", "#333", ""].forEach(value => {
+      const env = fakeFarmwareEnv();
+      env.body.key = namespace3D("extrusionColor");
+      env.body.value = value;
+      rerender(<ThreeDGardenMap {...p} farmwareEnvs={[env]} />);
+      expect(lastThreeDGardenProps().config.extrusionColor).toEqual(value);
+    });
+    rerender(<ThreeDGardenMap {...p} farmwareEnvs={[]} />);
+    expect(lastThreeDGardenProps().config.extrusionColor).toEqual("");
+  });
+
+  it("updates tool debug when its saved setting changes", () => {
+    const p = fakeProps();
+    p.farmwareEnvs = [];
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    expect(lastThreeDGardenProps().config.toolDebug).toBeFalsy();
+
+    const debug = fakeFarmwareEnv();
+    debug.body.key = namespace3D("toolDebug");
+    debug.body.value = "1";
+    rerender(<ThreeDGardenMap {...p} farmwareEnvs={[debug]} />);
+    expect(lastThreeDGardenProps().config.toolDebug).toBeTruthy();
+
+    rerender(<ThreeDGardenMap {...p} farmwareEnvs={[]} />);
+    expect(lastThreeDGardenProps().config.toolDebug).toBeFalsy();
+  });
+
+  it.each([[0, 0], [150, -150], [-150, -150]])(
+    "converts configured safe height %s to %s", (height, expected) => {
+      const p = fakeProps();
+      p.fbosConfig = fakeFbosConfig();
+      p.fbosConfig.body.safe_height = height;
+
+      render(<ThreeDGardenMap {...p} />);
+
+      expect(lastThreeDGardenProps().config.safeHeight).toEqual(expected);
+    });
 
   it("converts props", () => {
     const p = fakeProps();
@@ -161,8 +205,10 @@ describe("<ThreeDGardenMap />", () => {
     expectedConfig.ambient = 1;
     expectedConfig.sun = 1;
     expectedConfig.bedBrightness = 1;
+    expectedConfig.extrusionColor = "1";
     expectedConfig.soilBrightness = 1;
     expectedConfig.cableDebug = true;
+    expectedConfig.toolDebug = true;
     expectedConfig.constellations = true;
     expectedConfig.constellationsDebug = true;
     expectedConfig.eventDebug = true;
@@ -524,7 +570,11 @@ describe("<ThreeDGardenMap />", () => {
   });
 
   it.each<[FirmwareHardware, string]>([
-    ["farmduino", "v1.7"],
+    ["arduino", "v1.2"],
+    ["farmduino", "v1.3"],
+    ["farmduino_k14", "v1.7"],
+    ["farmduino_k15", "v1.7"],
+    ["farmduino_k16", "v1.7"],
     ["farmduino_k17", "v1.7"],
     ["farmduino_k18", "v1.8"],
   ])("converts props: kitVersion", (firmwareHardware, kitVersion) => {
@@ -543,7 +593,9 @@ describe("<ThreeDGardenMap />", () => {
 
   it("shows active peripherals", () => {
     const p = fakeProps();
-    p.peripheralValues = [{ label: "watering nozzle", value: true }];
+    p.peripheralValues = [{
+      uuid: "Peripheral.1.1", type: "water", pin: 8, value: true,
+    }];
     p.plants = [];
     render(<ThreeDGardenMap {...p} />);
     const call = lastThreeDGardenProps();
@@ -561,11 +613,11 @@ describe("<ThreeDGardenMap />", () => {
     [true, false, 1],
     [false, true, -1],
     [true, true, 0],
-  ])("shows rotary tool state: fwd: %s rev: %s", (fwd, rev, exp) => {
+  ])("shows rotary tool state: first: %s second: %s", (first, second, exp) => {
     const p = fakeProps();
     p.peripheralValues = [
-      { label: "rotary tool", value: fwd },
-      { label: "rotary tool reverse", value: rev },
+      { uuid: "Peripheral.1.1", type: "rotary_tool", pin: 2, value: first },
+      { uuid: "Peripheral.2.2", type: "rotary_tool", pin: 3, value: second },
     ];
     p.plants = [];
     render(<ThreeDGardenMap {...p} />);

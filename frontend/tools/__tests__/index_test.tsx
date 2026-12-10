@@ -26,9 +26,15 @@ import * as pointGroupActions from "../../point_groups/actions";
 import { DEFAULT_CRITERIA } from "../../point_groups/criteria/interfaces";
 import { Path } from "../../internal_urls";
 import * as deviceModule from "../../device";
+import { MountStage } from "farmbot/dist/resources/api_resources";
 import { NavigationContext } from "../../routes_helpers";
 import * as toolSlotEditComponents from "../tool_slot_edit_components";
 import { findElement } from "../../__test_support__/react_element_search";
+import * as fiber from "@react-three/fiber";
+import { range } from "lodash";
+import {
+  ToolScenePreviewBridge, ToolScenePreviewContext,
+} from "../../three_d_garden/tool_scene_preview";
 
 const originalPathname = location.pathname;
 
@@ -46,6 +52,7 @@ describe("<Tools />", () => {
   });
 
   beforeEach(() => {
+    jest.spyOn(fiber, "Canvas").mockImplementation(() => <canvas />);
     jest.spyOn(pointGroupActions, "createGroup")
       .mockImplementation(jest.fn());
     jest.spyOn(crud, "edit").mockImplementation(jest.fn());
@@ -72,7 +79,6 @@ describe("<Tools />", () => {
     hoveredToolSlot: undefined,
     firmwareHardware: undefined,
     isActive: jest.fn(),
-    toolTransformProps: fakeToolTransformProps(),
     groups: [],
     allPoints: [],
   });
@@ -80,6 +86,33 @@ describe("<Tools />", () => {
   it("renders with no tools", () => {
     const { container } = render(<Tools {...fakeProps()} />);
     expect(container.textContent).toContain("Add a tool");
+  });
+
+  it("shares one canvas among the mounted tool, slots, and tool inventory", () => {
+    const p = fakeProps();
+    p.firmwareHardware = "arduino";
+    p.tools = range(1, 25).map(id => {
+      const tool = fakeTool();
+      tool.body.id = id;
+      tool.body.name = `Tool ${id}`;
+      return tool;
+    });
+    p.toolSlots = p.tools.map(tool => {
+      const slot = fakeToolSlot();
+      slot.body.tool_id = tool.body.id;
+      return slot;
+    });
+    const { container } = render(<Tools {...p} />);
+    const canvas = container.querySelector(".tool-preview-canvas canvas");
+    expect(canvas).toBeInTheDocument();
+    expect(container.querySelectorAll("canvas")).toHaveLength(1);
+    expect(container.querySelectorAll(".tool-graphic-3d")).toHaveLength(49);
+
+    fireEvent.change(container.querySelector("input") as HTMLInputElement, {
+      target: { value: "Tool 24" },
+    });
+    expect(container.querySelector(".tool-preview-canvas canvas")).toBe(canvas);
+    expect(container.querySelectorAll(".tool-graphic-3d")).toHaveLength(3);
   });
 
   it("renders with tools", () => {
@@ -95,12 +128,44 @@ describe("<Tools />", () => {
     p.toolSlots[0].body.tool_id = 2;
     p.toolSlots[0].body.x = 1;
     p.toolSlots[1].body.tool_id = 3;
-    p.toolSlots[1].body.gantry_mounted = true;
+    p.toolSlots[1].body.mount_stage = MountStage.X;
+    p.toolSlots[1].body.mount_offset_x = 4;
     p.toolSlots[1].body.y = 2;
     const { container } = render(<Tools {...p} />);
     [
-      "foo", "my tool", "unnamed", "(1, 0, 0)", "unknown", "(gantry, 2, 0)",
+      "foo", "my tool", "unnamed", "(1, 0, 0)", "unknown",
+      "(x+4, 2, 0)",
     ].map(string => expect(container.textContent?.toLowerCase()).toContain(string));
+  });
+
+  it("keeps the live UTM canvas when the mounted tool changes", () => {
+    const p = fakeProps();
+    const tool = fakeTool();
+    tool.body.id = 12;
+    p.tools = [tool];
+    p.findTool = id => p.tools.find(item => item.body.id == id);
+    const bridge: ToolScenePreviewBridge = {};
+    const view = () => <ToolScenePreviewContext.Provider value={bridge}>
+      <Tools {...p} />
+    </ToolScenePreviewContext.Provider>;
+    const { container, rerender } = render(view());
+    const canvas = container.querySelector("canvas.mounted-tool-scene-preview");
+    expect(canvas).toBeInTheDocument();
+    const selectionRow = canvas?.nextElementSibling;
+    expect(selectionRow).toHaveClass("mounted-tool-selection");
+    expect(selectionRow?.querySelector("label")).toHaveTextContent("mounted tool");
+    expect(selectionRow?.querySelector("button")).toHaveTextContent("None");
+    expect(container.querySelector(".utm-and-mounted-tool-graphic")).toBeNull();
+    const request = bridge.current;
+    expect(request).toEqual({ subject: "utm", canvas });
+    p.device = { ...p.device, body: { ...p.device.body, mounted_tool_id: 12 } };
+    rerender(view());
+    expect(bridge.current).toBe(request);
+    p.device = {
+      ...p.device, body: { ...p.device.body, mounted_tool_id: undefined },
+    };
+    rerender(view());
+    expect(bridge.current).toBe(request);
   });
 
   it("toggles section", () => {
@@ -223,6 +288,7 @@ describe("<Tools />", () => {
     const mountedTool = ref.current?.MountedToolInfo();
     const toolSelection = findElement<ToolSelectionProps>(
       mountedTool, type => type === ToolSelection);
+    expect(toolSelection?.props.filterUtmMountable).toBeTruthy();
     act(() => {
       toolSelection?.props.onChange({ tool_id: 123 });
     });
@@ -233,7 +299,8 @@ describe("<Tools />", () => {
   it("displays tool verification result: disconnected", () => {
     const p = fakeProps();
     p.tools = [fakeTool()];
-    p.sensors[0].body.label = "tool verification";
+    p.sensors[0].body.label = "arbitrary sensor";
+    p.sensors[0].body.type = "tool_verification";
     p.sensors[0].body.pin = undefined;
     p.bot.hardware.pins = { "63": { value: 1, mode: 0 } };
     const { container } = render(<Tools {...p} />);
@@ -243,7 +310,8 @@ describe("<Tools />", () => {
   it("displays tool verification result: connected", () => {
     const p = fakeProps();
     p.tools = [fakeTool()];
-    p.sensors[0].body.label = "tool verification";
+    p.sensors[0].body.label = "arbitrary sensor";
+    p.sensors[0].body.type = "tool_verification";
     p.sensors[0].body.pin = 64;
     p.bot.hardware.pins = { "64": { value: 0, mode: 0 } };
     const { container } = render(<Tools {...p} />);
@@ -257,7 +325,8 @@ describe("<Tools />", () => {
     p.bot.connectivity.uptime["bot.mqtt"] = { state: "up", at: 0 };
     const { container } = render(<Tools {...p} />);
     expect(container.textContent?.toLowerCase()).toContain("mounted tool");
-    fireEvent.click(container.querySelector(".yellow") as Element);
+    fireEvent.click(container.querySelector(
+      ".tool-verification-status button") as Element);
     expect(mockDevice.readPin).toHaveBeenCalledWith({
       label: "pin63", pin_mode: 0, pin_number: 63,
     });
@@ -268,7 +337,8 @@ describe("<Tools />", () => {
     p.tools = [fakeTool()];
     p.bot.connectivity.uptime["bot.mqtt"] = undefined;
     const { container } = render(<Tools {...p} />);
-    fireEvent.click(container.querySelector(".yellow") as Element);
+    fireEvent.click(container.querySelector(
+      ".tool-verification-status button") as Element);
     expect(mockDevice.readPin).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(Content.NOT_AVAILABLE_WHEN_OFFLINE);
   });

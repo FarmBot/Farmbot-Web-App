@@ -1,4 +1,5 @@
 import { Mode } from "../farm_designer/map/interfaces";
+import { modelAssetUrls } from "./model_assets";
 
 export enum BigDistance {
   sunAffect = 20000,
@@ -12,6 +13,7 @@ export enum BigDistance {
 }
 
 export const LIB_DIR = "/3D/lib/";
+export const UTM_PREVIEW_Z_OFFSET = -35;
 
 export const ASSETS: Record<string, Record<string, string>> = {
   fonts: {
@@ -31,12 +33,13 @@ export const ASSETS: Record<string, Record<string, string>> = {
   },
   shapes: {
     track: "/3D/shapes/track.svg",
+    trackV18: "/3D/shapes/track_v18.svg",
     column: "/3D/shapes/column.svg",
     beam: "/3D/shapes/beam.svg",
     beamV19: "/3D/shapes/beam_v19.svg",
     zAxis: "/3D/shapes/z_axis.svg",
   },
-  models: {
+  models: modelAssetUrls({
     gantryWheelPlate: "/3D/models/gantry_wheel_plate.glb",
     gantryWheelPlateV19: "/3D/models/gantry_wheel_plate_v19.glb",
     leftBracket: "/3D/models/left_bracket.glb",
@@ -70,16 +73,20 @@ export const ASSETS: Record<string, Record<string, string>> = {
     seedTroughHolder: "/3D/models/seed_trough_holder.glb",
     soilSensor: "/3D/models/soil_sensor.glb",
     wateringNozzle: "/3D/models/watering_nozzle.glb",
+    wateringNozzleV19: "/3D/models/watering_nozzle_v19.glb",
+    vacuumPump: "/3D/models/vacuum_pump.glb",
+    vacuumPumpV19: "/3D/models/vacuum_pump_v19.glb",
     vacuumPumpCover: "/3D/models/vacuum_pump_cover.glb",
     pi: "/3D/models/pi.glb",
     farmduino: "/3D/models/farmduino.glb",
     cameraMountHalf: "/3D/models/camera_mount_half.glb",
     solenoid: "/3D/models/solenoid.glb",
+    solenoidV19: "/3D/models/solenoid_valve_v19.glb",
     xAxisCCMount: "/3D/models/x_axis_cc_mount.glb",
     box: "/3D/models/box.glb",
     btn: "/3D/models/push_button.glb",
     led: "/3D/models/led_indicator.glb",
-  },
+  }),
   other: {
     farmbotLogo: "/app-resources/img/farmbot.avif",
     gear: "/app-resources/img/icons/settings.svg",
@@ -149,7 +156,7 @@ export enum PartName {
   mountedIdlerPulleyShim = "M5_Shim",
   mountedIdlerPulleyBearing = "Bearing",
   beltClip = "Belt_Clip_-_Slim",
-  utm = "M5_Barb",
+  utm = "UTM_Magnet",
   ccSupportHorizontal = "60mm_Horizontal_Cable_Carrier_Support",
   ccSupportVertical = "60mm_Vertical_Cable_Carrier_Support",
   housingVertical = "80mm_Vertical_Motor_Housing",
@@ -164,6 +171,7 @@ export enum PartName {
   weeder = "Weeder_Blade_(medium)",
   vacuumPump = "Lower_Vacuum_Tube",
   wateringNozzle = "M5_x_30mm_Screw",
+  wateringNozzleV19 = "Watering_Nozzle_V19",
   seedBin = "Seed_Bin",
   seedTray = "Seed_Tray",
   seedTrough = "Seed_Trough",
@@ -171,6 +179,7 @@ export enum PartName {
   pi = "Raspberry_Pi_4B",
   farmduino = "Farmduino",
   solenoid = "200mm_Zip_Tie",
+  solenoidV19 = "M3_x_6mm_Screw",
   xAxisCCMount = "X-Axis_CC_Mount",
 }
 

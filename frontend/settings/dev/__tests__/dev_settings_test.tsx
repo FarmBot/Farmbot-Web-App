@@ -19,6 +19,8 @@ import { fakeFarmwareEnv } from "../../../__test_support__/fake_state/resources"
 import { store } from "../../../redux/store";
 import * as ui from "../../../ui";
 import { type FBSelectProps } from "../../../ui";
+import { trackCurrentCamera } from "../../../three_d_garden/camera";
+import * as cameraModule from "../../../three_d_garden/camera";
 import { SurfaceDebugOption } from "../../../three_d_garden/config";
 
 const mockState = fakeState();
@@ -137,15 +139,32 @@ describe("<DevWidget3dCameraRow />", () => {
     delete mockDevSettings[DevSettings.CAMERA3D];
   });
 
-  it("enables dev camera position", () => {
+  it("saves the current camera to the existing dev setting", () => {
+    const camera = {
+      position: [123.12345, -456.789, 789.00000001] as [number, number, number],
+      target: [10.12345, 19.87654, 30.00000001] as [number, number, number],
+    };
+    const stopTracking = trackCurrentCamera(() => camera);
+    stopTracking();
     const { container } = render(<DevWidget3dCameraRow />);
     fireEvent.click(container.querySelector(".fa-angle-double-up") as Element);
     expect(setWebAppConfigValueSpy).toHaveBeenCalledWith("internal_use",
       JSON.stringify({
-        [DevSettings.CAMERA3D]: JSON.stringify(
-          { position: [-500, -500, 400], target: [-1500, -200, 200] })
+        [DevSettings.CAMERA3D]: JSON.stringify({
+          position: [123, -457, 789],
+          target: [10, 20, 30],
+        }),
       }));
     delete mockDevSettings[DevSettings.CAMERA3D];
+  });
+
+  it("preserves the saved camera when no current view is available", () => {
+    const cameraSpy = jest.spyOn(cameraModule, "getCurrentCamera")
+      .mockReturnValue(undefined);
+    const { container } = render(<DevWidget3dCameraRow />);
+    fireEvent.click(container.querySelector(".fa-angle-double-up") as Element);
+    expect(setWebAppConfigValueSpy).not.toHaveBeenCalled();
+    cameraSpy.mockRestore();
   });
 
   it("disables dev camera position", () => {
@@ -258,6 +277,16 @@ describe("<Dev3dDebugSettings />", () => {
     });
     expect(editSpy).not.toHaveBeenCalled();
     expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  it("adds the tool debug setting", () => {
+    mockState.resources = buildResourceIndex([]);
+    const { container } = render(<Dev3dDebugSettings />);
+    fireEvent.click(toggleFor(container, "3D_toolDebug"));
+    expect(initSaveSpy).toHaveBeenCalledWith("FarmwareEnv", {
+      key: "3D_toolDebug",
+      value: 1,
+    });
   });
 
   it("shows the prefixed camera-fit debug setting", () => {

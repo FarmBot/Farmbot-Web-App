@@ -7,6 +7,9 @@
 # https://my.farm.bot and eliminates the risks and troubles of self-hosting.
 # Self-hosting a FarmBot server is not a simple task!
 
+# Run the relevant instructions interactively; do not execute this entire file.
+# Existing installations: use the OPTIONAL UPGRADES section at the end.
+
 # Install docker and docker compose
 # =================================
 # Linux (Debian/Ubuntu):
@@ -50,6 +53,7 @@ cd Farmbot-Web-App
 # ⚠ SKIP THIS IF UPGRADING!
 cp example.env .env
 # Open `.env` in a text editor and change all the values.
+# Pay attention to guidance on which lines need to be deleted.
 # ⚠ SKIP THIS STEP IF UPGRADING!
 nano .env
 
@@ -145,7 +149,7 @@ sudo docker compose run web bun run test
   sudo docker compose run web bundle install
   # Install JS packages
   sudo docker compose run web bun install
-  # Edit the `dump.sql` file to replace the PASSWORD value at the end of line 15
+  # Edit the `dump.sql` file to replace the PASSWORD value at the end of line ~15
   # with the value of POSTGRES_PASSWORD from .env
   nano dump.sql
   # Verify that the correct database service is running

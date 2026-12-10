@@ -616,6 +616,50 @@ describe("collectDemoSequenceActions()", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("carries the current position through point group iterations", () => {
+    const point1 = fakePoint();
+    point1.body.id = 1;
+    const point2 = fakePoint();
+    point2.body.id = 2;
+    const group = fakePointGroup();
+    group.body.id = 1;
+    group.body.point_ids = [1, 2];
+    const sequence = fakeSequence();
+    sequence.body.id = 1;
+    sequence.body.body = [{
+      kind: "lua",
+      args: { lua: "move_relative(10, 0, 0)" },
+    }];
+    mockResources = buildResourceIndex([
+      point1, point2, group, sequence,
+      fakeFirmwareConfig(), fakeWebAppConfig(),
+    ]);
+    runLuaSpy.mockReturnValue([{ type: "move_relative", args: [10, 0, 0] }]);
+    const variables: ParameterApplication[] = [{
+      kind: "parameter_application",
+      args: {
+        label: "Location",
+        data_value: { kind: "point_group", args: { point_group_id: 1 } },
+      },
+    }];
+
+    const actions = collectDemoSequenceActions(
+      0, mockResources.index, 1, variables, [], { x: 100, y: 0, z: 0 });
+
+    expect(actions).toEqual([
+      { type: "busy", args: [1] },
+      { type: "animated_move_absolute", args: [110, 0, 0] },
+      { type: "busy", args: [0] },
+      { type: "busy", args: [1] },
+      { type: "animated_move_absolute", args: [120, 0, 0] },
+      { type: "busy", args: [0] },
+    ]);
+    expect(runLuaSpy.mock.calls.map(call => call[3])).toEqual([
+      { x: 100, y: 0, z: 0 },
+      { x: 110, y: 0, z: 0 },
+    ]);
+  });
+
   it("stops after the maximum call depth", () => {
     const actions = collectDemoSequenceActions(
       101,
@@ -657,7 +701,7 @@ describe("collectDemoSequenceActions()", () => {
           }),
         }),
       },
-    ]);
+    ], undefined, {});
   });
 
   it("handles circular references", () => {
@@ -1618,10 +1662,10 @@ describe("runDemoLuaCode()", () => {
     });
   });
 
-  it("runs read_pin 5", () => {
+  it("runs analog read_pin 5", () => {
     setCurrent({ x: 1, y: 2, z: 0 });
     mockResources = buildResourceIndex([]);
-    runDemoLuaCode("print(read_pin(5))");
+    runDemoLuaCode('print(read_pin(5, "analog"))');
     jest.runAllTimers();
     expect(error).not.toHaveBeenCalled();
     expect(console.log).toHaveBeenCalledWith("0");
@@ -1902,6 +1946,7 @@ describe("csToLua()", () => {
  *
  * builtins/lib:
  * [ y ] print
+ * [ y ] error
  * [ y ] type
  * [ y ] tostring
  * [ y ] tonumber
@@ -1914,12 +1959,16 @@ describe("csToLua()", () => {
  * [ y ] string.
  *
  * Other:
+ * [ y ] axis_order
+ * [ y ] move_body
+ * [ y ] is_demo
  * [ y ] move_relative
  * [ y ] round
  * [ y ] angleRound
  * [ y ] cropAmount
  * [ y ] fwe
  * [ y ] axis_overwrite
+ * [ y ] axis_addition
  * [ y ] speed_overwrite
  * [ y ] iso8601
  * [ y ] current_year
@@ -1928,13 +1977,13 @@ describe("csToLua()", () => {
  * FBOS:
  * [ y ] variable
  * [   ] auth_token
- * [ y ] api
+ * [ y ] api (limited)
  * [   ] base64.decode
  * [   ] base64.encode
  * [ y ] calibrate_camera
- * [   ] check_position
+ * [ y ] check_position
  * [ y ] complete_job
- * [   ] coordinate
+ * [ y ] coordinate
  * [ y ] cs_eval
  * [ y ] current_hour
  * [ y ] current_minute
@@ -1944,22 +1993,27 @@ describe("csToLua()", () => {
  * [ y ] dispense
  * [ y ] emergency_lock
  * [ y ] emergency_unlock
- * [ y ] env
- * [   ] fbos_version
+ * [ y ] env (limited)
+ * [ y ] fbos_version
  * [ y ] find_axis_length
  * [ y ] find_home
- * [   ] firmware_version
+ * [ y ] firmware_version
  * [ y ] garden_size
  * [   ] gcode
  * [ y ] get_curve
  * [ y ] get_device
- * [   ] get_fbos_config
- * [   ] get_firmware_config
+ * [ y ] get_fbos_config
+ * [ y ] get_firmware_config
  * [ y ] get_job
  * [ y ] get_job_progress
- * [   ] get_position
+ * [ y ] get_mounted_tool
+ * [ y ] get_peripheral
+ * [ y ] get_position
+ * [ y ] get_raw_curve
  * [ y ] get_seed_tray_cell
- * [   ] get_xyz
+ * [ y ] get_sensor
+ * [ y ] get_slot_for_tool
+ * [ y ] get_xyz
  * [ y ] get_tool
  * [ y ] get_plants
  * [ y ] get_weeds
@@ -1977,6 +2031,8 @@ describe("csToLua()", () => {
  * [ y ] dismount_tool
  * [ y ] move_absolute
  * [ y ] move
+ * [ y ] move_with_tool
+ * [ y ] resolve_tool_move
  * [   ] new_sensor_reading
  * [ y ] photo_grid
  * [ y ] read_pin
@@ -1998,17 +2054,18 @@ describe("csToLua()", () => {
  * [ y ] toggle_pin
  * [   ] uart.open
  * [   ] uart.list
- * [ y ] update_device
+ * [ y ] update_device (limited)
  * [   ] update_fbos_config
  * [   ] update_firmware_config
  * [ y ] utc
- * [   ] local_time
+ * [ y ] local_time
  * [ y ] to_unix
+ * [ y ] verify_in_bounds
  * [ y ] verify_tool
  * [ y ] wait_ms
  * [ y ] wait
  * [ y ] water
- * [   ] watch_pin
+ * [ y ] watch_pin (limited)
  * [ y ] on
  * [ y ] off
  * [ y ] write_pin

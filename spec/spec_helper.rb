@@ -1,11 +1,15 @@
-DO_INTEGRATION = !!ENV["RUN_CAPYBARA"]
+DO_INTEGRATION = ENV["RUN_CAPYBARA"].to_s.strip.casecmp?("TRUE")
 ENV["MQTT_HOST"] = "blooper.io"
 # require "deep_cover/builtin_takeover"
 require "simplecov"
 #Ignore anything with the word "spec" in it. No need to test your tests.
 SimpleCov.start do
   skip "/spec/"
-  skip "lib/tasks"
+  skip do |source_file|
+    path = source_file.project_filename.to_s
+    path.start_with?("lib/") &&
+      path != "lib/rabbit_workers.rb"
+  end
   skip "config/initializers"
 end
 SimpleCov.coverage_dir("coverage_api")
@@ -107,6 +111,7 @@ def run_jobs_now
   delay_jobs = Delayed::Worker.delay_jobs
   Delayed::Worker.delay_jobs = false
   yield
+ensure
   Delayed::Worker.delay_jobs = delay_jobs
 end
 

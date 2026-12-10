@@ -18,6 +18,8 @@ import { addDefaults, calculateMove } from "../calculate_move";
 import { setCurrent } from "../actions";
 import { store } from "../../../redux/store";
 import * as triangleFunctions from "../../../three_d_garden/triangle_functions";
+import * as lodash from "lodash";
+import { MountStage } from "farmbot/dist/resources/api_resources";
 
 const originalGetState = store.getState;
 const mockGetState = () => ({
@@ -52,6 +54,53 @@ describe("addDefaults()", () => {
 });
 
 describe("calculateMove()", () => {
+  it.each(["x", "all"] as const)(
+    "adds independent integer variance on %s", axis => {
+      const random = jest.spyOn(lodash, "random")
+        .mockReturnValueOnce(-10)
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(10);
+      const body: MoveBodyItem[] = [
+        {
+          kind: "axis_addition",
+          args: {
+            axis,
+            axis_operand: { kind: "random", args: { variance: 10 } },
+          },
+        },
+        { kind: "axis_order", args: { grouping: "xyz", route: "in_order" } },
+      ];
+      try {
+        const z = axis == "all"
+          ? 310
+          : 300;
+        expect(calculateMove(body, { x: 100, y: 200, z: 300 }, []))
+          .toEqual({ moves: [{ x: 90, y: 200, z }], warnings: [] });
+        const samples = axis == "all"
+          ? 3
+          : 1;
+        expect(random).toHaveBeenCalledTimes(samples);
+        expect(random).toHaveBeenCalledWith(-10, 10);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+  it("keeps the position when variance is zero", () => {
+    const body: MoveBodyItem[] = [
+      {
+        kind: "axis_addition",
+        args: {
+          axis: "z",
+          axis_operand: { kind: "random", args: { variance: 0 } },
+        },
+      },
+      { kind: "axis_order", args: { grouping: "xyz", route: "in_order" } },
+    ];
+    expect(calculateMove(body, { x: 1, y: 2, z: 3 }, []))
+      .toEqual({ moves: [{ x: 1, y: 2, z: 3 }], warnings: [] });
+  });
+
   beforeEach(() => {
     (store as unknown as { getState: Function }).getState = mockGetState;
     jest.spyOn(triangleFunctions, "getZFunc")
@@ -63,6 +112,35 @@ describe("calculateMove()", () => {
       fakeFbosConfig(),
       fakeWebAppConfig(),
     ]);
+  });
+
+  it("resolves numeric, Lua, and all-axis speed overrides in order", () => {
+    const body: MoveBodyItem[] = [
+      { kind: "speed_overwrite", args: {
+        axis: "all", speed_setting: { kind: "numeric", args: { number: 50 } },
+      } },
+      { kind: "speed_overwrite", args: {
+        axis: "y", speed_setting: { kind: "lua", args: { lua: "10 + 15" } },
+      } },
+      { kind: "speed_overwrite", args: {
+        axis: "z", speed_setting: { kind: "numeric", args: { number: 0 } },
+      } },
+    ];
+    expect(calculateMove(body, { x: 0, y: 0, z: 0 }, []).speed)
+      .toEqual({ x: 50, y: 25, z: 1 });
+  });
+
+  it("defaults omitted axes and nonnumeric Lua speed to full speed", () => {
+    const body: MoveBodyItem[] = [
+      { kind: "speed_overwrite", args: {
+        axis: "x", speed_setting: { kind: "numeric", args: { number: 25 } },
+      } },
+      { kind: "speed_overwrite", args: {
+        axis: "y", speed_setting: { kind: "lua", args: { lua: "'slow'" } },
+      } },
+    ];
+    expect(calculateMove(body, { x: 0, y: 0, z: 0 }, []).speed)
+      .toEqual({ x: 25, y: 100, z: 100 });
   });
 
   it("handles number single axis addition", () => {
@@ -235,7 +313,11 @@ describe("calculateMove()", () => {
       .toEqual({ moves: [{ x: 1, y: 0, z: 0 }], warnings: [] });
   });
 
-  it("handles tool all axis overwrite", () => {
+  it.each<[MountStage, { x: number, y: number, z: number }]>([
+    [MountStage.X, { x: 14, y: 2, z: 3 }],
+    [MountStage.Y, { x: 14, y: 15, z: 3 }],
+    [MountStage.Z, { x: 14, y: 15, z: 36 }],
+  ])("handles tool all axis overwrite: stage %s", (mountStage, expected) => {
     const tool = fakeTool();
     tool.body.id = 1;
     const slot = fakeToolSlot();
@@ -243,7 +325,10 @@ describe("calculateMove()", () => {
     slot.body.x = 1;
     slot.body.y = 2;
     slot.body.z = 3;
-    slot.body.gantry_mounted = true;
+    slot.body.mount_offset_x = 4;
+    slot.body.mount_offset_y = -5;
+    slot.body.mount_offset_z = 6;
+    slot.body.mount_stage = mountStage;
     mockResources = buildResourceIndex([tool, slot]);
     const command: Move = {
       kind: "move",
@@ -258,8 +343,8 @@ describe("calculateMove()", () => {
         },
       ],
     };
-    expect(calculateMove(command.body, { x: 0, y: 0, z: 0 }, []))
-      .toEqual({ moves: [{ x: 0, y: 2, z: 3 }], warnings: [] });
+    expect(calculateMove(command.body, { x: 10, y: 20, z: 30 }, []))
+      .toEqual({ moves: [expected], warnings: [] });
   });
 
   it("handles missing tool", () => {
@@ -612,6 +697,7 @@ describe("calculateMove()", () => {
           { x: 100, y: 100, z: 0 },
           { x: 100, y: 100, z: 100 },
         ],
+        speed: { x: 100, y: 100, z: 100 },
         warnings: [],
       });
   });
@@ -934,6 +1020,20 @@ describe("calculateMove()", () => {
     const command: Move = { kind: "move", args: {} };
     expect(calculateMove(command.body, { x: 0, y: 0, z: 0 }, []))
       .toEqual({ moves: [{ x: 0, y: 0, z: 0 }], warnings: [] });
+  });
+
+  it.each([
+    ["2 + 3", "x", { x: 6, y: 2, z: 3 }],
+    ["'not a number'", "x", { x: 1, y: 2, z: 3 }],
+    ["2 + 3", "all", { x: 1, y: 2, z: 3 }],
+  ] as const)("handles Lua axis addition: %s on %s", (lua, axis, expected) => {
+    const body: MoveBodyItem[] = [{
+      kind: "axis_addition",
+      args: { axis, axis_operand: { kind: "lua", args: { lua } } },
+    }];
+
+    expect(calculateMove(body, { x: 1, y: 2, z: 3 }, []))
+      .toEqual({ moves: [expected], warnings: [] });
   });
 });
 

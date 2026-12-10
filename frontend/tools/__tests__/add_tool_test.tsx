@@ -1,10 +1,9 @@
 let mockSave = () => Promise.resolve();
 
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { RawAddTool as AddTool, mapStateToProps } from "../add_tool";
 import { fakeState } from "../../__test_support__/fake_state";
-import { SaveBtn } from "../../ui";
 import * as crud from "../../api/crud";
 import { FirmwareHardware } from "farmbot";
 import { AddToolProps } from "../interfaces";
@@ -17,6 +16,7 @@ import {
   unmountRenderer,
 } from "../../__test_support__/test_renderer";
 import { NavigationContext } from "../../routes_helpers";
+import * as toolGraphics from "../tool_graphics";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -43,9 +43,77 @@ describe("<AddTool />", () => {
     env: {},
   });
 
+  const renderTool = (props = fakeProps()) => {
+    const navigate = jest.fn();
+    const ref = React.createRef<AddTool>();
+    const result = render(<NavigationContext.Provider value={navigate}>
+      <AddTool {...props} ref={ref} />
+    </NavigationContext.Provider>);
+    return { ...result, navigate, ref };
+  };
+
+  it("renders an interactive tool preview", () => {
+    const graphic = jest.spyOn(toolGraphics, "ToolGraphic3D")
+      .mockImplementation(() => <div className={"tool-graphic-3d"} />);
+    const p = fakeProps();
+    p.firmwareHardware = "arduino";
+    const { container } = renderTool(p);
+    expect(container.querySelector(".tool-graphic-3d")).toBeInTheDocument();
+    expect(graphic.mock.calls[0][0]).toEqual(expect.objectContaining({
+      firmwareHardware: "arduino", profile: true, toolDetails: true,
+    }));
+    graphic.mockRestore();
+  });
+
+  it("updates nozzle preview mountability from the form", () => {
+    const graphic = jest.spyOn(toolGraphics, "ToolGraphic3D")
+      .mockImplementation(() => <div />);
+    try {
+      const p = fakeProps();
+      const { ref } = renderTool(p);
+      act(() => ref.current?.setState({
+        toolType: "watering_nozzle", utmMountable: false,
+      }));
+      const lastProps = () => graphic.mock.calls[graphic.mock.calls.length - 1][0];
+      expect(lastProps()).toEqual(expect.objectContaining({
+        toolType: "watering_nozzle", utmMountable: false,
+      }));
+      act(() => ref.current?.setState({ utmMountable: true }));
+      expect(lastProps().utmMountable).toBe(true);
+    } finally {
+      graphic.mockRestore();
+    }
+  });
+
+  it("resets the shared panel scroll position when opened", () => {
+    const panel = document.createElement("div");
+    panel.className = "farm-designer-panels";
+    panel.scrollTop = 300;
+    document.body.appendChild(panel);
+    try {
+      const { ref } = renderTool();
+      expect(panel.scrollTop).toEqual(0);
+      panel.scrollTop = 100;
+      act(() => { ref.current?.setState({ toolType: "weeder" }); });
+      expect(panel.scrollTop).toEqual(100);
+    } finally {
+      panel.remove();
+    }
+  });
+
   it("renders", () => {
     const { container } = render(<AddTool {...fakeProps()} />);
-    expect(container.textContent).toContain("Add new");
+    expect(container.querySelector(".panel-header .title"))
+      .toHaveTextContent("New Tool");
+    expect(container.textContent).toContain("Type");
+    expect(container.textContent).toContain("None");
+    expect(container.textContent).toContain("UTM Mountable");
+    expect((container.querySelector(
+      "input[name='utmMountable']") as HTMLInputElement).checked).toBeTruthy();
+    expect(container.textContent).toContain("Effector Offset");
+    expect(container.textContent).toContain("X (mm)");
+    expect(container.textContent).toContain("Y (mm)");
+    expect(container.textContent).toContain("Z (mm)");
     expect(container.textContent?.toLowerCase()).not.toContain("flow rate");
   });
 
@@ -53,18 +121,12 @@ describe("<AddTool />", () => {
     const ref = React.createRef<AddTool>();
     const { container } = render(<AddTool {...fakeProps()} ref={ref} />);
     act(() => {
-      ref.current?.setState({ toolName: "watering nozzle" });
+      ref.current?.setState({
+        toolName: "arbitrary name",
+        toolType: "watering_nozzle",
+      });
     });
     expect(container.textContent?.toLowerCase()).toContain("flow rate");
-  });
-
-  it("renders seeder", () => {
-    const ref = React.createRef<AddTool>();
-    const { container } = render(<AddTool {...fakeProps()} ref={ref} />);
-    act(() => {
-      ref.current?.setState({ toolName: "seeder" });
-    });
-    expect(container.textContent?.toLowerCase()).toContain("tip z offset");
   });
 
   it("changes flow rate", () => {
@@ -78,54 +140,79 @@ describe("<AddTool />", () => {
     unmountRenderer(wrapper);
   });
 
-  it("changes tip z offset", () => {
+  it("changes tool type", () => {
     const wrapper = createWrapper();
     const instance = getInstance(wrapper);
-    expect(instance.state.tipZOffset).toEqual(80);
+    expect(instance.state.toolType).toEqual("none");
     actRenderer(() => {
-      instance.changeTipZOffset(1);
+      instance.changeToolType("weeder");
     });
-    expect(instance.state.tipZOffset).toEqual(1);
+    expect(instance.state.toolType).toEqual("weeder");
+    unmountRenderer(wrapper);
+  });
+
+  it("changes UTM mountable", () => {
+    const { container, ref } = renderTool();
+    fireEvent.click(container.querySelector(
+      "input[name='utmMountable']") as Element);
+    expect(ref.current?.state.utmMountable).toBeFalsy();
+  });
+
+  it("changes effector offset", () => {
+    const wrapper = createWrapper();
+    const instance = getInstance(wrapper);
+    expect(instance.state.effectorOffset).toEqual({ x: 0, y: 0, z: 0 });
+    actRenderer(() => {
+      instance.changeEffectorOffset("z", 17.5);
+    });
+    expect(instance.state.effectorOffset).toEqual({ x: 0, y: 0, z: 17.5 });
     unmountRenderer(wrapper);
   });
 
   it("edits tool name", () => {
-    const wrapper = createWrapper();
-    const instance = getInstance(wrapper);
-    expect(instance.state.toolName).toEqual("");
-    actRenderer(() => {
-      wrapper.root.findAllByType("input")[0]
-        ?.props.onChange({ currentTarget: { value: "new name" } });
-    });
-    expect(instance.state.toolName).toEqual("new name");
-    unmountRenderer(wrapper);
+    const { container, ref } = renderTool();
+    expect(ref.current?.state.toolName).toEqual("New Tool");
+    expect(container.querySelector(
+      ".panel-content input[name='toolName']:not([type='checkbox'])"))
+      .toBeNull();
+    fireEvent.click(container.querySelector(".panel-header .title") as Element);
+    const input = container.querySelector(".panel-header input") as Element;
+    fireEvent.change(input, { target: { value: "new name" } });
+    fireEvent.blur(input);
+    expect(container.querySelector(".panel-header .title"))
+      .toHaveTextContent("new name");
+    expect(ref.current?.state.toolName).toEqual("new name");
+    expect(ref.current?.state.toolType).toEqual("none");
   });
 
-  it("disables save until name in entered", () => {
-    const wrapper = createWrapper();
-    const instance = getInstance(wrapper);
-    expect(instance.state.toolName).toEqual("");
-    expect(wrapper.root.findAllByType(SaveBtn)[0]?.props.disabled).toBeTruthy();
-    actRenderer(() => {
-      instance.setState({ toolName: "fake tool name" });
+  it("disables save when the header name is cleared", () => {
+    const { container, ref } = renderTool();
+    fireEvent.click(container.querySelector(".panel-header .title") as Element);
+    const input = container.querySelector(".panel-header input") as Element;
+    expect(input).toHaveValue("New Tool");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(ref.current?.state.toolName).toEqual("");
+    expect((container.querySelector(".save-btn") as HTMLButtonElement).disabled)
+      .toBeTruthy();
+    act(() => {
+      ref.current?.setState({ toolName: "fake tool name" });
     });
-    expect(wrapper.root.findAllByType(SaveBtn)[0]?.props.disabled).toBeFalsy();
-    unmountRenderer(wrapper);
+    expect((container.querySelector(".save-btn") as HTMLButtonElement).disabled)
+      .toBeFalsy();
   });
 
   it("shows name collision message", () => {
     const p = fakeProps();
     p.existingToolNames = ["tool"];
-    const wrapper = createWrapper(p);
-    const instance = getInstance(wrapper);
-    actRenderer(() => {
-      instance.setState({ toolName: "tool" });
+    const { container, ref } = renderTool(p);
+    act(() => {
+      ref.current?.setState({ toolName: "tool", toolType: "weeder" });
     });
-    expect(wrapper.root.findAll(
-      node => node.props.className == "name-error")[0]?.children.join(""))
+    expect(container.querySelector(".name-error")?.textContent)
       .toEqual("Already added.");
-    expect(wrapper.root.findAllByType(SaveBtn)[0]?.props.disabled).toBeTruthy();
-    unmountRenderer(wrapper);
+    expect((container.querySelector(".save-btn") as HTMLButtonElement).disabled)
+      .toBeTruthy();
   });
 
   it("saves", async () => {
@@ -146,8 +233,12 @@ describe("<AddTool />", () => {
     });
     expect(crud.init).toHaveBeenCalledWith("Tool", {
       name: "Foo",
+      type: "none",
+      utm_mountable: true,
       flow_rate_ml_per_s: 0,
-      seeder_tip_z_offset: 80,
+      effector_offset_x: 0,
+      effector_offset_y: 0,
+      effector_offset_z: 0,
     });
     expect(ref.current?.state.uuid).toEqual(undefined);
     expect(navigate).toHaveBeenCalledWith(Path.tools());
@@ -170,8 +261,12 @@ describe("<AddTool />", () => {
     });
     expect(crud.init).toHaveBeenCalledWith("Tool", {
       name: "Foo",
+      type: "none",
+      utm_mountable: true,
       flow_rate_ml_per_s: 0,
-      seeder_tip_z_offset: 80,
+      effector_offset_x: 0,
+      effector_offset_y: 0,
+      effector_offset_z: 0,
     });
     expect(instance.state.uuid).toEqual("fake uuid");
     expect(navigate).not.toHaveBeenCalled();
@@ -193,98 +288,137 @@ describe("<AddTool />", () => {
   ])("adds peripherals: %s", (firmware, expectedAdds) => {
     const p = fakeProps();
     p.firmwareHardware = firmware;
-    const wrapper = createWrapper(p);
-    const buttons = wrapper.root.findAllByType("button");
-    const navigate = jest.fn();
-    getInstance(wrapper).navigate = navigate;
-    actRenderer(() => {
-      buttons[buttons.length - 1]?.props.onClick();
-    });
+    const { container, navigate } = renderTool(p);
+    fireEvent.click(container.querySelector(
+      ".add-stock-tools button") as Element);
     expect(crud.initSave).toHaveBeenCalledTimes(expectedAdds);
+    expect(crud.initSave).toHaveBeenCalledWith("Tool", {
+      name: "Watering Nozzle",
+      type: "watering_nozzle",
+      utm_mountable: true,
+    });
     expect(navigate).toHaveBeenCalledWith(Path.tools());
-    unmountRenderer(wrapper);
   });
 
   it("doesn't add stock tools twice", () => {
     const p = fakeProps();
     p.firmwareHardware = "express_k10";
     p.existingToolNames = ["Seed Trough 1"];
-    const wrapper = createWrapper(p);
-    const buttons = wrapper.root.findAllByType("button");
-    const navigate = jest.fn();
-    getInstance(wrapper).navigate = navigate;
-    actRenderer(() => {
-      buttons[buttons.length - 1]?.props.onClick();
-    });
+    const { container, navigate } = renderTool(p);
+    fireEvent.click(container.querySelector(
+      ".add-stock-tools button") as Element);
     expect(crud.initSave).toHaveBeenCalledTimes(2);
     expect(navigate).toHaveBeenCalledWith(Path.tools());
-    unmountRenderer(wrapper);
   });
 
   it("copies a tool name", () => {
     const p = fakeProps();
     p.firmwareHardware = "express_k10";
+    const { container, ref } = renderTool(p);
+    const names = container.querySelectorAll(".add-stock-tools p");
+    fireEvent.click(names[names.length - 1]);
+    expect(ref.current?.state.toolName).toEqual("Seed Trough 2");
+    expect(ref.current?.state.toolType).toEqual("seed_trough");
+    expect(ref.current?.state.utmMountable).toBeFalsy();
+  });
+
+  it("provides stock tool types", () => {
+    const p = fakeProps();
+    p.firmwareHardware = "farmduino_k16";
+    const wrapper = createWrapper(p);
+    expect(getInstance(wrapper).stockToolNames()).toContainEqual({
+      name: "Rotary Tool",
+      type: "rotary_tool",
+      utm_mountable: true,
+      effector_offset_z: -80,
+    });
+    expect(getInstance(wrapper).stockToolNames()).toContainEqual({
+      name: "Seed Trough 1",
+      type: "seed_trough",
+      utm_mountable: false,
+    });
+    expect(getInstance(wrapper).stockToolNames()).toContainEqual({
+      name: "Seeder",
+      type: "seeder",
+      utm_mountable: true,
+      effector_offset_x: 17.5,
+      effector_offset_z: -80,
+    });
+    unmountRenderer(wrapper);
+  });
+
+  it("copies stock tool offsets", () => {
+    const p = fakeProps();
+    p.firmwareHardware = "farmduino_k16";
+    const { container, ref } = renderTool(p);
+    const seeder = [...container.querySelectorAll(".add-stock-tools p")]
+      .filter(node => node.textContent == "Seeder")[0];
+    fireEvent.click(seeder);
+    expect(ref.current?.state.toolName).toEqual("Seeder");
+    expect(ref.current?.state.toolType).toEqual("seeder");
+    expect(ref.current?.state.utmMountable).toBeTruthy();
+    expect(ref.current?.state.effectorOffset)
+      .toEqual({ x: 17.5, y: 0, z: -80 });
+  });
+
+  it("creates a stock tool with offsets", () => {
+    const p = fakeProps();
+    p.firmwareHardware = "farmduino_k16";
     const wrapper = createWrapper(p);
     const instance = getInstance(wrapper);
-    const ps = wrapper.root.findAllByType("p");
-    actRenderer(() => {
-      ps[ps.length - 1]?.props.onClick();
+    const seeder = instance.stockToolNames()
+      .filter(tool => tool.name == "Seeder")[0];
+    seeder && instance.newTool(seeder);
+    expect(crud.initSave).toHaveBeenCalledWith("Tool", {
+      name: "Seeder",
+      type: "seeder",
+      utm_mountable: true,
+      effector_offset_x: 17.5,
+      effector_offset_z: -80,
     });
-    expect(instance.state.toolName).toEqual("Seed Trough 2");
     unmountRenderer(wrapper);
   });
 
   it("deselects a tool", () => {
     const p = fakeProps();
     p.firmwareHardware = "express_k10";
-    const wrapper = createWrapper(p);
-    const instance = getInstance(wrapper);
-    expect(instance.state.toAdd).toEqual([
+    const { container, ref } = renderTool(p);
+    expect(ref.current?.state.toAdd).toEqual([
       "Watering Nozzle", "Seed Trough 1", "Seed Trough 2",
     ]);
-    const inputs = wrapper.root.findAllByType("input");
-    actRenderer(() => {
-      inputs[inputs.length - 1]?.props.onChange();
-    });
-    expect(instance.state.toAdd).toEqual(["Watering Nozzle", "Seed Trough 1"]);
-    unmountRenderer(wrapper);
+    const inputs = container.querySelectorAll(".add-stock-tools input");
+    fireEvent.click(inputs[inputs.length - 1]);
+    expect(ref.current?.state.toAdd)
+      .toEqual(["Watering Nozzle", "Seed Trough 1"]);
   });
 
   it("selects a tool", () => {
     const p = fakeProps();
     p.firmwareHardware = "express_k10";
-    const wrapper = createWrapper(p);
-    const instance = getInstance(wrapper);
-    actRenderer(() => {
-      instance.setState({ toAdd: [] });
+    const { container, ref } = renderTool(p);
+    act(() => {
+      ref.current?.setState({ toAdd: [] });
     });
-    const inputs = wrapper.root.findAllByType("input");
-    actRenderer(() => {
-      inputs[inputs.length - 1]?.props.onChange();
-    });
-    expect(instance.state.toAdd).toEqual(["Seed Trough 2"]);
-    unmountRenderer(wrapper);
+    const inputs = container.querySelectorAll(".add-stock-tools input");
+    fireEvent.click(inputs[inputs.length - 1]);
+    expect(ref.current?.state.toAdd).toEqual(["Seed Trough 2"]);
   });
 
   it("disables when all already added", () => {
     const p = fakeProps();
     p.firmwareHardware = "express_k10";
     p.existingToolNames = ["Seed Trough 1", "Seed Trough 2", "Watering Nozzle"];
-    const wrapper = createWrapper(p);
-    const buttons = wrapper.root.findAllByType("button");
-    expect(buttons[buttons.length - 1]?.props.className)
+    const { container } = renderTool(p);
+    expect(container.querySelector(".add-stock-tools button")?.className)
       .toContain("pseudo-disabled");
-    unmountRenderer(wrapper);
   });
 
   it("hides when none firmware is selected", () => {
     const p = fakeProps();
     p.firmwareHardware = "none";
-    const wrapper = createWrapper(p);
-    const addStockTools = wrapper.root.findAll(
-      node => node.props.className == "add-stock-tools")[0];
-    expect(addStockTools?.props.hidden).toBeTruthy();
-    unmountRenderer(wrapper);
+    const { container } = renderTool(p);
+    expect((container.querySelector(".add-stock-tools") as HTMLElement).hidden)
+      .toBeTruthy();
   });
 });
 

@@ -175,6 +175,10 @@ describe Api::DevicesController do
       device.sequences.find_by(name: PublicSequenceNames::PICK_FROM_SEED_BIN)
     end
 
+    def sequences_measure_soil_moisture?(device)
+      device.sequences.find_by(name: PublicSequenceNames::MEASURE_SOIL_MOISTURE)
+    end
+
     def sequences_pickup_seed?(device)
       device.sequences.find_by(name: "Pick up seed")
     end
@@ -267,6 +271,26 @@ describe Api::DevicesController do
       device.farmware_envs.find_by(key: "3D_zAxisLength")&.value
     end
 
+    it "queues demo seeding without running it in the request" do
+      original_delay_jobs = Delayed::Worker.delay_jobs
+      Delayed::Worker.delay_jobs = true
+      sign_in user
+      expect_any_instance_of(Devices::CreateSeedData).not_to receive(:run_seeds!)
+
+      expect do
+        post :seed, body: { product_line: "genesis_xl_1.9", demo: true }.to_json
+      end.to change(Delayed::Job, :count).by(1)
+
+      expect(response.status).to eq(200)
+      expect(device.reload.account_seeded_at).to be_present
+      expect(device.plants.count).to eq(0)
+      job = Delayed::Job.order(:id).last!
+      expect(job.payload_object.object).to be_a(Devices::CreateSeedData)
+      expect(job.payload_object.method_name).to eq(:run_seeds!)
+    ensure
+      Delayed::Worker.delay_jobs = original_delay_jobs
+    end
+
     it "seeds accounts with default data" do
       sign_in user
       device = user.device
@@ -282,7 +306,8 @@ describe Api::DevicesController do
       expect(device.reload.name).to eq(old_name)
     end
 
-    def start_tests(product_line, publish = true, demo = false)
+    def start_tests(product_line, publish = true, demo = false,
+                    force_fallback_install: nil)
       u = FactoryBot.create(:user)
       ClimateControl.modify AUTHORIZED_PUBLISHER: u.email do
         if publish
@@ -297,6 +322,7 @@ describe Api::DevicesController do
             PublicSequenceNames::DISMOUNT_TOOL,
             PublicSequenceNames::MOW_ALL_WEEDS,
             PublicSequenceNames::PICK_FROM_SEED_TRAY,
+            PublicSequenceNames::MEASURE_SOIL_MOISTURE,
           ].map do |name|
             s = Sequences::Create.run!(device: u.device,
                                         name: name,
@@ -309,7 +335,11 @@ describe Api::DevicesController do
         end
         sign_in user
         run_jobs_now do
-          post :seed, body: { product_line: product_line, demo: demo }.to_json
+          params = { product_line: product_line, demo: demo }
+          unless force_fallback_install.nil?
+            params[:force_fallback_install] = force_fallback_install
+          end
+          post :seed, body: params.to_json
         end
         expect(response.status).to eq(200)
         device.reload
@@ -322,6 +352,13 @@ describe Api::DevicesController do
       else
         expect(slot.tool).to be(nil)
       end
+
+      expected_stage = if slot.gantry_mounted
+                         ToolSlot::MOUNT_STAGE_X
+                       else
+                         ToolSlot::MOUNT_STAGE_NONE
+                       end
+      expect(slot.mount_stage).to eq(expected_stage)
     end
 
     it "seeds accounts with Genesis 1.2 data" do
@@ -396,6 +433,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -471,6 +509,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -546,6 +585,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -623,6 +663,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -637,11 +678,30 @@ describe Api::DevicesController do
       expect(peripherals_water?(device).pin).to be(8)
       expect(peripherals_rotary_tool?(device).pin).to eq(2)
       expect(peripherals_rotary_tool_reverse?(device).pin).to eq(3)
+      expect(device.peripherals.pluck(:label, :type).to_h).to include(
+        "Lighting" => "lighting",
+        "Peripheral 4" => "none",
+        "Peripheral 5" => "none",
+        "Rotary Tool" => "rotary_tool",
+        "Rotary Tool Reverse" => "rotary_tool",
+        "Vacuum" => "vacuum",
+        "Water" => "water",
+      )
       expect(pin_bindings_button_1?(device).special_action).to eq("emergency_lock")
       expect(pin_bindings_button_2?(device).special_action).to eq("emergency_unlock")
       expect(plant_count?(device)).to eq(0)
       expect(sensors_soil_sensor?(device).pin).to eq(59)
       expect(sensors_tool_verification?(device).pin).to eq(63)
+      expect(device.sensors.pluck(:pin, :type).to_h).to include(
+        54 => "current",
+        55 => "current",
+        56 => "current",
+        57 => "current",
+        58 => "current",
+        59 => "soil_moisture",
+        60 => "current",
+        63 => "tool_verification",
+      )
       expect(settings_device_name?(device)).to eq(Names::GENESIS)
       expect(settings_change_firmware_config_defaults?(device)).to be(true)
       expect(settings_gantry_height?(device)).to eq(120)
@@ -657,6 +717,12 @@ describe Api::DevicesController do
       expect(tool_slots_slot_7?(device).name).to eq("Slot")
       expect(tool_slots_slot_8?(device).name).to eq("Slot")
       expect(tool_slots_slot_9?(device).name).to eq("Slot")
+      expect(tool_slots_slot_1?(device).mount_stage)
+        .to eq(ToolSlot::MOUNT_STAGE_NONE)
+      expect(tool_slots_slot_8?(device).mount_stage)
+        .to eq(ToolSlot::MOUNT_STAGE_X)
+      expect(tool_slots_slot_9?(device).mount_stage)
+        .to eq(ToolSlot::MOUNT_STAGE_X)
 
       check_slot_pairing(tool_slots_slot_1?(device), "Seeder")
       check_slot_pairing(tool_slots_slot_2?(device), "Seed Bin")
@@ -677,6 +743,24 @@ describe Api::DevicesController do
       expect(tools_watering_nozzle?(device)).to be_kind_of(Tool)
       expect(tools_weeder?(device)).to be_kind_of(Tool)
       expect(tools_rotary?(device)).to be_kind_of(Tool)
+      expect(device.tools.pluck(:name, :type).to_h).to include(
+        "Rotary Tool" => "rotary_tool",
+        "Seed Bin" => "seed_bin",
+        "Seed Tray" => "seed_tray",
+        "Seed Trough 1" => "seed_trough",
+        "Seed Trough 2" => "seed_trough",
+        "Seeder" => "seeder",
+        "Soil Sensor" => "soil_sensor",
+        "Watering Nozzle" => "watering_nozzle",
+        "Weeder" => "weeder",
+      )
+      expect(tools_seeder?(device).attributes).to include(
+        "effector_offset_x" => 17.5,
+        "effector_offset_y" => 0.0,
+        "effector_offset_z" => -80.0,
+      )
+      expect(tools_soil_sensor?(device).effector_offset_z).to eq(-60)
+      expect(tools_rotary?(device).effector_offset_z).to eq(-80)
       expect(sequences_pickup_seed?(device)).to_not be
       expect(sequences_plant_seed?(device)).to be_kind_of(Sequence)
       expect(sequences_take_photo_of_plant?(device)).to be_kind_of(Sequence)
@@ -701,6 +785,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -778,6 +863,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -829,6 +915,7 @@ describe Api::DevicesController do
       expect(tools_seeder?(device)).to be_kind_of(Tool)
       expect(tools_soil_sensor?(device)).to be_kind_of(Tool)
       expect(tools_watering_nozzle?(device)).to be_kind_of(Tool)
+      expect(tools_watering_nozzle?(device).utm_mountable).to be(true)
       expect(tools_weeder?(device)).to_not be
       expect(tools_rotary?(device)).to be_kind_of(Tool)
       expect(sequences_pickup_seed?(device)).to_not be
@@ -855,6 +942,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -888,7 +976,7 @@ describe Api::DevicesController do
       expect(tool_slots_slot_5?(device).name).to eq("Slot")
       expect(tool_slots_slot_6?(device).name).to eq("Slot")
       expect(tool_slots_slot_7?(device).name).to eq("Slot")
-      expect(tool_slots_slot_8?(device)).to_not be
+      expect(tool_slots_slot_8?(device).name).to eq("Slot")
       expect(tool_slots_slot_9?(device)).to_not be
 
       check_slot_pairing(tool_slots_slot_1?(device), "Seeder")
@@ -906,6 +994,7 @@ describe Api::DevicesController do
       expect(tools_seeder?(device)).to be_kind_of(Tool)
       expect(tools_soil_sensor?(device)).to be_kind_of(Tool)
       expect(tools_watering_nozzle?(device)).to be_kind_of(Tool)
+      expect(tools_watering_nozzle?(device).utm_mountable).to be(false)
       expect(tools_weeder?(device)).to_not be
       expect(tools_rotary?(device)).to be_kind_of(Tool)
       expect(sequences_pickup_seed?(device)).to_not be
@@ -932,6 +1021,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(1230)
     end
@@ -1007,6 +1097,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2730)
     end
@@ -1084,6 +1175,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2730)
     end
@@ -1161,6 +1253,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2730)
     end
@@ -1212,6 +1305,7 @@ describe Api::DevicesController do
       expect(tools_seeder?(device)).to be_kind_of(Tool)
       expect(tools_soil_sensor?(device)).to be_kind_of(Tool)
       expect(tools_watering_nozzle?(device)).to be_kind_of(Tool)
+      expect(tools_watering_nozzle?(device).utm_mountable).to be(true)
       expect(tools_weeder?(device)).to_not be
       expect(tools_rotary?(device)).to be_kind_of(Tool)
       expect(sequences_pickup_seed?(device)).to_not be
@@ -1238,6 +1332,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2730)
     end
@@ -1271,7 +1366,7 @@ describe Api::DevicesController do
       expect(tool_slots_slot_5?(device).name).to eq("Slot")
       expect(tool_slots_slot_6?(device).name).to eq("Slot")
       expect(tool_slots_slot_7?(device).name).to eq("Slot")
-      expect(tool_slots_slot_8?(device)).to_not be
+      expect(tool_slots_slot_8?(device).name).to eq("Slot")
       expect(tool_slots_slot_9?(device)).to_not be
 
       check_slot_pairing(tool_slots_slot_1?(device), "Seeder")
@@ -1289,6 +1384,7 @@ describe Api::DevicesController do
       expect(tools_seeder?(device)).to be_kind_of(Tool)
       expect(tools_soil_sensor?(device)).to be_kind_of(Tool)
       expect(tools_watering_nozzle?(device)).to be_kind_of(Tool)
+      expect(tools_watering_nozzle?(device).utm_mountable).to be(false)
       expect(tools_weeder?(device)).to_not be
       expect(tools_rotary?(device)).to be_kind_of(Tool)
       expect(sequences_pickup_seed?(device)).to_not be
@@ -1315,6 +1411,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2730)
     end
@@ -1393,6 +1490,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_trough?(device)).to be_kind_of(Sequence)
       expect(sequences_pick_from_seed_bin?(device)).to be_kind_of(Sequence)
+      expect(sequences_measure_soil_moisture?(device)).to be_kind_of(Sequence)
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2730)
     end
@@ -1464,6 +1562,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to_not be
       expect(sequences_pick_from_seed_trough?(device)).to_not be
       expect(sequences_pick_from_seed_bin?(device)).to_not be
+      expect(sequences_measure_soil_moisture?(device)).to_not be
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(930)
     end
@@ -1535,6 +1634,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to_not be
       expect(sequences_pick_from_seed_trough?(device)).to_not be
       expect(sequences_pick_from_seed_bin?(device)).to_not be
+      expect(sequences_measure_soil_moisture?(device)).to_not be
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(930)
     end
@@ -1606,6 +1706,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to_not be
       expect(sequences_pick_from_seed_trough?(device)).to_not be
       expect(sequences_pick_from_seed_bin?(device)).to_not be
+      expect(sequences_measure_soil_moisture?(device)).to_not be
       expect(settings_default_map_size_x?(device)).to eq(2900)
       expect(settings_default_map_size_y?(device)).to eq(930)
     end
@@ -1677,6 +1778,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to_not be
       expect(sequences_pick_from_seed_trough?(device)).to_not be
       expect(sequences_pick_from_seed_bin?(device)).to_not be
+      expect(sequences_measure_soil_moisture?(device)).to_not be
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2130)
     end
@@ -1748,6 +1850,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to_not be
       expect(sequences_pick_from_seed_trough?(device)).to_not be
       expect(sequences_pick_from_seed_bin?(device)).to_not be
+      expect(sequences_measure_soil_moisture?(device)).to_not be
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2130)
     end
@@ -1819,6 +1922,7 @@ describe Api::DevicesController do
       expect(sequences_pick_from_seed_tray?(device)).to_not be
       expect(sequences_pick_from_seed_trough?(device)).to_not be
       expect(sequences_pick_from_seed_bin?(device)).to_not be
+      expect(sequences_measure_soil_moisture?(device)).to_not be
       expect(settings_default_map_size_x?(device)).to eq(5900)
       expect(settings_default_map_size_y?(device)).to eq(2130)
     end
@@ -1849,6 +1953,54 @@ describe Api::DevicesController do
       expect(point_groups_spinach?(device)).to be_kind_of(PointGroup)
       expect(point_groups_broccoli?(device)).to be_kind_of(PointGroup)
       expect(point_groups_beet?(device)).to be_kind_of(PointGroup)
+    end
+
+    it "forces bundled sequences even when public versions exist" do
+      expect(SequenceVersion).not_to receive(:publicly_available)
+      expect(Sequences::Install).not_to receive(:run!)
+      expect(Rollbar).not_to receive(:error)
+
+      start_tests "genesis_1.8", true, false, force_fallback_install: true
+
+      [
+        sequences_grid?(device),
+        sequences_mount_tool?(device),
+        sequences_mow_all_weeds?(device),
+        sequences_measure_soil_moisture?(device),
+      ].each do |sequence|
+        expect(sequence).to be_kind_of(Sequence)
+        expect(sequence.sequence_version_id).to be_nil
+        expect(Sequences::Show.run!(sequence: sequence).fetch(:body)).not_to be_empty
+      end
+    end
+
+    it "installs public versions when forced fallback is false" do
+      start_tests "genesis_1.8", true, false, force_fallback_install: false
+
+      [
+        sequences_grid?(device),
+        sequences_mount_tool?(device),
+        sequences_mow_all_weeds?(device),
+        sequences_measure_soil_moisture?(device),
+      ].each do |sequence|
+        expect(sequence.sequence_version_id).to be_present
+        expect(Sequences::Show.run!(sequence: sequence).fetch(:body, [])).to be_empty
+      end
+    end
+
+    it "uses bundled sequences when public versions are unavailable" do
+      start_tests "genesis_1.8", false, false, force_fallback_install: false
+
+      [
+        sequences_grid?(device),
+        sequences_mount_tool?(device),
+        sequences_mow_all_weeds?(device),
+        sequences_measure_soil_moisture?(device),
+      ].each do |sequence|
+        expect(sequence).to be_kind_of(Sequence)
+        expect(sequence.sequence_version_id).to be_nil
+        expect(Sequences::Show.run!(sequence: sequence).fetch(:body)).not_to be_empty
+      end
     end
 
     it "seeds accounts when sequence versions not available: demo account" do

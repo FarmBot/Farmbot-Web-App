@@ -34,17 +34,22 @@ def branch
 end
 
 def first_branch_sha
-  open_json(COMMITS_URL_API + "?per_page=1&sha=#{branch}")[0].fetch("sha")
+  data = open_json(COMMITS_URL_API + "?per_page=1&sha=#{branch}")
+  return nil unless data.is_a?(Array)
+
+  data.first&.fetch("sha", nil)
 end
 
 def commits_since(sha)
+  return nil if sha.nil?
+
   compare_url = "#{COMPARE_URL_API}#{sha}...#{COMMIT_SHA}"
   open_json(compare_url)["commits"]
 end
 
 def commit_list(commits)
   commits.map { |commit|
-    [commit["commit"]["message"].gsub("\n", " "), commit["sha"]]
+    [commit["commit"]["message"].split("\n").first, commit["sha"]]
   }
 end
 
@@ -54,39 +59,37 @@ def compare_link(sha)
 end
 
 def commits_and_compare_link
-  commits = commits_since(last_deploy_sha)
-  compare = compare_link(last_deploy_sha)
+  sha = last_deploy_sha
+  commits = commits_since(sha)
   if commits.nil?
-    commits = commits_since(first_branch_sha)
-    compare = compare_link(first_branch_sha)
+    sha = first_branch_sha
+    commits = commits_since(sha)
   end
-  if commits.nil?
-    commits = []
-    compare = ""
-  end
-  return {commits: commit_list(commits), compare: compare}
+  compare = commits.nil? ? "" : compare_link(sha)
+  return {commits: commit_list(commits || []), compare: compare}
 end
 
 def block_data
   @block_data ||= commits_and_compare_link
 end
 
-def intro_block(start_text, environment)
+def intro_block(start_text)
   output = start_text
   output += "\n\n"
   if !DESCRIPTION.nil?
     output += "#{DESCRIPTION}\n\n"
   end
   output += block_data[:compare]
+  output += "\n\ncommits (newest to oldest):"
   output
 end
 
-def commit_blocks(environment)
+def commit_blocks
   outputs = []
   block_data[:commits].reverse.each_slice(25) do |commits|
     output = ""
-    commits.map do |commit|
-      output += "\n + #{commit[0]} | ##{commit[1][0..5]}"
+    commits.each do |commit|
+      output += "\n+ #{commit[0]} | ##{commit[1][0..5]}"
     end
     outputs.push(output)
   end
@@ -103,7 +106,7 @@ def links_block(environment)
     "promo?config=true&otherPreset=Minimal",
     "os",
     "try_farmbot",
-  ].map do |path|
+  ].each do |path|
     url = "#{base}/#{path}"
     output += "\n<https://#{url}|#{url}>"
   end
@@ -124,10 +127,10 @@ namespace :hook do
             "type": "section",
             "text": {
               "type": "mrkdwn",
-              "text": intro_block(notification_text, environment),
+              "text": intro_block(notification_text),
             }
           },
-          *commit_blocks(environment).map do |commit_block_text|
+          *commit_blocks.map do |commit_block_text|
             {
               "type": "section",
               "text": {

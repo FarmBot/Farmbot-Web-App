@@ -6,9 +6,12 @@ import {
 } from "farmbot";
 import { BotOriginQuadrant } from "../farm_designer/interfaces";
 import { BotState, BotPosition, UserEnv } from "../devices/interfaces";
-import { ToolPulloutDirection } from "farmbot/dist/resources/api_resources";
+import {
+  MountStage, ToolPulloutDirection, ToolType,
+} from "farmbot/dist/resources/api_resources";
 import { SaveFarmwareEnv } from "../farmware/interfaces";
 import { MovementState } from "../interfaces";
+import type { GetWebAppConfigValue } from "../config_storage/actions";
 import { PeripheralValues } from
   "../farm_designer/map/layers/farmbot/bot_trail";
 
@@ -26,13 +29,16 @@ export interface AddToolProps {
 
 export interface AddToolState {
   toolName: string;
+  toolType: ToolType;
+  utmMountable: boolean;
   toAdd: string[];
   uuid: UUID | undefined;
   flowRate: number;
-  tipZOffset: number;
+  effectorOffset: Record<Xyz, number>;
 }
 
 export interface EditToolProps {
+  firmwareHardware?: FirmwareHardware;
   findTool(id: string): TaggedTool | undefined;
   dispatch: Function;
   mountedToolId: number | undefined;
@@ -44,8 +50,10 @@ export interface EditToolProps {
 
 export interface EditToolState {
   toolName: string;
+  toolType: ToolType;
+  utmMountable: boolean;
   flowRate: number;
-  tipZOffset: number;
+  effectorOffset: Record<Xyz, number>;
 }
 
 export interface ToolTransformProps {
@@ -66,7 +74,6 @@ export interface ToolsProps {
   hoveredToolSlot: string | undefined;
   firmwareHardware: FirmwareHardware | undefined;
   isActive(id: number | undefined): boolean;
-  toolTransformProps: ToolTransformProps;
   groups: TaggedPointGroup[];
   allPoints: TaggedPoint[];
 }
@@ -76,32 +83,37 @@ export interface ToolsState {
   groups: boolean;
 }
 
-export interface ToolSlotInventoryItemProps {
+export type ToolSlotInventoryItemProps = {
   toolSlot: TaggedToolSlotPointer;
   tools: TaggedTool[];
   hovered: boolean;
   dispatch: Function;
   isActive(id: number | undefined): boolean;
   hideDropdown?: boolean;
-  toolTransformProps: ToolTransformProps;
   noUTM: boolean;
   disableNavigate?: boolean;
-}
+} & (
+  | { preview3D: true; firmwareHardware?: FirmwareHardware }
+  | { preview3D?: false; toolTransformProps: ToolTransformProps }
+);
 
 export interface ToolInventoryItemProps {
+  utmMountable?: boolean;
+  firmwareHardware?: FirmwareHardware;
   toolName: string;
+  toolType: ToolType;
   toolId: number | undefined;
   mounted: boolean;
   active: boolean;
 }
 
 export interface AddEditToolSlotPropsBase {
+  getValue: GetWebAppConfigValue;
   tools: TaggedTool[];
   dispatch: Function;
   botPosition: BotPosition;
   findTool(id: number): TaggedTool | undefined;
   firmwareHardware: FirmwareHardware | undefined;
-  toolTransformProps: ToolTransformProps;
   isActive(id: number | undefined): boolean;
   botOnline: boolean;
   defaultAxes: string;
@@ -121,9 +133,15 @@ export interface EditToolSlotState {
   saveError?: boolean;
 }
 
-export interface GantryMountedInputProps {
-  gantryMounted: boolean;
-  onChange(update: { gantry_mounted: boolean }): void;
+export interface MountStageInputProps {
+  mountStage: MountStage;
+  onChange(update: { mount_stage: MountStage }): void;
+}
+
+export interface MountOffsetInputProps {
+  mountStage: MountStage;
+  value: Record<Xyz, number>;
+  onChange(update: Partial<TaggedToolSlotPointer["body"]>): void;
 }
 
 export interface EditToolSlotMetaProps {
@@ -147,6 +165,7 @@ interface ToolInputPropsBase {
 export interface ToolSelectionProps extends ToolInputPropsBase {
   filterSelectedTool: boolean;
   filterActiveTools: boolean;
+  filterUtmMountable: boolean;
   usePortal?: boolean;
 }
 
@@ -156,7 +175,7 @@ export interface ToolInputRowProps extends ToolInputPropsBase {
 
 export interface SlotLocationInputRowProps {
   slotLocation: Record<Xyz, number>;
-  gantryMounted: boolean;
+  mountStage: MountStage;
   onChange(update: Partial<Record<Xyz, number>>): void;
   botPosition: BotPosition;
   botOnline?: boolean;
@@ -167,19 +186,20 @@ export interface SlotLocationInputRowProps {
 }
 
 export interface SlotEditRowsProps {
+  firmwareHardware?: FirmwareHardware;
   toolSlot: TaggedToolSlotPointer;
   tools: TaggedTool[];
   tool: TaggedTool | undefined;
   botPosition: BotPosition;
   updateToolSlot(update: Partial<TaggedToolSlotPointer["body"]>): void;
   noUTM: boolean;
-  toolTransformProps: ToolTransformProps;
   isActive(id: number | undefined): boolean;
   botOnline: boolean;
   defaultAxes: string;
   arduinoBusy: boolean;
   dispatch: Function;
   movementState: MovementState;
+  is3D: boolean;
 }
 
 export interface ToolVerificationProps {

@@ -1,10 +1,11 @@
 import React from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import * as threeFiber from "@react-three/fiber";
-import { clone } from "lodash";
+import { clone, cloneDeep } from "lodash";
+import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
   fakeFbosConfig, fakePlant, fakePoint, fakeSequence, fakeTool,
-  fakeToolSlot, fakeWeed, fakeSceneObject, fakePeripheral,
+  fakeToolSlot, fakeWeed, fakeSceneObject, fakePeripheral, fakeSensor,
 } from "../../../__test_support__/fake_state/resources";
 import {
   buildResourceIndex, fakeDevice,
@@ -122,7 +123,7 @@ const resolveProps = (): ResolveSelectedObjectProps => {
   const gantrySlot = fakeToolSlot();
   gantrySlot.body.id = 6;
   gantrySlot.body.tool_id = tool.body.id;
-  gantrySlot.body.gantry_mounted = true;
+  gantrySlot.body.mount_stage = MountStage.X;
   gantrySlot.body.x = 0;
   gantrySlot.body.y = 300;
   gantrySlot.body.z = 40;
@@ -197,14 +198,14 @@ const weedObject = (): ResolvedThreeDObject => {
 };
 
 const slotObject = (
-  gantryMounted = false,
+  mountStage = MountStage.NONE,
 ): Extract<ResolvedThreeDObject, { kind: "slot" }> => {
   const tool = fakeTool();
   tool.body.id = 4;
   const toolSlot = fakeToolSlot();
   toolSlot.body.id = 5;
   toolSlot.body.tool_id = tool.body.id;
-  toolSlot.body.gantry_mounted = gantryMounted;
+  toolSlot.body.mount_stage = mountStage;
   const slot: SlotWithTool = { toolSlot, tool };
   return {
     kind: "slot",
@@ -450,6 +451,21 @@ describe("selection resolve", () => {
       .toBeUndefined();
   });
 
+  it("offsets the selection ring for a seed trough", () => {
+    const p = resolveProps();
+    const slot = p.toolSlots[1];
+    const original = resolveSelectedObject(p, { kind: "slot", id: 6 });
+    slot.tool!.body.type = "seed_trough";
+
+    const trough = resolveSelectedObject(p, { kind: "slot", id: 6 });
+
+    expect(trough?.worldPosition[1])
+      .toEqual((original?.worldPosition[1] || 0) + 20);
+    expect(trough?.popupPosition[1])
+      .toEqual((original?.popupPosition[1] || 0) + 20);
+    expect(trough?.locationCoordinate).toEqual(original?.locationCoordinate);
+  });
+
   it("resolves plant, point, and weed selections", () => {
     const props = resolveProps();
     const plant = resolveSelectedObject(props, { kind: "plant", id: 1 });
@@ -467,6 +483,7 @@ describe("selection resolve", () => {
     expect(weed?.ringRadius).toEqual(50);
   });
 
+  // eslint-disable-next-line complexity
   it("resolves slot, UTM, electronics, and camera selections", () => {
     const props = resolveProps();
     const staticSlot = resolveSelectedObject(props, { kind: "slot", id: 5 });
@@ -474,10 +491,21 @@ describe("selection resolve", () => {
     expect(staticSlot?.name).toEqual("Empty slot");
     expect(staticSlot?.locationCoordinate.x).toEqual(100);
 
+    props.toolSlots[1].toolSlot.body.mount_offset_x = 10;
+    props.toolSlots[1].toolSlot.body.mount_offset_y = -4;
+    props.toolSlots[1].toolSlot.body.mount_offset_z = 5;
     const gantrySlot = resolveSelectedObject(props, { kind: "slot", id: 6 });
     expect(gantrySlot?.kind).toEqual("slot");
     expect(gantrySlot?.name).toEqual("Seeder");
-    expect(gantrySlot?.locationCoordinate.x).toEqual(123);
+    expect(gantrySlot?.locationCoordinate.x).toEqual(133);
+    props.toolSlots[1].toolSlot.body.mount_stage = MountStage.Y;
+    props.currentBotLocation.y = 234;
+    const ySlot = resolveSelectedObject(props, { kind: "slot", id: 6 });
+    expect(ySlot?.locationCoordinate).toEqual({ x: 133, y: 230, z: 40 });
+    props.toolSlots[1].toolSlot.body.mount_stage = MountStage.Z;
+    props.currentBotLocation.z = 345;
+    const zSlot = resolveSelectedObject(props, { kind: "slot", id: 6 });
+    expect(zSlot?.locationCoordinate).toEqual({ x: 133, y: 230, z: 350 });
 
     const utm = resolveSelectedObject(props, { kind: "utm", id: 0 });
     expect(utm?.kind).toEqual("utm");
@@ -753,6 +781,30 @@ describe("selection overlay and popups", () => {
     expect(container.querySelector(".object-popup-location-row")).toBeNull();
   });
 
+  it.each(["bot", "deviceAccount"] as const)(
+    "renders the connectivity popup without %s",
+    missing => {
+      const p = layerProps();
+      p.bot = clone(fakeBot);
+      p[missing] = undefined;
+      const object = {
+        kind: "connectivity" as const,
+        ...objectBase({ kind: "connectivity", id: 0 }),
+      };
+      const { container } = render(<ObjectPopup
+        {...p}
+        object={object}
+        visible={true} />);
+
+      expect(container.querySelector("h3")).toHaveTextContent("connectivity");
+      expect(container.querySelector(".diagnosis-indicator"))
+        .not.toBeInTheDocument();
+      expect(container.querySelector(".connectivity-popup-content"))
+        .not.toBeInTheDocument();
+      expect(container.querySelector(".object-popup-location-row"))
+        .not.toBeInTheDocument();
+    });
+
   it("renders scene object popup actions", () => {
     const p = layerProps();
     const object = sceneObjectObject();
@@ -817,6 +869,70 @@ describe("selection overlay and popups", () => {
       z: 3,
     });
     expect(p.onClosePopup).toHaveBeenCalled();
+  });
+
+  it("runs location sequences with the current popup coordinates", () => {
+    const execSequence = jest.spyOn(deviceActions, "execSequence")
+      .mockImplementation(jest.fn());
+    const fbSelect = jest.spyOn(ui, "FBSelect")
+      .mockImplementation(((props: ui.FBSelectProps) =>
+        <button
+          data-testid={"location-sequence"}
+          onClick={() => props.onChange(props.list[0])}>
+          {props.list.map(item => item.label).join(", ")}
+        </button>) as never);
+    const p = layerProps();
+    const matching = fakeSequence({ id: 10, name: "Water location" });
+    matching.body.args.locals.body = [{
+      kind: "parameter_declaration",
+      args: {
+        label: "location",
+        default_value: {
+          kind: "coordinate",
+          args: { x: 0, y: 0, z: 0 },
+        },
+      },
+    }];
+    const other = fakeSequence({ id: 11, name: "Other sequence" });
+    other.body.args.locals.body = [{
+      kind: "parameter_declaration",
+      args: {
+        label: "duration",
+        default_value: { kind: "numeric", args: { number: 1 } },
+      },
+    }];
+    p.sequences = [matching, other];
+    const object = locationObject();
+    const popup = render(<LocationPopup
+      {...p} object={object} visible={true} />);
+    expect(popup.getByTestId("location-sequence"))
+      .toHaveTextContent("Water location");
+    expect(popup.getByTestId("location-sequence"))
+      .not.toHaveTextContent("Other sequence");
+    fireEvent.click(popup.getByTestId("location-sequence"));
+    expect(execSequence).toHaveBeenLastCalledWith(10, [{
+      kind: "parameter_application",
+      args: {
+        label: "location",
+        data_value: { kind: "coordinate", args: { x: 1, y: 2, z: 3 } },
+      },
+    }]);
+
+    popup.rerender(<LocationPopup
+      {...p}
+      object={{ ...object, locationCoordinate: { x: 0, y: 20, z: -30 } }}
+      visible={true} />);
+    fireEvent.click(popup.getByTestId("location-sequence"));
+    expect(execSequence).toHaveBeenLastCalledWith(10, [{
+      kind: "parameter_application",
+      args: {
+        label: "location",
+        data_value: { kind: "coordinate", args: { x: 0, y: 20, z: -30 } },
+      },
+    }]);
+    popup.unmount();
+    fbSelect.mockRestore();
+    execSequence.mockRestore();
   });
 
   it("animates selection layer popup state", async () => {
@@ -935,21 +1051,27 @@ describe("selection popup controls", () => {
     });
   });
 
-  it("disables object coordinate edits without dispatch and for gantry slots", () => {
+  it("disables object coordinate edits without dispatch", () => {
     const p = layerProps();
     p.dispatch = undefined;
-    let wrapper = createRenderer(<PopupObjectLocationRow
+    const wrapper = createRenderer(<PopupObjectLocationRow
       {...p}
       object={plantObject()} />);
     expect(wrapper.root.findAll(node => node.type == "input" &&
       node.props.disabled).length).toEqual(3);
     unmountRenderer(wrapper);
-    p.dispatch = jest.fn();
-    wrapper = createRenderer(<PopupObjectLocationRow
-      {...p}
-      object={slotObject(true)} />);
-    expect(wrapper.root.findAll(node => node.type == "input" &&
-      node.props.name == "x" && node.props.disabled).length).toEqual(1);
+  });
+
+  it.each<[MountStage, string[]]>([
+    [MountStage.X, ["x"]],
+    [MountStage.Y, ["x", "y"]],
+    [MountStage.Z, ["x", "y", "z"]],
+  ])("disables mounted coordinates: stage %s", (mountStage, axes) => {
+    const { wrapper } = renderLocationRow(slotObject(mountStage));
+    const disabledAxes = wrapper.root.findAll(node =>
+      node.type == "input" && node.props.disabled)
+      .map(node => node.props.name);
+    expect(disabledAxes).toEqual(axes);
     unmountRenderer(wrapper);
   });
 
@@ -1110,23 +1232,69 @@ describe("selection popup controls", () => {
   it("controls gantry beam lighting and length", () => {
     const pinToggleSpy = jest.spyOn(deviceActions, "pinToggle")
       .mockImplementation(jest.fn());
+    const readPinSpy = jest.spyOn(deviceActions, "readPin")
+      .mockImplementation(jest.fn());
     const p = layerProps();
     p.set3DConfigValue = jest.fn();
-    const lighting = fakePeripheral();
-    lighting.body.label = "Lighting";
-    lighting.body.pin = 7;
-    p.peripherals = [lighting];
-    p.peripheralValues = [{ label: "Lighting", value: true }];
+    const firstLight = fakePeripheral();
+    firstLight.body.label = "first light";
+    firstLight.body.type = "lighting";
+    firstLight.body.pin = 7;
+    const secondLight = fakePeripheral();
+    secondLight.body.label = "second light";
+    secondLight.body.type = "lighting";
+    secondLight.body.pin = 8;
+    const water = fakePeripheral();
+    water.body.type = "water";
+    water.body.pin = 9;
+    p.peripherals = [firstLight, secondLight, water];
+    p.peripheralValues = [
+      { uuid: firstLight.uuid, type: "lighting", pin: 7, value: true },
+      { uuid: secondLight.uuid, type: "lighting", pin: 8, value: false },
+    ];
+    const firstCurrent = fakeSensor();
+    firstCurrent.body.label = "first light current";
+    firstCurrent.body.type = "current";
+    firstCurrent.body.pin = 54;
+    firstCurrent.body.mode = 1;
+    const secondCurrent = fakeSensor();
+    secondCurrent.body.label = "second light current";
+    secondCurrent.body.type = "current";
+    secondCurrent.body.pin = 55;
+    const waterCurrent = fakeSensor();
+    waterCurrent.body.label = "water current";
+    waterCurrent.body.type = "current";
+    waterCurrent.body.pin = 58;
+    p.sensors = [firstCurrent, secondCurrent, waterCurrent];
+    p.bot = clone(fakeBot);
+    p.bot.hardware.pins = {
+      54: { mode: 1, value: 500 },
+      55: { mode: 0, value: 1 },
+    };
     const controls = render(<ObjectPopupControls
       {...p}
       object={gantryBeamObject()} />);
 
-    expect(controls.getByText("Lighting")).toBeInTheDocument();
+    expect(controls.getByText("first light")).toBeInTheDocument();
+    expect(controls.getByText("second light")).toBeInTheDocument();
+    expect(controls.getByText("first light current")).toBeInTheDocument();
+    expect(controls.getByText("second light current")).toBeInTheDocument();
+    expect(controls.queryByText("water current")).not.toBeInTheDocument();
     expect(controls.getByText("Beam Length")).toBeInTheDocument();
-    const toggle = controls.container.querySelector(".fb-toggle-button");
-    expect(toggle).toHaveClass("green");
-    toggle && fireEvent.click(toggle);
-    expect(pinToggleSpy).toHaveBeenCalledWith(7);
+    const readings = controls.container.querySelectorAll(
+      ".object-popup-gantry-beam-sensor-row .sensor-reading-display");
+    expect(readings[0]).toHaveTextContent("500");
+    expect(readings[1]).toHaveTextContent("1");
+    const toggles = controls.container.querySelectorAll(".fb-toggle-button");
+    expect(toggles[0]).toHaveClass("green");
+    expect(toggles[1]).toHaveClass("red");
+    toggles.forEach(toggle => fireEvent.click(toggle));
+    expect(pinToggleSpy).toHaveBeenNthCalledWith(1, 7);
+    expect(pinToggleSpy).toHaveBeenNthCalledWith(2, 8);
+    controls.getAllByText("Read sensor")
+      .map(button => fireEvent.click(button));
+    expect(readPinSpy).toHaveBeenNthCalledWith(1, 54, "pin54", 1);
+    expect(readPinSpy).toHaveBeenNthCalledWith(2, 55, "pin55", 0);
     const input = controls.getByLabelText("Beam Length");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "1800" } });
@@ -1134,6 +1302,26 @@ describe("selection popup controls", () => {
     expect(p.set3DConfigValue).toHaveBeenCalledWith("beamLength", "1800");
     controls.unmount();
     pinToggleSpy.mockRestore();
+    readPinSpy.mockRestore();
+  });
+
+  it("omits current sensors without a pin", () => {
+    const p = layerProps();
+    const sensor = fakeSensor();
+    sensor.body.type = "current";
+    sensor.body.pin = undefined;
+    p.sensors = [sensor];
+    const lighting = fakePeripheral();
+    lighting.body.type = "lighting";
+    lighting.body.pin = 7;
+    p.peripherals = [lighting];
+
+    const controls = render(<ObjectPopupControls
+      {...p} object={gantryBeamObject()} />);
+
+    expect(controls.queryByText("Read sensor")).not.toBeInTheDocument();
+    expect(controls.container.querySelector(".sensor-reading-display"))
+      .not.toBeInTheDocument();
   });
 
   it("disables unavailable gantry beam controls", () => {
@@ -1141,7 +1329,8 @@ describe("selection popup controls", () => {
     p.bot = clone(fakeBot);
     p.bot.hardware.informational_settings.locked = true;
     const lighting = fakePeripheral();
-    lighting.body.label = "Lighting";
+    lighting.body.label = "arbitrary peripheral";
+    lighting.body.type = "lighting";
     lighting.body.pin = 7;
     p.peripherals = [lighting];
     const controls = render(<ObjectPopupControls
@@ -1265,7 +1454,15 @@ describe("selection popup controls", () => {
     noLocals.body.args.locals.body = undefined;
     const noId = fakeSequence({ id: 0, name: "No id" });
     noId.body.id = undefined;
-    p.sequences = [matching, other, multiple, noLocals, noId];
+    const moisture = cloneDeep(matching);
+    moisture.body.id = 14;
+    moisture.body.name = "Measure soil moisture";
+    const titledMoisture = cloneDeep(moisture);
+    titledMoisture.body.id = 15;
+    titledMoisture.body.name = "Measure Soil Moisture";
+    p.sequences = [
+      matching, other, multiple, noLocals, noId, moisture, titledMoisture,
+    ];
     const object = plantObject();
     object.plant.body.id = 123;
     const controls = render(<ObjectPopupControls {...p} object={object} />);
@@ -1276,6 +1473,10 @@ describe("selection popup controls", () => {
       .not.toHaveTextContent("Other sequence");
     expect(controls.getByTestId("plant-sequence"))
       .not.toHaveTextContent("Multiple variables");
+    expect(controls.getByTestId("plant-sequence"))
+      .not.toHaveTextContent("Measure soil moisture");
+    expect(controls.getByTestId("plant-sequence"))
+      .not.toHaveTextContent("Measure Soil Moisture");
     fireEvent.click(controls.getByTestId("plant-sequence"));
     expect(execSequence).toHaveBeenCalledWith(10, [{
       kind: "parameter_application",
@@ -1292,6 +1493,90 @@ describe("selection popup controls", () => {
     const noVariable = render(<ObjectPopupControls {...p} object={object} />);
     expect(noVariable.queryByTestId("plant-sequence")).not.toBeInTheDocument();
     noVariable.unmount();
+    fbSelect.mockRestore();
+    execSequence.mockRestore();
+  });
+
+  it.each([
+    ["Measure Soil Moisture", "coordinate"],
+    ["Water point", "point"],
+  ])("runs point sequence %s with a point reference", (name, kind) => {
+    const execSequence = jest.spyOn(deviceActions, "execSequence")
+      .mockImplementation(jest.fn());
+    const fbSelect = jest.spyOn(ui, "FBSelect")
+      .mockImplementation(((props: ui.FBSelectProps) =>
+        <button data-testid={"point-sequence"}
+          onClick={() => props.onChange(props.list[0])}>
+          {props.list.map(item => item.label).join(", ")}
+        </button>) as never);
+    const p = layerProps();
+    const sequence = fakeSequence({ id: 30, name });
+    sequence.body.args.locals.body = [{
+      kind: "parameter_declaration",
+      args: {
+        label: "location",
+        default_value: kind == "coordinate"
+          ? { kind: "coordinate", args: { x: 0, y: 0, z: 0 } }
+          : {
+            kind: "point",
+            args: { pointer_type: "GenericPointer", pointer_id: 1 },
+          },
+      },
+    }];
+    p.sequences = [sequence];
+    const object = pointObject();
+    const controls = render(<ObjectPopupControls {...p} object={object} />);
+    expect(controls.getByTestId("point-sequence")).toHaveTextContent(name);
+    fireEvent.click(controls.getByTestId("point-sequence"));
+    expect(execSequence).toHaveBeenCalledWith(30, [{
+      kind: "parameter_application",
+      args: {
+        label: "location",
+        data_value: {
+          kind: "point",
+          args: { pointer_type: "GenericPointer", pointer_id: 2 },
+        },
+      },
+    }]);
+    controls.unmount();
+    if (object.kind == "point") { object.point.body.id = undefined; }
+    const unsaved = render(<ObjectPopupControls {...p} object={object} />);
+    expect(unsaved.queryByTestId("point-sequence")).not.toBeInTheDocument();
+    unsaved.unmount();
+    fbSelect.mockRestore();
+    execSequence.mockRestore();
+  });
+
+  it("only offers Mow All Weeds in weed popups", () => {
+    const execSequence = jest.spyOn(deviceActions, "execSequence")
+      .mockImplementation(jest.fn());
+    const fbSelect = jest.spyOn(ui, "FBSelect")
+      .mockImplementation(((props: ui.FBSelectProps) =>
+        <button
+          data-testid={props.customNullLabel == "Run sequence"
+            ? "weed-sequence"
+            : "weed-status"}
+          onClick={() => props.onChange(props.list[0])}>
+          {props.list.map(item => item.label).join(", ")}
+        </button>) as never);
+    const p = layerProps();
+    const mow = fakeSequence({ id: 40, name: "Mow All Weeds" });
+    mow.body.args.locals.body = undefined;
+    const other = cloneDeep(mow);
+    other.body.id = 41;
+    other.body.name = "Measure Soil Moisture";
+    p.sequences = [mow, other];
+    const object = weedObject();
+    const controls = render(<ObjectPopupControls {...p} object={object} />);
+    expect(controls.getByTestId("weed-sequence"))
+      .toHaveTextContent(/^Mow All Weeds$/);
+    fireEvent.click(controls.getByTestId("weed-sequence"));
+    expect(execSequence).toHaveBeenCalledWith(40, []);
+    controls.unmount();
+    if (object.kind == "weed") { object.weed.body.id = undefined; }
+    const unsaved = render(<ObjectPopupControls {...p} object={object} />);
+    expect(unsaved.queryByTestId("weed-sequence")).not.toBeInTheDocument();
+    unsaved.unmount();
     fbSelect.mockRestore();
     execSequence.mockRestore();
   });
@@ -1496,6 +1781,7 @@ describe("selection popup controls", () => {
         >) =>
           <button
             data-testid={"tool-selection"}
+            data-filter-utm-mountable={props.filterUtmMountable}
             onClick={() => props.onChange({ tool_id: 4 })} />));
     const p = layerProps();
     p.dispatch = jest.fn();
@@ -1509,7 +1795,9 @@ describe("selection popup controls", () => {
         kind: "utm",
         ...objectBase({ kind: "utm", id: 0 }),
       }} />);
-    const toolButton = controls.container.querySelector("[data-testid='tool-selection']");
+    const toolButton = controls.container.querySelector(
+      "[data-testid='tool-selection']");
+    expect(toolButton).toHaveAttribute("data-filter-utm-mountable", "true");
     toolButton && fireEvent.click(toolButton);
     expect(p.dispatch).toHaveBeenCalled();
     controls.unmount();
@@ -1530,15 +1818,19 @@ describe("selection popup controls", () => {
     p.deviceAccount = fakeDevice({ mounted_tool_id: 4 });
     const peripheral = fakePeripheral();
     peripheral.body.label = "Vacuum Pump";
+    peripheral.body.type = "vacuum";
     peripheral.body.pin = 9;
     p.peripherals = [peripheral];
-    p.peripheralValues = [{ label: "Vacuum Pump", value: true }];
+    p.peripheralValues = [{
+      uuid: peripheral.uuid, type: "vacuum", pin: 9, value: true,
+    }];
     const object = {
       kind: "utm" as const,
       ...objectBase({ kind: "utm", id: 0 }),
     };
 
-    tool.body.name = "Seeder";
+    tool.body.name = "arbitrary tool";
+    tool.body.type = "seeder";
     const controls = render(<ObjectPopupControls {...p} object={object} />);
     expect(controls.container.querySelector(
       ".object-popup-tool-action-row .fb-toggle-button"))

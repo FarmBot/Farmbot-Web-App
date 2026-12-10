@@ -258,6 +258,7 @@ jest.mock("@react-three/fiber", () => ({
     props.onCreated?.({ gl: { localClippingEnabled: false } });
     return <div>{props.children}</div>;
   },
+  createPortal: (children: ReactNode) => <>{children}</>,
   events: jest.fn(() => ({ enabled: true })),
   addEffect: jest.fn(),
   applyProps: jest.fn(),
@@ -270,7 +271,7 @@ jest.mock("@react-three/fiber", () => ({
         memory: { geometries: 0, textures: 0 },
       },
     },
-    scene: { traverse: jest.fn() },
+    scene: new THREE.Scene(),
     size: { width: 800, height: 600 },
     pointer: { x: 0, y: 0 },
     raycaster: {
@@ -287,7 +288,7 @@ jest.mock("@react-three/fiber", () => ({
           memory: { geometries: 0, textures: 0 },
         },
       },
-      scene: { traverse: jest.fn() },
+      scene: new THREE.Scene(),
       pointer: { x: 0, y: 0 },
       camera: new THREE.PerspectiveCamera(),
       raycaster: {
@@ -671,6 +672,14 @@ jest.mock("@react-three/drei", () => {
         [SeedTroughHolderMaterial.one]: {} as THREE.MeshStandardMaterial,
       },
     },
+    [ASSETS.models.vacuumPump]: {
+      nodes: { [PartName.vacuumPump]: {} as THREE.Mesh },
+      materials: { PaletteMaterial001: {} as THREE.MeshStandardMaterial },
+    },
+    [ASSETS.models.vacuumPumpV19]: {
+      nodes: { [PartName.vacuumPump]: {} as THREE.Mesh },
+      materials: { PaletteMaterial001: {} as THREE.MeshStandardMaterial },
+    },
     [ASSETS.models.vacuumPumpCover]: {
       nodes: {
         M5_x_10mm_Screw: {} as THREE.Mesh,
@@ -791,6 +800,10 @@ jest.mock("@react-three/drei", () => {
     [ASSETS.models.seedBin]: {
       nodes: { [PartName.seedBin]: {} as THREE.Mesh },
     },
+    [ASSETS.models.wateringNozzleV19]: {
+      nodes: { [PartName.wateringNozzleV19]: {} as THREE.Mesh },
+      materials: { PaletteMaterial001: {} as THREE.MeshStandardMaterial },
+    },
     [ASSETS.models.wateringNozzle]: {
       nodes: { [PartName.wateringNozzle]: {} as THREE.Mesh },
       materials: { PaletteMaterial001: {} as THREE.MeshStandardMaterial },
@@ -808,6 +821,10 @@ jest.mock("@react-three/drei", () => {
     },
     [ASSETS.models.solenoid]: {
       nodes: { [PartName.solenoid]: {} as THREE.Mesh },
+      materials: { PaletteMaterial001: {} as THREE.MeshStandardMaterial },
+    },
+    [ASSETS.models.solenoidV19]: {
+      nodes: { [PartName.solenoidV19]: {} as THREE.Mesh },
       materials: { PaletteMaterial001: {} as THREE.MeshStandardMaterial },
     },
     [ASSETS.models.xAxisCCMount]: {

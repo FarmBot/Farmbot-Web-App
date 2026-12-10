@@ -10,12 +10,13 @@ import {
 } from "../../__test_support__/resource_index_builder";
 import * as crud from "../../api/crud";
 import { mapStateToPropsEdit } from "../state_to_props";
-import { fakeToolTransformProps } from "../../__test_support__/fake_tool_info";
 import { EditToolSlotProps } from "../interfaces";
 import * as toolGraphics from "../../farm_designer/map/layers/tool_slots/tool_graphics";
 import { SpecialStatus } from "farmbot";
 import { fakeMovementState } from "../../__test_support__/fake_bot_data";
 import { Path } from "../../internal_urls";
+import { BooleanSetting } from "../../session_keys";
+import * as toolPreview from "../tool_graphics";
 import {
   actRenderer,
   createRenderer,
@@ -28,7 +29,6 @@ beforeEach(() => {
   jest.spyOn(crud, "save").mockImplementation(jest.fn(() => () => "mockSave"));
   jest.spyOn(crud, "destroy").mockImplementation(jest.fn());
   jest.spyOn(toolGraphics, "setToolHover").mockImplementation(jest.fn());
-  jest.spyOn(toolGraphics, "ToolSlotSVG").mockImplementation(() => <div />);
 });
 
 describe("<EditToolSlot />", () => {
@@ -56,12 +56,12 @@ describe("<EditToolSlot />", () => {
     botPosition: { x: undefined, y: undefined, z: undefined },
     dispatch: jest.fn(),
     firmwareHardware: undefined,
-    toolTransformProps: fakeToolTransformProps(),
     isActive: jest.fn(),
     botOnline: true,
     arduinoBusy: false,
     defaultAxes: "XY",
     movementState: fakeMovementState(),
+    getValue: jest.fn(() => false),
   });
 
   it("redirects", () => {
@@ -78,6 +78,51 @@ describe("<EditToolSlot />", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  it("resets the shared panel scroll position when opened", () => {
+    const panel = document.createElement("div");
+    panel.className = "farm-designer-panels";
+    panel.scrollTop = 300;
+    document.body.appendChild(panel);
+    const p = fakeProps();
+    p.findToolSlot = () => fakeToolSlot();
+    try {
+      const { unmount } = render(<EditToolSlot {...p} />);
+      expect(panel.scrollTop).toEqual(0);
+      unmount();
+    } finally {
+      panel.remove();
+    }
+  });
+
+  it("renders an interactive slot preview", () => {
+    const graphic = jest.spyOn(toolPreview, "ToolGraphic3D")
+      .mockImplementation(() => <div className={"tool-graphic-3d"} />);
+    const p = fakeProps();
+    p.findToolSlot = () => fakeToolSlot();
+    p.firmwareHardware = "arduino";
+    const { container } = render(<EditToolSlot {...p} />);
+    expect(container.querySelector(".tool-graphic-3d")).toBeInTheDocument();
+    expect(!!container.querySelector("input[name='tool_direction']"))
+      .toEqual(true);
+    expect(graphic.mock.calls[0][0]).toEqual(expect.objectContaining({
+      firmwareHardware: "arduino", profile: true,
+    }));
+    graphic.mockRestore();
+  });
+
+  it.each([false, true, undefined])(
+    "renders rotation control for 3D setting %s", is3D => {
+      const p = fakeProps();
+      p.getValue = jest.fn(key => key == BooleanSetting.three_d_garden
+        ? is3D
+        : false);
+      p.findToolSlot = () => fakeToolSlot();
+      const { container } = render(<EditToolSlot {...p} />);
+      expect(p.getValue).toHaveBeenCalledWith(BooleanSetting.three_d_garden);
+      expect(!!container.querySelector("input[name='tool_direction']"))
+        .toEqual(!is3D);
+    });
+
   it("renders", () => {
     const p = fakeProps();
     const toolSlot = fakeToolSlot();
@@ -86,7 +131,7 @@ describe("<EditToolSlot />", () => {
     const { container } = render(<EditToolSlot {...p} />);
     const text = container.textContent?.toLowerCase() || "";
     ["edit slot", "x (mm)", "y (mm)", "z (mm)", "tool or seed container",
-      "gantry-mounted", "meta value",
+      "mount stage", "meta value",
     ].map(string => expect(text).toContain(string));
     expect(text.includes("direction")
       || text.includes("rotate tool 180 degrees")).toEqual(true);

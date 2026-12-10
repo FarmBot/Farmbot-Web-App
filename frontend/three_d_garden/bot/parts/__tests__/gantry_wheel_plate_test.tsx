@@ -7,12 +7,32 @@ import * as THREE from "three";
 
 describe("<GantryWheelPlate />", () => {
   it("renders", () => {
-    const model = useGLTF(ASSETS.models.gantryWheelPlate) as unknown as GantryWheelPlateFull;
-    const Component = GantryWheelPlate(model);
-    const { container } = render(<Component name={"name"} />);
+    const model = useGLTF(ASSETS.models.gantryWheelPlate) as
+      unknown as GantryWheelPlateFull;
+    const { container } = render(<GantryWheelPlate model={model} name={"name"} />);
     expect(container.innerHTML).toContain("name");
     expect(container.querySelector("mesh, instancedmesh")).toBeTruthy();
   });
+
+  it.each([
+    [false, false, "1,1,1"],
+    [false, true, "1,-1,1"],
+    [true, false, "-1,1,1"],
+    [true, true, "-1,-1,1"],
+  ] as const)(
+    "orients v1.9=%s with mirrorY=%s as %s", (isV19, mirrorY, scale) => {
+      const asset = isV19
+        ? ASSETS.models.gantryWheelPlateV19
+        : ASSETS.models.gantryWheelPlate;
+      const model = useGLTF(asset) as unknown as GantryWheelPlateFull;
+      const { container } = render(
+        <GantryWheelPlate
+          model={model} name={"wheel-plate"} isV19={isV19} mirrorY={mirrorY} />,
+      );
+      expect(container.querySelector("[name='wheel-plate']"))
+        .toHaveAttribute("scale", scale);
+    },
+  );
 
   it("renders merged instanced geometry", () => {
     const geometry = new THREE.BufferGeometry();
@@ -34,9 +54,7 @@ describe("<GantryWheelPlate />", () => {
         PaletteMaterial001: new THREE.MeshStandardMaterial(),
       },
     } as unknown as GantryWheelPlateFull;
-    const Component = GantryWheelPlate(model);
-
-    const { container } = render(<Component name={"name"} />);
+    const { container } = render(<GantryWheelPlate model={model} name={"name"} />);
 
     expect(container.querySelectorAll("mesh").length).toEqual(2);
     expect(container.querySelector("instancedmesh")).toBeNull();

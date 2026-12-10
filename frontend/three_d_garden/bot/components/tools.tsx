@@ -1,7 +1,7 @@
 import React from "react";
 import * as THREE from "three";
 import { useGLTF, useTexture } from "@react-three/drei";
-import { threeSpace } from "../../helpers";
+import { getColorFromBrightness, threeSpace, zZero } from "../../helpers";
 import { Config, PositionConfig } from "../../config";
 import type { GLTF } from "three-stdlib";
 import {
@@ -14,23 +14,25 @@ import {
   SeedTroughHolderFull, SeedTroughHolderModel,
 } from "../parts";
 import {
-  Group, Mesh, MeshBasicMaterial, MeshPhongMaterial, PlaneGeometry,
+  BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshPhongMaterial, PlaneGeometry,
+  SphereGeometry,
 } from "../../components";
 import { SlotWithTool } from "../../../resources/interfaces";
 import { isUndefined, sortBy } from "lodash";
-import {
-  reduceToolName, ToolName,
-} from "../../../farm_designer/map/tool_graphics/all_tools";
 import { Xyz } from "farmbot";
-import { ToolPulloutDirection } from "farmbot/dist/resources/api_resources";
+import {
+  MountStage, ToolPulloutDirection, ToolType,
+} from "farmbot/dist/resources/api_resources";
 import { useNavigate } from "react-router";
 import { Path } from "../../../internal_urls";
 import { setPanelOpen3D } from "../../panel_actions";
 import { getMode } from "../../../farm_designer/map/util";
 import { Mode } from "../../../farm_designer/map/interfaces";
+import { resolveMountPosition } from "../../../tools/mount_stage";
 import { PROMO_TOOLS } from "../../../promo/tools";
 import { ThreeEvent, useFrame } from "@react-three/fiber";
-import { Model, ModelMesh } from "../../model_mesh";
+import { Model } from "../../model_mesh";
+import { WateringAnimations } from "./watering_animations";
 import { SuctionAnimations } from "./suction_animation";
 import { Highlight } from "../../elements";
 import {
@@ -44,7 +46,11 @@ import {
 import { clickWasDragged } from "../../click_event";
 import { getBotKinematics } from "../kinematics";
 import { getBotVersion } from "../bot_versions";
+import { useToolHardware, useToolMaterials } from "../tool_hardware";
+import { letteredToolGeometry } from "../tool_lettering";
 import { frontSideMaterial } from "../../geometry_batching";
+import { CustomToolModel } from "./custom_tool";
+import { useTextureVariant } from "../../texture_variants";
 
 const distinguishableBlack = "#333";
 
@@ -72,6 +78,10 @@ type WateringNozzle = GLTF & {
   nodes: { [PartName.wateringNozzle]: THREE.Mesh };
   materials: { PaletteMaterial001: THREE.MeshStandardMaterial };
 }
+type WateringNozzleV19 = GLTF & {
+  nodes: { [PartName.wateringNozzleV19]: THREE.Mesh };
+  materials: { PaletteMaterial001: THREE.MeshStandardMaterial };
+}
 type SeedBin = GLTF & {
   nodes: { [PartName.seedBin]: THREE.Mesh };
   materials: never;
@@ -97,7 +107,8 @@ export interface ToolsProps {
   config: Config;
   configPosition: PositionConfig;
   toolSlots?: SlotWithTool[];
-  mountedToolName?: string | undefined;
+  mountedToolId?: number | undefined;
+  mountedToolType?: ToolType | undefined;
   dispatch?: Function;
   getZ(x: number, y: number): number;
   onSelectObject?: ThreeDObjectSelectionHandler;
@@ -107,21 +118,31 @@ export interface ToolsProps {
   frame?: "all" | ToolMountFrame;
 }
 
-export type ToolMountFrame = "stationary" | "gantry" | "z-axis";
+export type ToolMountFrame = "stationary" | "gantry" | "y-axis" | "z-axis";
 
 export interface ThreeDTool {
   id?: number | undefined;
   x: number;
   y: number;
   z: number;
-  toolName: string | undefined;
+  mount_offset_x: number;
+  mount_offset_y: number;
+  mount_offset_z: number;
+  effector_offset_x?: number;
+  effector_offset_y?: number;
+  effector_offset_z?: number;
+  toolId: number | undefined;
+  toolName?: string | undefined;
+  toolType: ToolType | undefined;
+  utmMountable?: boolean;
   toolPulloutDirection: ToolPulloutDirection;
   firstTrough?: boolean;
-  gantryMounted?: boolean;
+  mountStage: MountStage;
   mountFrame: ToolMountFrame;
 }
 
 const TOOLS_CONFIG_FIELDS: (keyof Config)[] = [
+  "bedBrightness",
   "bedLengthOuter",
   "bedWallThickness",
   "bedWidthOuter",
@@ -136,13 +157,15 @@ const TOOLS_CONFIG_FIELDS: (keyof Config)[] = [
   "rotary",
   "sizePreset",
   "tool",
+  "toolDebug",
   "vacuum",
+  "waterFlow",
   "zGantryOffset",
 ];
 
 const toolPositionsEqual = (prev: ToolsProps, next: ToolsProps) => {
   const frame = prev.frame || "all";
-  if (frame == "all") {
+  if (frame == "all" || prev.config.waterFlow) {
     return prev.configPosition.x === next.configPosition.x &&
       prev.configPosition.y === next.configPosition.y &&
       prev.configPosition.z === next.configPosition.z;
@@ -155,7 +178,8 @@ const toolPositionsEqual = (prev: ToolsProps, next: ToolsProps) => {
 
 export const toolsPropsEqual = (prev: ToolsProps, next: ToolsProps) => {
   return prev.toolSlots === next.toolSlots &&
-    prev.mountedToolName === next.mountedToolName &&
+    prev.mountedToolId === next.mountedToolId &&
+    prev.mountedToolType === next.mountedToolType &&
     prev.dispatch === next.dispatch &&
     prev.getZ === next.getZ &&
     prev.onSelectObject === next.onSelectObject &&
@@ -171,21 +195,34 @@ export const toolsPropsEqual = (prev: ToolsProps, next: ToolsProps) => {
 export const convertSlotsWithTools =
   (slotsWithTools: SlotWithTool[]): ThreeDTool[] => {
     let troughIndex = 0;
+    // eslint-disable-next-line complexity
     return sortBy(slotsWithTools, "toolSlot.body.y").map(swt => {
-      const toolName = reduceToolName(swt.tool?.body.name);
-      if (toolName == ToolName.seedTrough) { troughIndex++; }
+      const toolType = swt.tool?.body.type;
+      if (toolType == "seed_trough") { troughIndex++; }
+      const mountStage = swt.toolSlot.body.mount_stage;
+      let mountFrame: ToolMountFrame = "stationary";
+      if (mountStage == MountStage.X) { mountFrame = "gantry"; }
+      if (mountStage == MountStage.Y) { mountFrame = "y-axis"; }
+      if (mountStage == MountStage.Z) { mountFrame = "z-axis"; }
       return {
         id: swt.toolSlot.body.id,
         x: swt.toolSlot.body.x,
         y: swt.toolSlot.body.y,
         z: swt.toolSlot.body.z,
-        toolName,
+        mount_offset_x: swt.toolSlot.body.mount_offset_x ?? 0,
+        mount_offset_y: swt.toolSlot.body.mount_offset_y ?? 0,
+        mount_offset_z: swt.toolSlot.body.mount_offset_z ?? 0,
+        effector_offset_x: swt.tool?.body.effector_offset_x ?? 0,
+        effector_offset_y: swt.tool?.body.effector_offset_y ?? 0,
+        effector_offset_z: swt.tool?.body.effector_offset_z ?? 0,
+        toolId: swt.tool?.body.id,
+        toolName: swt.tool?.body.name,
+        toolType,
+        utmMountable: swt.tool?.body.utm_mountable,
         toolPulloutDirection: swt.toolSlot.body.pullout_direction,
         firstTrough: troughIndex < 2,
-        gantryMounted: swt.toolSlot.body.gantry_mounted,
-        mountFrame: swt.toolSlot.body.gantry_mounted
-          ? "gantry"
-          : "stationary",
+        mountStage,
+        mountFrame,
       };
     });
   };
@@ -270,15 +307,19 @@ const PromoToolbay5 = (props: PromoToolbay3Props) => {
   </Group>;
 };
 
+// eslint-disable-next-line complexity
 const ToolsBase = (props: ToolsProps) => {
   const frame = props.frame || "all";
+  const promoTools = isUndefined(props.toolSlots);
   const mirroredBotX = props.config.mirrorX
     ? props.config.botSizeX - props.configPosition.x
     : props.configPosition.x;
-  const mountedToolName = isUndefined(props.toolSlots)
-    ? props.config.tool
-    : reduceToolName(props.mountedToolName);
-
+  const mountedToolType = promoTools
+    ? props.config.tool || undefined
+    : props.mountedToolType;
+  const mountedTool = props.toolSlots?.find(slot =>
+    slot.tool?.body.id == props.mountedToolId)?.tool;
+  const mountedToolName = mountedTool?.body.name;
   const configuredTools = React.useMemo(
     () => isUndefined(props.toolSlots)
       ? undefined
@@ -287,6 +328,8 @@ const ToolsBase = (props: ToolsProps) => {
   const tools = isUndefined(configuredTools)
     ? PROMO_TOOLS(props.config, props.configPosition)
     : configuredTools;
+  const fixedWateringNozzle = tools.find(tool =>
+    tool.toolType == "watering_nozzle" && tool.utmMountable === false);
   const positionHelpers =
     React.useMemo(() => getToolPositionHelpers(props.config), [props.config]);
 
@@ -299,6 +342,9 @@ const ToolsBase = (props: ToolsProps) => {
 
   return <Group name={"tools"}>
     {showMountedTool && <Tool
+      wateringSource={!fixedWateringNozzle}
+      defaultWateringPosition={mountedToolType != "watering_nozzle"}
+      getZ={props.getZ}
       config={props.config}
       botPosition={props.configPosition}
       dispatch={props.dispatch}
@@ -306,12 +352,24 @@ const ToolsBase = (props: ToolsProps) => {
       onHoverObject={props.onHoverObject}
       onToolSlotHoverObject={props.onToolSlotHoverObject}
       positionHelpers={positionHelpers}
-      mountedToolName={mountedToolName}
+      mountedToolId={props.mountedToolId}
+      mountedToolType={mountedToolType}
+      promoTools={promoTools}
+      toolType={mountedToolType}
       x={props.configPosition.x}
       y={props.configPosition.y}
       z={props.configPosition.z + (isUndefined(props.toolSlots) ? 1 : -2)}
+      mount_offset_x={0}
+      mount_offset_y={0}
+      mount_offset_z={0}
+      effector_offset_x={mountedTool?.body.effector_offset_x ?? 0}
+      effector_offset_y={mountedTool?.body.effector_offset_y ?? 0}
+      effector_offset_z={mountedTool?.body.effector_offset_z ?? 0}
+      toolId={props.mountedToolId}
       toolName={mountedToolName}
+      utmMountable={mountedTool?.body.utm_mountable}
       toolPulloutDirection={ToolPulloutDirection.NONE}
+      mountStage={MountStage.Z}
       mountFrame={"z-axis"}
       renderFrame={frame}
       onHoverLabel={props.onHoverLabel}
@@ -320,8 +378,15 @@ const ToolsBase = (props: ToolsProps) => {
       (version.promoToolbay == "five-slot"
         ? <PromoToolbay5 config={props.config} local={frame != "all"} />
         : <PromoToolbay3 config={props.config} local={frame != "all"} />)}
-    {visibleTools.map((tool, i) =>
-      <Tool key={i}
+    {visibleTools.map((tool, i) => {
+      const position = resolveMountPosition(tool, {
+        x: mirroredBotX,
+        y: props.configPosition.y,
+        z: props.configPosition.z,
+      }, tool.mountStage);
+      return <Tool key={i}
+        wateringSource={tool === fixedWateringNozzle}
+        getZ={props.getZ}
         config={props.config}
         botPosition={props.configPosition}
         dispatch={props.dispatch}
@@ -330,14 +395,18 @@ const ToolsBase = (props: ToolsProps) => {
         onToolSlotHoverObject={props.onToolSlotHoverObject}
         onHoverLabel={props.onHoverLabel}
         positionHelpers={positionHelpers}
-        mountedToolName={mountedToolName}
+        mountedToolId={props.mountedToolId}
+        mountedToolType={mountedToolType}
+        promoTools={promoTools}
         renderFrame={frame}
         {...tool}
-        x={tool.gantryMounted ? mirroredBotX : tool.x}
-        y={tool.gantryMounted
-          ? tool.y - props.config.bedYOffset
-          : tool.y}
-        inToolbay={true} />)}
+        x={position.x}
+        y={tool.mountStage == MountStage.X
+          ? position.y - props.config.bedYOffset
+          : position.y}
+        z={position.z}
+        inToolbay={true} />;
+    })}
   </Group>;
 };
 
@@ -411,6 +480,34 @@ const rotationFactor = (toolPulloutDirection: ToolPulloutDirection) => {
     case ToolPulloutDirection.NEGATIVE_Y: return 2;
   }
 };
+
+const TOOL_SLOT_MOUNT_BLOCK_DEPTH = 39;
+const TOOL_SLOT_MOUNT_BLOCK_HEIGHT = 50;
+
+const ToolSlotMountingBlock = React.memo((props: { brightness: number }) => {
+  const woodTexture = useTextureVariant(ASSETS.textures.wood, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    // Match the bed grain scale on the block's normalized box UVs.
+    repeat: [100 * 0.0003, TOOL_SLOT_MOUNT_BLOCK_HEIGHT * 0.003],
+  });
+  // The mounting notch is 50mm above the bottom of the bracket.
+  const mountingFaceY = -106.57;
+  const mountingNotchZ = -81.57;
+  return <Mesh name={"tool-slot-mounting-block"}
+    position={[
+      0,
+      mountingFaceY - TOOL_SLOT_MOUNT_BLOCK_DEPTH / 2,
+      mountingNotchZ - TOOL_SLOT_MOUNT_BLOCK_HEIGHT / 2,
+    ]}
+    castShadow={true} receiveShadow={true}>
+    <BoxGeometry args={[
+      100, TOOL_SLOT_MOUNT_BLOCK_DEPTH, TOOL_SLOT_MOUNT_BLOCK_HEIGHT,
+    ]} />
+    <MeshPhongMaterial map={woodTexture}
+      color={getColorFromBrightness(props.brightness)} />
+  </Mesh>;
+});
 
 const Toolbay1ModelBase = () => {
   const toolbay1 = useGLTF(ASSETS.models.toolbay1, LIB_DIR) as unknown as Toolbay1;
@@ -502,6 +599,7 @@ const ToolbaySlot = (props: ToolbaySlotProps) => {
   const onClick = useToolSlotClick(props);
   return <UtmToolHighlight inToolbay={props.inToolbay}>
     <Group name={props.inToolbay ? "slot" : "utm-tool"}
+      userData={{ toolSlotId: props.id }}
       position={[
         position.x,
         position.y,
@@ -522,6 +620,8 @@ const ToolbaySlot = (props: ToolbaySlotProps) => {
         <Group name={"bay"}
           rotation={[0, 0, rotationMultiplier * Math.PI / 2]}>
           <Toolbay1Model />
+          {props.inToolbay &&
+            <ToolSlotMountingBlock brightness={props.config.bedBrightness} />}
         </Group>}
       <OpacityFilter opacity={mounted ? 0.25 : 1}>
         {children}
@@ -531,8 +631,13 @@ const ToolbaySlot = (props: ToolbaySlotProps) => {
 };
 
 interface ToolProps extends ThreeDTool {
+  wateringSource: boolean;
+  defaultWateringPosition?: boolean;
+  getZ(x: number, y: number): number;
   inToolbay: boolean;
-  mountedToolName: string | undefined;
+  mountedToolId: number | undefined;
+  mountedToolType: ToolType | undefined;
+  promoTools: boolean;
   config: Config;
   dispatch?: Function;
   onSelectObject?: ThreeDObjectSelectionHandler;
@@ -555,6 +660,9 @@ const RotaryToolModel = React.memo(
       useGLTF(ASSETS.models.rotaryToolBase, LIB_DIR) as unknown as Model;
     const rotaryToolImplement =
       useGLTF(ASSETS.models.rotaryToolImplement, LIB_DIR) as unknown as Model;
+    const base = useToolHardware(rotaryToolBase.materials.material, "rotaryTool");
+    const implement = useToolHardware(
+      rotaryToolImplement.materials.material, "rotaryTool");
     return <Group name={"rotaryTool"}
       position={[
         0,
@@ -562,23 +670,32 @@ const RotaryToolModel = React.memo(
         10,
       ]}
       rotation={[0, 0, Math.PI / 2]}>
-      <ModelMesh name={"rotaryToolBase"}
-        model={rotaryToolBase} />
+      <Mesh name={"rotaryToolBase"}
+        geometry={letteredToolGeometry(
+          rotaryToolBase.nodes.mesh.geometry, "rotaryTool", base.material)}
+        material={base.material} scale={1000} />
       <Group
         position={[0, -3, -52]}
         rotation={[-10 * Math.PI / 180, 0, 0]}>
-        <ModelMesh name={"rotaryToolImplement"}
+        <Mesh name={"rotaryToolImplement"}
           ref={ref}
-          model={rotaryToolImplement} />
+          geometry={rotaryToolImplement.nodes.mesh.geometry}
+          material={implement.material} scale={1000} />
       </Group>
     </Group>;
   }),
 );
 RotaryToolModel.displayName = "RotaryToolModel";
 
-const WateringNozzleToolModel = React.memo(() => {
+interface VersionedToolModelProps {
+  kitVersion: string;
+}
+
+const WateringNozzleToolModel = React.memo((props: VersionedToolModelProps) => {
   const wateringNozzle = useGLTF(
     ASSETS.models.wateringNozzle, LIB_DIR) as unknown as WateringNozzle;
+  const { material } = useToolMaterials(
+    wateringNozzle.materials.PaletteMaterial001, props.kitVersion, "wateringNozzle");
   return <Mesh name={"wateringNozzle"}
     position={[
       6.25,
@@ -587,12 +704,28 @@ const WateringNozzleToolModel = React.memo(() => {
     ]}
     rotation={[0, 0, 2.094 + Math.PI / 2]}
     scale={1000}
-    geometry={wateringNozzle.nodes[PartName.wateringNozzle].geometry}
-    material={wateringNozzle.materials.PaletteMaterial001} />;
+    geometry={letteredToolGeometry(
+      wateringNozzle.nodes[PartName.wateringNozzle].geometry, "wateringNozzle",
+      material)}
+    material={material} />;
 });
 
-const SeedBinToolModel = React.memo(() => {
+const WateringNozzleV19ToolModel = React.memo(() => {
+  const nozzle = useGLTF(
+    ASSETS.models.wateringNozzleV19, LIB_DIR) as unknown as WateringNozzleV19;
+  // The extracted mesh uses cross-slide coordinates. Put its outlet at the
+  // tool origin and point the spray down along -Z (dimensions are in mm).
+  return <Mesh name={"wateringNozzleV19"}
+    position={[89, 20, 66.31]}
+    rotation={[0, Math.PI / 2, 0]}
+    scale={1000}
+    geometry={nozzle.nodes[PartName.wateringNozzleV19].geometry}
+    material={nozzle.materials.PaletteMaterial001} />;
+});
+
+const SeedBinToolModel = React.memo((props: VersionedToolModelProps) => {
   const seedBin = useGLTF(ASSETS.models.seedBin, LIB_DIR) as unknown as SeedBin;
+  const color = getBotVersion(props.kitVersion).toolColor ?? "silver";
   return <Mesh name={"seedBin"}
     position={[
       0,
@@ -601,13 +734,15 @@ const SeedBinToolModel = React.memo(() => {
     ]}
     rotation={[0, 0, Math.PI / 2]}
     scale={1000}
-    geometry={seedBin.nodes[PartName.seedBin].geometry}>
-    <MeshPhongMaterial color={"silver"} />
+    geometry={letteredToolGeometry(seedBin.nodes[PartName.seedBin].geometry,
+      "seedBin")}>
+    <MeshPhongMaterial color={color} vertexColors={true} />
   </Mesh>;
 });
 
-const SeedTrayToolModel = React.memo(() => {
+const SeedTrayToolModel = React.memo((props: VersionedToolModelProps) => {
   const seedTray = useGLTF(ASSETS.models.seedTray, LIB_DIR) as unknown as SeedTray;
+  const color = getBotVersion(props.kitVersion).toolColor ?? "silver";
   return <Mesh name={"seedTray"}
     position={[
       0,
@@ -616,15 +751,22 @@ const SeedTrayToolModel = React.memo(() => {
     ]}
     rotation={[0, 0, Math.PI / 2]}
     scale={1000}
-    geometry={seedTray.nodes[PartName.seedTray].geometry}>
-    <MeshPhongMaterial color={"silver"} />
+    geometry={letteredToolGeometry(seedTray.nodes[PartName.seedTray].geometry,
+      "seedTray")}>
+    <MeshPhongMaterial color={color} vertexColors={true} />
   </Mesh>;
 });
 
-const SoilSensorToolModel = React.memo(() => {
+const SoilSensorToolModel = React.memo((props: VersionedToolModelProps) => {
   const soilSensor = useGLTF(ASSETS.models.soilSensor, LIB_DIR) as unknown as SoilSensorFull;
+  const { material, hardwareMaterial } = useToolMaterials(
+    soilSensor.materials.PaletteMaterial001, props.kitVersion, "soilSensor");
+  letteredToolGeometry(soilSensor.nodes.Soil_Sensor.geometry,
+    "soilSensor", material);
   return <SoilSensorModel
     model={soilSensor}
+    bodyMaterial={material}
+    hardwareMaterial={hardwareMaterial}
     name={"soilSensor"}
     position={[
       0,
@@ -636,6 +778,8 @@ const SoilSensorToolModel = React.memo(() => {
 
 const SeederToolModel = React.memo((props: ToolModelProps) => {
   const seeder = useGLTF(ASSETS.models.seeder, LIB_DIR) as unknown as Seeder;
+  const { material } = useToolMaterials(
+    seeder.materials.PaletteMaterial001, props.config.kitVersion, "seeder");
   return <>
     <Mesh name={"seeder"}
       position={[
@@ -645,8 +789,9 @@ const SeederToolModel = React.memo((props: ToolModelProps) => {
       ]}
       rotation={[0, 0, Math.PI / 2]}
       scale={1000}
-      geometry={seeder.nodes[PartName.seeder].geometry}
-      material={seeder.materials.PaletteMaterial001} />
+      geometry={letteredToolGeometry(
+        seeder.nodes[PartName.seeder].geometry, "seeder", material)}
+      material={material} />
     {!props.inToolbay && props.config.vacuum &&
       <Group position={[20, 0, -30]}>
         <React.Suspense fallback={undefined}>
@@ -656,10 +801,13 @@ const SeederToolModel = React.memo((props: ToolModelProps) => {
   </>;
 }, (prev, next) =>
   prev.inToolbay == next.inToolbay &&
-  prev.config.vacuum == next.config.vacuum);
+  prev.config.vacuum == next.config.vacuum &&
+  prev.config.kitVersion == next.config.kitVersion);
 
-const WeederToolModel = React.memo(() => {
+const WeederToolModel = React.memo((props: VersionedToolModelProps) => {
   const weeder = useGLTF(ASSETS.models.weeder, LIB_DIR) as unknown as Weeder;
+  const { material } = useToolMaterials(
+    weeder.materials.PaletteMaterial001, props.kitVersion, "weeder");
   return <Mesh name={"weeder"}
     position={[
       -25,
@@ -668,8 +816,9 @@ const WeederToolModel = React.memo(() => {
     ]}
     rotation={[0, 0, -Math.PI]}
     scale={1000}
-    geometry={weeder.nodes[PartName.weeder].geometry}
-    material={weeder.materials.PaletteMaterial001} />;
+    geometry={letteredToolGeometry(
+      weeder.nodes[PartName.weeder].geometry, "weeder", material)}
+    material={material} />;
 });
 
 interface SeedTroughToolModelProps {
@@ -724,7 +873,7 @@ const SeedTroughToolSlot = (props: SeedTroughToolSlotProps) => {
     ? { kind: "slot", id: props.id }
     : undefined;
   return <UtmToolHighlight inToolbay={props.inToolbay}>
-    <Group
+    <Group userData={{ toolSlotId: props.id }}
       position={[
         props.position.x - 19,
         props.position.y + 5,
@@ -770,9 +919,13 @@ const ActiveRotaryToolSlot = (props: ActiveRotaryToolSlotProps) => {
 // eslint-disable-next-line complexity
 const ToolBase = (props: ToolProps) => {
   const {
-    toolPulloutDirection, inToolbay, id, mountedToolName, config, dispatch,
+    toolPulloutDirection, inToolbay, id, mountedToolId, mountedToolType,
+    config, dispatch,
   } = props;
-  const mounted = inToolbay && props.toolName == mountedToolName;
+  const mountedById = !!mountedToolId && props.toolId == mountedToolId;
+  const mountedByType = props.promoTools &&
+    !!mountedToolType && props.toolType == mountedToolType;
+  const mounted = inToolbay && (mountedById || mountedByType);
   const worldPosition =
     getToolRenderPosition(config, props, inToolbay, props.positionHelpers);
   const kinematics = getBotKinematics(config, props.botPosition);
@@ -783,6 +936,14 @@ const ToolBase = (props: ToolProps) => {
         kinematics.machineOrigin[0] + kinematics.gantryPosition[0],
         kinematics.machineOrigin[1] + kinematics.gantryPosition[1],
         kinematics.machineOrigin[2] + kinematics.gantryPosition[2],
+      ];
+      case "y-axis": return [
+        kinematics.machineOrigin[0] + kinematics.gantryPosition[0]
+        + kinematics.crossSlidePosition[0],
+        kinematics.machineOrigin[1] + kinematics.gantryPosition[1]
+        + kinematics.crossSlidePosition[1],
+        kinematics.machineOrigin[2] + kinematics.gantryPosition[2]
+        + kinematics.crossSlidePosition[2],
       ];
       case "z-axis": return kinematics.anchors.utm.worldPosition;
       case "all": return [0, 0, 0];
@@ -802,8 +963,85 @@ const ToolBase = (props: ToolProps) => {
     onHoverObject,
     onHoverLabel: props.onHoverLabel,
   };
-  switch (props.toolName) {
-    case ToolName.rotaryTool:
+  const toolModel = <ToolModel {...common}
+    toolType={props.toolType}
+    toolName={props.toolName}
+    utmMountable={props.utmMountable}
+    firstTrough={props.firstTrough} />;
+  const watering = config.waterFlow && props.wateringSource;
+  const nozzleWorld = props.defaultWateringPosition
+    ? kinematics.anchors.wateringNozzle.worldPosition
+    : [
+      worldPosition.x,
+      worldPosition.y,
+      worldPosition.z + TOOLBAY_SLOT_Z_OFFSET,
+    ];
+  let nozzleRadius = 12.5;
+  if (props.utmMountable === false || (props.defaultWateringPosition &&
+    getBotVersion(config.kitVersion).number == "v1.9")) {
+    nozzleRadius = 9;
+  }
+  const model = <>
+    {toolModel}
+    {watering && <React.Suspense fallback={undefined}>
+      <WateringAnimations
+        waterFlow={true}
+        nozzlePosition={[
+          nozzleWorld[0] - frameOrigin[0],
+          nozzleWorld[1] - frameOrigin[1],
+          nozzleWorld[2] - frameOrigin[2],
+        ]}
+        nozzleToSoil={zZero(config) + props.getZ(
+          nozzleWorld[0] - kinematics.machineOrigin[0],
+          nozzleWorld[1] - kinematics.machineOrigin[1],
+        ) - nozzleWorld[2]}
+        nozzleRadius={nozzleRadius} />
+    </React.Suspense>}
+  </>;
+  if (!config.toolDebug) { return model; }
+  const effectorPosition = getToolRenderPosition(config, {
+    ...props,
+    x: props.x + (props.effector_offset_x ?? 0),
+    y: props.y + (props.effector_offset_y ?? 0),
+    z: props.z + (props.effector_offset_z ?? 0),
+  }, inToolbay, props.positionHelpers);
+  return <>
+    {model}
+    {[
+      { name: "mount-offset", color: "#00ffff", radius: 8, position },
+      {
+        name: "effector-offset", color: "#ff00ff", radius: 5,
+        position: {
+          x: effectorPosition.x - frameOrigin[0],
+          y: effectorPosition.y - frameOrigin[1],
+          z: effectorPosition.z - frameOrigin[2],
+        },
+      },
+    ].map(marker =>
+      <Mesh key={marker.name} name={marker.name}
+        position={[marker.position.x, marker.position.y, marker.position.z]}
+        renderOrder={RenderOrder.plantLabels}
+        raycast={() => undefined}>
+        <SphereGeometry args={[marker.radius, 16, 16]} />
+        <MeshBasicMaterial color={marker.color} toneMapped={false}
+          depthTest={false} depthWrite={false} />
+      </Mesh>)}
+  </>;
+};
+
+interface ToolPreviewModelProps extends ToolbaySlotProps {
+  toolType: ToolType | undefined;
+  utmMountable?: boolean;
+  toolName?: string;
+  firstTrough?: boolean;
+}
+
+// eslint-disable-next-line complexity
+export const ToolModel = (props: ToolPreviewModelProps) => {
+  const { config, inToolbay } = props;
+  const common = props;
+  switch (props.toolType) {
+    case "rotary_tool":
       return inToolbay
         ? <ToolbaySlot {...common}>
           <RotaryToolModel />
@@ -811,34 +1049,40 @@ const ToolBase = (props: ToolProps) => {
         : <ActiveRotaryToolSlot
           {...common}
           rotary={props.config.rotary} />;
-    case ToolName.wateringNozzle:
+    case "watering_nozzle":
       return <ToolbaySlot {...common}>
-        <WateringNozzleToolModel />
+        {props.utmMountable === false
+          ? <WateringNozzleV19ToolModel />
+          : <WateringNozzleToolModel kitVersion={config.kitVersion} />}
       </ToolbaySlot>;
-    case ToolName.seedBin:
+    case "seed_bin":
       return <ToolbaySlot {...common}>
-        <SeedBinToolModel />
+        <SeedBinToolModel kitVersion={config.kitVersion} />
       </ToolbaySlot>;
-    case ToolName.seedTray:
+    case "seed_tray":
       return <ToolbaySlot {...common}>
-        <SeedTrayToolModel />
+        <SeedTrayToolModel kitVersion={config.kitVersion} />
       </ToolbaySlot>;
-    case ToolName.soilSensor:
+    case "soil_sensor":
       return <ToolbaySlot {...common}>
-        <SoilSensorToolModel />
+        <SoilSensorToolModel kitVersion={config.kitVersion} />
       </ToolbaySlot>;
-    case ToolName.seeder:
+    case "seeder":
       return <ToolbaySlot {...common}>
         <SeederToolModel config={props.config} inToolbay={inToolbay} />
       </ToolbaySlot>;
-    case ToolName.weeder:
+    case "weeder":
       return <ToolbaySlot {...common}>
-        <WeederToolModel />
+        <WeederToolModel kitVersion={config.kitVersion} />
       </ToolbaySlot>;
-    case ToolName.seedTrough:
+    case "seed_trough":
       return <SeedTroughToolSlot
         {...common}
         firstTrough={props.firstTrough} />;
+    case "none":
+      return <ToolbaySlot {...common}>
+        <CustomToolModel toolName={props.toolName} />
+      </ToolbaySlot>;
     default:
       return <ToolbaySlot {...common} />;
   }

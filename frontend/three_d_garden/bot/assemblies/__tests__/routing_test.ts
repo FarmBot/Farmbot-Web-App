@@ -7,6 +7,7 @@ import { INITIAL, INITIAL_POSITION } from "../../../config";
 import { getBotVersion } from "../../bot_versions";
 import {
   AirTube, airTubePosition, airTubePropsEqual, RoutingAssemblyProps,
+  FrameRoutingAssembly,
   xRoutingPropsEqual, yRoutingPropsEqual, zRoutingPropsEqual,
 } from "../routing";
 
@@ -26,6 +27,28 @@ describe("routing dependency matrix", () => {
       [axis]: props.configPosition[axis] + 1,
     },
   });
+
+  it.each(["v1.8", "v1.9"])(
+    "mounts %s routing at the live position", kitVersion => {
+      const p = fakeProps();
+      p.config.kitVersion = kitVersion;
+      p.config.cableCarriers = false;
+      p.version = getBotVersion(kitVersion);
+      p.configPosition = { x: 100, y: 200, z: -100 };
+      p.positionRef = { current: { x: 300, y: 400, z: -200 } };
+      const { container, unmount } = render(
+        React.createElement(FrameRoutingAssembly, p));
+      const yOffset = kitVersion == "v1.9" ? 25 : 29;
+      expect(container.querySelector("[name='yBelt']")
+        ?.getAttribute("position"))
+        .toEqual(`${300 - yOffset},-100,${p.config.columnLength + 99}`);
+      if (p.version.zAxisBelt) {
+        expect(container.querySelector("[name='zBelt']")
+          ?.getAttribute("position"))
+          .toEqual(`271,-100,${p.config.columnLength + 99}`);
+      }
+      unmount();
+    });
 
   it("rebuilds X routing only for X movement", () => {
     const p = fakeProps();
@@ -80,6 +103,14 @@ describe("routing dependency matrix", () => {
     ));
     unmount();
     (useFrame as jest.Mock).mockReset();
+  });
+
+  it("compares vacuum tube positions without a frame ref", () => {
+    const p = fakeProps();
+    expect(airTubePropsEqual(p, { ...p })).toBeTruthy();
+    expect(airTubePropsEqual(p, move(p, "x"))).toBeFalsy();
+    expect(airTubePropsEqual(p, move(p, "y"))).toBeFalsy();
+    expect(airTubePropsEqual(p, move(p, "z"))).toBeFalsy();
   });
 
   it("ignores React positions when the vacuum tube has a frame ref", () => {

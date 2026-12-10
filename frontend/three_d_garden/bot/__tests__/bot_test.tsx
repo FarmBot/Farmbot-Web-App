@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { Trail, useGLTF } from "@react-three/drei";
+import { Extrude, Trail, Tube, useGLTF } from "@react-three/drei";
 import {
   Bot, clearBotShapeCache, FarmbotModelProps,
   applyBotKinematicFrame,
@@ -346,6 +346,31 @@ describe("<Bot />", () => {
     unmountRenderer(wrapper);
   });
 
+  it.each([
+    ["v1.2", "#333"],
+    ["v1.9", "white"],
+  ])("overrides and restores all %s extrusion colors", (kitVersion, color) => {
+    const p = fakeProps();
+    p.config.kitVersion = kitVersion;
+    const { container, rerender } = render(<Bot {...p} />);
+    const materials = () => container.querySelectorAll([
+      "[data-extrude-name='tracks'] > [color]",
+      "[data-extrude-name='columns'] > [color]",
+      "[data-extrude-name='gantry-beam-extrusion'] > [color]",
+      "[data-extrude-name='z-axis'] > [color]",
+    ].join(", "));
+    expect(materials()).toHaveLength(6);
+    materials().forEach(material =>
+      expect(material).toHaveAttribute("color", color));
+    rerender(<Bot {...p}
+      config={{ ...p.config, extrusionColor: "#123456" }} />);
+    materials().forEach(material =>
+      expect(material).toHaveAttribute("color", "#123456"));
+    rerender(<Bot {...p} />);
+    materials().forEach(material =>
+      expect(material).toHaveAttribute("color", color));
+  });
+
   it("preserves the Jr column length adjustment", () => {
     const p = fakeProps();
     p.config.kitVersion = "v1.9";
@@ -523,7 +548,8 @@ describe("<Bot />", () => {
       firmwareSettings: fakeBot.hardware.mcu_params,
       locked: false,
     };
-    p.mountedToolName = "Seeder";
+    p.mountedToolId = 1;
+    p.mountedToolType = "seeder";
     p.toolSlots = [];
     const wrapper = createRenderer(<Bot {...p} />);
     const xControl = wrapper.root.findAllByType(NativeJogControlPair)
@@ -551,7 +577,8 @@ describe("<Bot />", () => {
       configPosition: p.configPosition,
       frame: "z-axis",
       getZ: p.getZ,
-      mountedToolName: "Seeder",
+      mountedToolId: 1,
+      mountedToolType: "seeder",
       toolSlots: [],
     });
     unmountRenderer(wrapper);
@@ -700,6 +727,7 @@ describe("<Bot />", () => {
   it("renders watering animation", () => {
     const p = fakeProps();
     p.config.waterFlow = true;
+    p.config.tool = "watering_nozzle";
     jest.useFakeTimers();
     const { container, rerender } = render(<Bot {...p} />);
     jest.runAllTimers();
@@ -781,10 +809,22 @@ describe("<Bot />", () => {
     unmountRenderer(wrapper);
   });
 
+  it("mounts the v1.9 pump and housing on the gantry column", () => {
+    const p = fakeProps();
+    p.config.kitVersion = "v1.9";
+    const { container } = render(<Bot {...p} />);
+    expect(container.querySelector(
+      "[name='bot-gantry'] [name='column-vacuum-pump']",
+    )).toBeTruthy();
+    expect(container.querySelectorAll("[name='vacuumPump']")).toHaveLength(1);
+    expect(container.querySelectorAll("[name='vacuumPumpHousing']"))
+      .toHaveLength(1);
+  });
+
   it("loads shapes", () => {
     const p = fakeProps();
     render(<Bot {...p} />);
-    expect(createShapesMock).toHaveBeenCalledTimes(14);
+    expect(createShapesMock).toHaveBeenCalledTimes(16);
   });
 
   it("skips track shape loading when tracks are disabled", () => {
@@ -918,6 +958,48 @@ describe("<Bot />", () => {
     unmountRenderer(wrapper);
   });
 
+  it("keeps wheel plates mounted when gantry appearance changes", () => {
+    const p = fakeProps();
+    const { container, rerender } = render(<Bot {...p} />);
+    const plates = () => [...container.querySelectorAll("[name='gantryWheelPlate']")];
+    const initialPlates = plates();
+    rerender(<Bot {...p} config={{ ...p.config, extrusionColor: "black" }} />);
+
+    expect(plates()).toHaveLength(2);
+    plates().forEach((plate, index) => expect(plate).toBe(initialPlates[index]));
+  });
+
+  it("keeps extrusion and camera cable inputs stable during appearance changes",
+    () => {
+      const p = fakeProps();
+      const wrapper = createRenderer(<Bot {...p} />);
+      const extrusionNames = ["columns", "gantry-beam-extrusion", "z-axis"];
+      const extrusionOptions = () => wrapper.root.findAllByType(Extrude)
+        .filter(node => extrusionNames.some(name => name === node.props.name))
+        .map(node => node.props.args[1]);
+      const cablePath = () => wrapper.root.findAllByType(Tube)
+        .find(node => node.props.name == "cameraCable")?.props.args[0];
+      const initialOptions = extrusionOptions();
+      const initialCablePath = cablePath();
+
+      actRenderer(() => wrapper.update(<Bot {...p}
+        config={{ ...p.config, extrusionColor: "black" }} />));
+
+      expect(initialCablePath).toBeDefined();
+      expect(cablePath()).toBe(initialCablePath);
+      expect(extrusionOptions()).toHaveLength(4);
+      extrusionOptions().forEach((options, index) =>
+        expect(options).toBe(initialOptions[index]));
+
+      const zAxisLength = p.config.zAxisLength + 100;
+      actRenderer(() => wrapper.update(<Bot {...p}
+        config={{ ...p.config, zAxisLength }} />));
+      expect(wrapper.root.findAllByType(Extrude)
+        .find(node => node.props.name == "z-axis")?.props.args[1].depth)
+        .toEqual(zAxisLength);
+      unmountRenderer(wrapper);
+    });
+
   it("reuses parsed shapes across remounts", () => {
     const p = fakeProps();
     const first = render(<Bot {...p} />);
@@ -925,6 +1007,6 @@ describe("<Bot />", () => {
     const second = render(<Bot {...p} />);
     second.unmount();
 
-    expect(createShapesMock).toHaveBeenCalledTimes(14);
+    expect(createShapesMock).toHaveBeenCalledTimes(16);
   });
 });

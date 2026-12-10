@@ -19,6 +19,7 @@ import {
 } from "./stubs";
 import { clamp, random, range } from "lodash";
 import { Point } from "farmbot/dist/resources/api_resources";
+import { getActionMovementSpeed } from "./movement_speed";
 import { calculateMove } from "./calculate_move";
 import { t } from "../../i18next_wrapper";
 import { API } from "../../api";
@@ -153,10 +154,11 @@ export const expandActionsFromPosition = (
     expansionCurrent.y = position.y;
     expansionCurrent.z = position.z;
   };
-  const addPosition = (position: XyzNumber) => {
+  const addPosition = (position: XyzNumber, speed?: XyzNumber) => {
     expanded.push({
       type: "animated_move_absolute",
       args: [position.x, position.y, position.z],
+      ...(speed && { speed }),
     });
   };
   const start = () => { expanded.push({ type: "busy", args: [1] }); };
@@ -171,7 +173,7 @@ export const expandActionsFromPosition = (
           z: action.args[2] as number,
         });
         start();
-        addPosition(moveAbsoluteTarget);
+        addPosition(moveAbsoluteTarget, getActionMovementSpeed(action));
         stop();
         setExpansionCurrent(moveAbsoluteTarget);
         break;
@@ -182,13 +184,13 @@ export const expandActionsFromPosition = (
           z: expansionCurrent.z + (action.args[2] as number),
         });
         start();
-        addPosition(moveRelativeTarget);
+        addPosition(moveRelativeTarget, getActionMovementSpeed(action));
         stop();
         setExpansionCurrent(moveRelativeTarget);
         break;
       case "_move":
         const moveItems = JSON.parse("" + action.args[0]) as MoveBodyItem[];
-        const { moves, warnings } =
+        const { moves, warnings, speed } =
           calculateMove(
             moveItems,
             expansionCurrent,
@@ -206,7 +208,7 @@ export const expandActionsFromPosition = (
         const actualMoveTargets = moves.map(clampTarget);
         start();
         actualMoveTargets.map(actualMoveTarget => {
-          addPosition(actualMoveTarget);
+          addPosition(actualMoveTarget, speed);
           setExpansionCurrent(actualMoveTarget);
         });
         stop();
@@ -314,7 +316,7 @@ export const expandActionsFromPosition = (
               pointer_type: "Weed",
               x: position.x,
               y: position.y,
-              z: getSoilHeight(position.x, position.y),
+              z: Math.round(getSoilHeight(position.x, position.y)),
               meta: { color: "red", created_by: "plant-detection" },
               radius: random(10, 30),
               plant_stage: "pending",
@@ -340,6 +342,7 @@ export const expandActionsFromPosition = (
         stop();
         break;
       case "read_pin":
+        if (action.args[1] == "digital") { break; }
         const pin = action.args[0] as number;
         expanded.push({
           type: "sensor_reading",
@@ -365,14 +368,7 @@ export const expandActionsFromPosition = (
           y: action.args[1] as number,
           z: action.args[2] as number,
         };
-        expanded.push({
-          type: "animated_move_absolute",
-          args: [
-            expandedMoveTarget.x,
-            expandedMoveTarget.y,
-            expandedMoveTarget.z,
-          ],
-        });
+        addPosition(expandedMoveTarget, getActionMovementSpeed(action));
         setExpansionCurrent(expandedMoveTarget);
         break;
       default:
@@ -384,6 +380,47 @@ export const expandActionsFromPosition = (
     actions: expanded,
     current: { ...expansionCurrent },
   };
+};
+
+export const getPinValuesAfterActions = (
+  actions: Action[],
+  startPins?: Record<number, number>,
+): Record<number, number> => {
+  const pins = startPins
+    ? { ...startPins }
+    : Object.fromEntries(
+      Object.entries(store.getState().bot.hardware.pins || {})
+        .map(([pin, state]) => [pin, state?.value ?? 0]));
+  actions.forEach(action => {
+    const pin = action.args[0] as number;
+    if (action.type == "write_pin") {
+      pins[pin] = action.args[2] as number;
+    } else if (action.type == "toggle_pin") {
+      pins[pin] = Number(!(pins[pin] ?? 0));
+    }
+  });
+  return pins;
+};
+
+export const getPositionAfterActions = (
+  actions: Action[],
+  variables: ParameterApplication[] | undefined,
+  startPosition?: XyzNumber,
+): XyzNumber | undefined => {
+  const position = startPosition
+    || store.getState().bot.hardware.location_data?.position;
+  if (typeof position?.x != "number"
+    || typeof position.y != "number"
+    || typeof position.z != "number") { return undefined; }
+  const movementActions = actions.filter(action => [
+    "move_absolute", "move_relative", "_move", "find_home", "go_to_home",
+    "animated_move_absolute",
+  ].includes(action.type));
+  return expandActionsFromPosition(movementActions, variables, {
+    x: position.x,
+    y: position.y,
+    z: position.z,
+  }).current;
 };
 
 export const expandActions = (
@@ -469,7 +506,8 @@ export const runActions = (
       };
       pending.push({
         delay,
-        func: done => startDemoMovement(position, done),
+        func: done => startDemoMovement(
+          position, done, getActionMovementSpeed(action)),
       });
       delay = 0;
       runNext();

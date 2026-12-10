@@ -1,4 +1,5 @@
 import React from "react";
+import { kitVersionFromFirmware } from "../three_d_garden/bot/bot_versions";
 import { ThreeDGarden } from "../three_d_garden";
 import {
   cameraOperationDurationMs, CameraOperation, Config, INITIAL,
@@ -24,9 +25,12 @@ import { calcSunCoordinate, ThreeDGardenPlant } from "../three_d_garden/garden";
 import { findCropIcon, findCropMetadata } from "../crops/metadata";
 import { PeripheralValues } from "./map/layers/farmbot/bot_trail";
 import { isPeripheralActiveFunc } from "./map/layers/farmbot/bot_peripherals";
-import { DeviceAccountSettings } from "farmbot/dist/resources/api_resources";
 import {
-  findOrCreate3DConfigFunction, get3DConfigValueFunction, SCENES, TEXTURES,
+  DeviceAccountSettings, ToolType,
+} from "farmbot/dist/resources/api_resources";
+import {
+  findOrCreate3DConfigFunction, get3DConfigStringValueFunction,
+  get3DConfigValueFunction, SCENES, TEXTURES,
 } from "../settings/three_d_settings";
 import { get3DTime, latLng } from "../three_d_garden/time_travel";
 import { parseCalibrationData } from "./map/layers/images/map_image";
@@ -74,7 +78,8 @@ export interface ThreeDGardenMapProps {
   bot?: BotState;
   botPosition: BotPosition;
   toolSlots?: SlotWithTool[];
-  mountedToolName: string | undefined;
+  mountedToolId: number | undefined;
+  mountedToolType: ToolType | undefined;
   peripheralValues: PeripheralValues;
   peripherals: TaggedPeripheral[];
   device: DeviceAccountSettings;
@@ -89,12 +94,6 @@ export interface ThreeDGardenMapProps {
   farmwareEnvs: TaggedFarmwareEnv[];
   logs: TaggedLog[];
 }
-
-const kitVersionFromFirmware = (firmwareHardware: unknown): string => {
-  if (firmwareHardware == "farmduino_k19") { return "v1.9"; }
-  if (firmwareHardware == "farmduino_k18") { return "v1.8"; }
-  return "v1.7";
-};
 
 const localIdFromUuid = (uuid: string) => {
   const index = uuid.lastIndexOf(".");
@@ -173,6 +172,10 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     () => get3DConfigValueFunction(props.farmwareEnvs),
     [props.farmwareEnvs],
   );
+  const getStringValue = React.useMemo(
+    () => get3DConfigStringValueFunction(props.farmwareEnvs),
+    [props.farmwareEnvs],
+  );
   const set3DConfigValue = React.useMemo(
     () => findOrCreate3DConfigFunction(
       props.dispatch,
@@ -182,6 +185,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   );
   const { designer } = props;
   const configValues = {
+    extrusionColor: getStringValue("extrusionColor"),
     mirrorX: getValue("mirrorX"),
     mirrorY: getValue("mirrorY"),
     bedXOffset: getValue("bedXOffset"),
@@ -209,6 +213,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     lowDetail: getValue("lowDetail"),
     eventDebug: getValue("eventDebug"),
     cableDebug: getValue("cableDebug"),
+    toolDebug: getValue("toolDebug"),
     lightsDebug: getValue("lightsDebug"),
     moistureDebug: getValue("moistureDebug"),
     cameraFitDebug: getValue("cameraFitDebug"),
@@ -287,11 +292,11 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   const { latitude, longitude } = latLng(props.device);
   const isPeripheralActive = isPeripheralActiveFunc(props.peripheralValues);
   const waterFlow = isPeripheralActive("water");
-  const light = isPeripheralActive("light");
+  const light = isPeripheralActive("lighting");
   const vacuum = isPeripheralActive("vacuum");
   const rotary = (() => {
-    const fwd = isPeripheralActive("rotary", "reverse");
-    const rev = isPeripheralActive("reverse");
+    const fwd = isPeripheralActive("rotary_tool", 2);
+    const rev = isPeripheralActive("rotary_tool", 3);
     if (rev && !fwd) { return -1; }
     if (fwd && !rev) { return 1; }
     return 0;
@@ -342,6 +347,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     nextConfig.clipImages = clipImages;
     nextConfig.showUncroppedCameraView = showUncroppedCameraView;
     nextConfig.kitVersion = kitVersionFromFirmware(firmwareHardware);
+    nextConfig.extrusionColor = configValues.extrusionColor;
     nextConfig.negativeZ = props.negativeZ;
     nextConfig.exaggeratedZ = designer.threeDExaggeratedZ;
     nextConfig.mirrorX = mirrorX;
@@ -377,6 +383,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     nextConfig.lowDetail = !!configValues.lowDetail;
     nextConfig.eventDebug = !!configValues.eventDebug;
     nextConfig.cableDebug = !!configValues.cableDebug;
+    nextConfig.toolDebug = !!configValues.toolDebug;
     nextConfig.lightsDebug = !!configValues.lightsDebug;
     nextConfig.moistureDebug = !!configValues.moistureDebug;
     nextConfig.cameraFitDebug = !!configValues.cameraFitDebug;
@@ -458,6 +465,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     configValues.bounds,
     configValues.cableCarriers,
     configValues.cableDebug,
+    configValues.toolDebug,
     configValues.cameraFitDebug,
     configValues.ccSupportSize,
     configValues.clouds,
@@ -465,6 +473,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     configValues.constellations,
     configValues.constellationsDebug,
     configValues.eventDebug,
+    configValues.extrusionColor,
     configValues.extraLegsX,
     configValues.extraLegsY,
     configValues.grid,
@@ -585,7 +594,8 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     bot={props.bot}
     firmwareSettings={props.firmwareSettings}
     encoderVisibility={encoderVisibility}
-    mountedToolName={props.mountedToolName}
+    mountedToolId={props.mountedToolId}
+    mountedToolType={props.mountedToolType}
     allPoints={props.allPoints}
     groups={props.groups}
     images={props.images}

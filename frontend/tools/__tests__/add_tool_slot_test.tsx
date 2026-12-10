@@ -10,12 +10,15 @@ import {
 } from "../../__test_support__/resource_index_builder";
 import * as crud from "../../api/crud";
 import { SpecialStatus } from "farmbot";
-import { ToolPulloutDirection } from "farmbot/dist/resources/api_resources";
+import {
+  MountStage, ToolPulloutDirection,
+} from "farmbot/dist/resources/api_resources";
 import { mapStateToPropsAdd } from "../state_to_props";
-import { fakeToolTransformProps } from "../../__test_support__/fake_tool_info";
 import { AddToolSlotProps } from "../interfaces";
 import { Path } from "../../internal_urls";
+import { BooleanSetting } from "../../session_keys";
 import { fakeMovementState } from "../../__test_support__/fake_bot_data";
+import * as toolPreview from "../tool_graphics";
 import {
   createRenderer,
   getRendererInstance,
@@ -50,24 +53,67 @@ describe("<AddToolSlot />", () => {
     dispatch: jest.fn(),
     findToolSlot: fakeToolSlot,
     firmwareHardware: undefined,
-    toolTransformProps: fakeToolTransformProps(),
     isActive: jest.fn(),
     botOnline: true,
     arduinoBusy: false,
     defaultAxes: "XY",
     movementState: fakeMovementState(),
+    getValue: jest.fn(() => false),
   });
+
+  it("resets the shared panel scroll position when opened", () => {
+    const panel = document.createElement("div");
+    panel.className = "farm-designer-panels";
+    panel.scrollTop = 300;
+    document.body.appendChild(panel);
+    try {
+      const { unmount } = render(<AddToolSlot {...fakeProps()} />);
+      expect(panel.scrollTop).toEqual(0);
+      unmount();
+    } finally {
+      panel.remove();
+    }
+  });
+
+  it("renders an interactive slot preview", () => {
+    const graphic = jest.spyOn(toolPreview, "ToolGraphic3D")
+      .mockImplementation(() => <div className={"tool-graphic-3d"} />);
+    const p = fakeProps();
+    p.firmwareHardware = "arduino";
+    const { container } = render(<AddToolSlot {...p} />);
+    expect(container.querySelector(".tool-graphic-3d")).toBeInTheDocument();
+    expect(!!container.querySelector("input[name='tool_direction']"))
+      .toEqual(true);
+    expect(graphic.mock.calls[0][0]).toEqual(expect.objectContaining({
+      firmwareHardware: "arduino", profile: true,
+    }));
+    graphic.mockRestore();
+  });
+
+  it.each([false, true, undefined])(
+    "renders rotation control for 3D setting %s", is3D => {
+      const p = fakeProps();
+      p.getValue = jest.fn(key => key == BooleanSetting.three_d_garden
+        ? is3D
+        : false);
+      p.findToolSlot = () => fakeToolSlot();
+      const { container } = render(<AddToolSlot {...p} />);
+      expect(p.getValue).toHaveBeenCalledWith(BooleanSetting.three_d_garden);
+      expect(!!container.querySelector("input[name='tool_direction']"))
+        .toEqual(!is3D);
+    });
 
   it("renders", () => {
     const { container } = render(<AddToolSlot {...fakeProps()} />);
     ["add new slot", "x (mm)", "y (mm)", "z (mm)", "tool or seed container",
-      "direction", "gantry-mounted",
+      "direction", "mount stage",
     ].map(string => expect(container.textContent?.toLowerCase()).toContain(string));
     expect(crud.init).toHaveBeenCalledWith("Point", {
       pointer_type: "ToolSlot", name: "Slot", meta: {},
       x: 0, y: 0, z: 0, tool_id: undefined,
+      mount_offset_x: 0, mount_offset_y: 0, mount_offset_z: 0,
       pullout_direction: ToolPulloutDirection.NONE,
-      gantry_mounted: false,
+      mount_stage: MountStage.NONE,
     });
   });
 
@@ -99,6 +145,14 @@ describe("<AddToolSlot />", () => {
     expect(crud.save).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith(Path.tools());
     unmountRenderer(wrapper);
+  });
+
+  it("navigates using context", () => {
+    const instance = new AddToolSlot(fakeProps());
+    const navigate = jest.fn();
+    instance.context = navigate;
+    instance.navigate(Path.tools());
+    expect(navigate).toHaveBeenCalledWith(Path.tools());
   });
 
   it("saves on unmount", () => {
@@ -153,8 +207,9 @@ describe("<AddToolSlot />", () => {
     expect(crud.init).toHaveBeenCalledWith("Point", {
       pointer_type: "ToolSlot", name: "Slot", meta: {},
       x: 0, y: 0, z: 0, tool_id: undefined,
+      mount_offset_x: 0, mount_offset_y: 0, mount_offset_z: 0,
       pullout_direction: ToolPulloutDirection.NONE,
-      gantry_mounted: true,
+      mount_stage: MountStage.X,
     });
   });
 });
@@ -170,7 +225,6 @@ describe("mapStateToPropsAdd()", () => {
     const state = fakeState();
     state.resources = buildResourceIndex([tool, toolSlot, webAppConfig]);
     const props = mapStateToPropsAdd(state);
-    expect([1, 2, 3, 4]).toContain(props.toolTransformProps.quadrant);
     expect(props.findTool(1)).toEqual(tool);
     expect(props.findToolSlot(toolSlot.uuid)).toEqual(toolSlot);
   });

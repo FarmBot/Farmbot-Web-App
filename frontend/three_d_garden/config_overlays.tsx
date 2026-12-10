@@ -576,7 +576,10 @@ export const PrivateOverlay = (props: OverlayProps) => {
           <Radio {...common} configKey={"label"} addLabel={"packaging"}
             options={["FarmBot Genesis", "FarmBot Genesis XL", "FarmBot Jr", "box"]} />
           <Radio {...common} configKey={"kitVersion"}
-            options={["v1.9", "v1.8", "v1.7", "v1000"]} />
+            options={["v1.9", "v1.8", "v1.7", "v1.3", "v1.2", "v1000"]} />
+          <Radio {...common} configKey={"extrusionColor"}
+            addLabel={"empty uses kit color"}
+            options={["", "white", "#333"]} />
           <Radio {...common} configKey={"sizePreset"}
             options={["Jr", "Genesis", "Genesis XL"]} />
           <Radio {...common} configKey={"bedType"}
@@ -593,8 +596,8 @@ export const PrivateOverlay = (props: OverlayProps) => {
             min={props.config.negativeZ ? -props.config.botSizeZ : 0}
             max={props.config.negativeZ ? 0 : props.config.botSizeZ} />
           <Radio {...common} configKey={"tool"}
-            options={["wateringNozzle", "rotaryTool", "soilSensor", "weeder",
-              "seeder", "None"]} />
+            options={["watering_nozzle", "rotary_tool", "soil_sensor", "weeder",
+              "seeder", "none"]} />
           <Toggle {...common} configKey={"trail"} />
           <Toggle {...common} configKey={"laser"} />
           <Toggle {...common} configKey={"waterFlow"} />
@@ -725,6 +728,7 @@ export const PrivateOverlay = (props: OverlayProps) => {
           <Toggle {...common} configKey={"viewCube"} />
           <Toggle {...common} configKey={"eventDebug"} />
           <Toggle {...common} configKey={"cableDebug"} />
+          <Toggle {...common} configKey={"toolDebug"} />
           <Toggle {...common} configKey={"zoomBeaconDebug"} />
           <Toggle {...common} configKey={"constellationsDebug"} />
           <Toggle {...common} configKey={"config"} />

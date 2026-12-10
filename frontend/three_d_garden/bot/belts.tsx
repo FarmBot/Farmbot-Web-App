@@ -304,6 +304,7 @@ export interface YAxisBeltProps {
   kitVersion?: string;
   position: [number, number, number];
   positionRef?: React.MutableRefObject<PositionConfig>;
+  x: number;
   y: number;
 }
 
@@ -365,9 +366,7 @@ const StaticYAxisBelt = (props: YAxisBeltProps) => {
 };
 
 const YAxisBeltBase = (props: YAxisBeltProps) => {
-  const xOffset = props.positionRef
-    ? props.position[0] - props.positionRef.current.x
-    : 0;
+  const xOffset = props.position[0] - props.x;
   return props.positionRef
     ? <FrameBelt key={[
       props.kitVersion,
@@ -401,7 +400,8 @@ export const yAxisBeltPropsEqual = (
   prev.positionRef === next.positionRef &&
   (!!prev.positionRef || prev.y === next.y) &&
   (prev.positionRef
-    ? prev.position[1] === next.position[1] &&
+    ? prev.position[0] - prev.x === next.position[0] - next.x &&
+      prev.position[1] === next.position[1] &&
       prev.position[2] === next.position[2]
     : samePosition(prev.position, next.position));
 
@@ -413,6 +413,7 @@ export interface ZAxisBeltProps {
   negativeZ: boolean;
   position: [number, number, number];
   positionRef?: React.MutableRefObject<PositionConfig>;
+  x: number;
   y: number;
   z: number;
 }
@@ -478,9 +479,7 @@ const StaticZAxisBelt = (props: ZAxisBeltProps) => {
 };
 
 const ZAxisBeltBase = (props: ZAxisBeltProps) => {
-  const xOffset = props.positionRef
-    ? props.position[0] - props.positionRef.current.x
-    : 0;
+  const xOffset = props.position[0] - props.x;
   return props.positionRef
     ? <FrameBelt key={[
       props.botSizeY,
@@ -514,7 +513,8 @@ export const zAxisBeltPropsEqual = (
   prev.positionRef === next.positionRef &&
   (!!prev.positionRef || prev.y === next.y && prev.z === next.z) &&
   (prev.positionRef
-    ? prev.position[1] === next.position[1] &&
+    ? prev.position[0] - prev.x === next.position[0] - next.x &&
+      prev.position[1] === next.position[1] &&
       prev.position[2] === next.position[2]
     : samePosition(prev.position, next.position));
 

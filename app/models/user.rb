@@ -2,8 +2,20 @@
 class User < ApplicationRecord
   class AlreadyVerified < StandardError; end
 
-  ENFORCE_TOS = ENV.fetch("TOS_URL", false)
-  SKIP_EMAIL_VALIDATION = ENV.fetch("NO_EMAILS", false)
+  # A line like `TOS_URL=` in .env arrives as an empty string. Treat that the
+  # same as an unset variable, which is also what the frontend does.
+  def self.env_setting(key)
+    ENV[key].presence
+  end
+
+  # Only TRUE (case-insensitive) enables this setting.
+  # Anything else, including blank or unset, means false.
+  def self.env_flag(key)
+    env_setting(key).to_s.strip.casecmp?("TRUE")
+  end
+
+  ENFORCE_TOS = env_setting("TOS_URL") || false
+  SKIP_EMAIL_VALIDATION = env_flag("NO_EMAILS")
   validates :email, uniqueness: true
 
   belongs_to :device, dependent: :destroy

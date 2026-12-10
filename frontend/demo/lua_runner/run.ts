@@ -2,6 +2,8 @@ import { lua, lauxlib, lualib, to_luastring } from "fengari-web";
 import {
   getDeviceAccountSettings,
   selectAllCurves,
+  selectAllPeripherals,
+  selectAllSensors,
   selectAllGenericPointers,
   selectAllPlantPointers,
   selectAllPoints, selectAllTools, selectAllToolSlotPointers,
@@ -22,28 +24,41 @@ import {
   DeviceAccountSettings, Point, PointGroupSortType,
 } from "farmbot/dist/resources/api_resources";
 import {
-  getFirmwareSettings, getGardenSize, getSafeZ, getSoilHeight,
-  getGroupPoints, getJob,
+  getFbosSettings, getFirmwareSettings, getGardenSize, getSafeZ, getSoilHeight,
+  getGroupPoints, getJob, getLocalTime,
   getDeviceStatus,
 } from "./stubs";
 import { error } from "../../toast/toast";
 import { collectDemoSequenceActions } from "./index";
 import { get, last } from "lodash";
 import { XYZ } from "../../devices/constants";
+import { getPinValuesAfterActions, getPositionAfterActions } from "./actions";
 
-export const runLua =
+interface LuaResult {
+  actions: Action[];
+  returnValue: unknown;
+}
+
+export const executeLua =
   (
     depth: number,
     luaCode: string,
     variables: ParameterApplication[],
     currentPosition?: XyzNumber,
-  ): Action[] => {
+    currentPins?: Record<number, number>,
+  ): LuaResult => {
     const actions: Action[] = [];
+    const getCurrentPosition = () =>
+      getPositionAfterActions(actions, variables, currentPosition);
+    const getCurrentPinValues = () =>
+      getPinValuesAfterActions(actions, currentPins);
     const L = lauxlib.luaL_newstate(); // stack: []
     const resources = store.getState().resources.index;
     let allPointsCache: ReturnType<typeof selectAllPoints> | undefined;
     let allToolSlotsCache: ReturnType<typeof selectAllToolSlotPointers> | undefined;
     let allToolsCache: ReturnType<typeof selectAllTools> | undefined;
+    let allSensorsCache: ReturnType<typeof selectAllSensors> | undefined;
+    let allPeripheralsCache: ReturnType<typeof selectAllPeripherals> | undefined;
     let allCurvesCache: ReturnType<typeof selectAllCurves> | undefined;
     let allPlantsCache: ReturnType<typeof selectAllPlantPointers> | undefined;
     let allWeedsCache: ReturnType<typeof selectAllWeedPointers> | undefined;
@@ -53,6 +68,9 @@ export const runLua =
     const allToolSlots = () =>
       allToolSlotsCache ||= selectAllToolSlotPointers(resources);
     const allTools = () => allToolsCache ||= selectAllTools(resources);
+    const allSensors = () => allSensorsCache ||= selectAllSensors(resources);
+    const allPeripherals = () =>
+      allPeripheralsCache ||= selectAllPeripherals(resources);
     const allCurves = () => allCurvesCache ||= selectAllCurves(resources);
     const allPlants = () =>
       allPlantsCache ||= selectAllPlantPointers(resources);
@@ -64,10 +82,13 @@ export const runLua =
     const groupIdsCache: Record<number, (number | undefined)[]> = {};
 
     lua.lua_newtable(L); // stack: [env]
-    const envIndex = lua.lua_gettop(L);
+    const envIndex: number = lua.lua_gettop(L);
 
     lauxlib.luaL_requiref(L, to_luastring("_G"), lualib.luaopen_base, 1);
     const gIndex = lua.lua_gettop(L);
+
+    lua.lua_getfield(L, gIndex, to_luastring("error"));
+    lua.lua_setfield(L, envIndex, to_luastring("error"));
 
     lua.lua_getfield(L, gIndex, to_luastring("type"));
     lua.lua_setfield(L, envIndex, to_luastring("type"));
@@ -199,6 +220,25 @@ export const runLua =
     lua.lua_pop(L, 1); // stack: [env]
 
     lua.lua_pushjsfunction(L, () => {
+      const timezone = getDeviceAccountSettings(resources).body.timezone
+        || "Etc/UTC";
+      const localTime = getLocalTime(timezone);
+      const part = lua.lua_gettop(L) == 1 ? luaToJs(L, 1) : undefined;
+      const fields: Record<string, number> = {
+        year: localTime.year, month: localTime.month, day: localTime.day,
+        hour: localTime.hour, minute: localTime.minute, second: localTime.second,
+      };
+      const value = typeof part == "string"
+        && Object.prototype.hasOwnProperty.call(fields, part)
+        ? fields[part]
+        : localTime.iso8601;
+      jsToLua(L, value);
+      return 1;
+    });
+    lua.lua_setfield(L, envIndex, to_luastring("local_time"));
+
+    // eslint-disable-next-line complexity
+    lua.lua_pushjsfunction(L, () => {
       lua.lua_getfield(L, 1, to_luastring("method"));
       const rawMethod = lua.lua_isnil(L, -1)
         ? "GET"
@@ -224,6 +264,12 @@ export const runLua =
         const point = JSON.stringify(body);
         actions.push({ type: "create_point", args: [point] });
         jsToLua(L, true);
+        return 1;
+      } else if (method == "GET" && url == "/api/fbos_config") {
+        jsToLua(L, clean(getFbosSettings()));
+        return 1;
+      } else if (method == "GET" && url == "/api/firmware_config") {
+        jsToLua(L, clean(getFirmwareSettings()));
         return 1;
       } else if (method == "GET" && url == "/api/tools") {
         const results = allTools()
@@ -284,6 +330,31 @@ export const runLua =
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_generic_points"));
 
+    ([
+      ["get_peripheral", allPeripherals],
+      ["get_sensor", allSensors],
+    ] as const).forEach(([name, select]) => {
+      lua.lua_pushjsfunction(L, () => {
+        const params = luaToJs(L, 1) as Record<string, string | number>;
+        if (params.label === undefined) { params.label = params.name; }
+        const fields = ["id", "pin", "mode", "label", "type"] as const;
+        const matches = select().filter(resource => fields.every(field =>
+          params[field] === undefined || resource.body[field] === params[field]));
+        if (matches.length !== 1) {
+          const message = matches.length === 0
+            ? `${name}(): No matching ${name.replace("get_", "")} found.`
+            : `${name}(): Multiple matches found. Use more specific filters.`;
+          actions.push({ type: "send_message", args: ["error", message, "toast"] });
+          jsToLua(L, undefined);
+          return 1;
+        }
+        const result = matches[0];
+        jsToLua(L, clean({ ...result.body, name: result.body.label }));
+        return 1;
+      });
+      lua.lua_setfield(L, envIndex, to_luastring(name));
+    });
+
     lua.lua_pushjsfunction(L, () => {
       const groupId = luaToJs(L, 1) as number;
       groupBodiesCache[groupId] ||= getGroupPoints(resources, groupId)
@@ -327,19 +398,17 @@ export const runLua =
     lua.lua_pushjsfunction(L, () => {
       const cmd = (luaToJs(L, 1) as RpcRequest).body?.[0];
       if (!cmd) { return 0; }
+      const position = getCurrentPosition();
       if (cmd.kind == "execute") {
         const sequenceId = cmd.args.sequence_id;
         const seqVariables = cmd.body;
-        const seqActions = currentPosition
-          ? collectDemoSequenceActions(
-            depth + 1, resources, sequenceId, seqVariables, [], currentPosition)
-          : collectDemoSequenceActions(
-            depth + 1, resources, sequenceId, seqVariables);
+        const seqActions = collectDemoSequenceActions(
+          depth + 1, resources, sequenceId, seqVariables, [], position,
+          getCurrentPinValues());
         actions.push(...seqActions);
       } else {
-        const luaActions = currentPosition
-          ? runLua(depth, csToLua(cmd), variables, currentPosition)
-          : runLua(depth, csToLua(cmd), variables);
+        const luaActions = runLua(depth, csToLua(cmd), variables, position,
+          getCurrentPinValues());
         actions.push(...luaActions);
       }
       return 0;
@@ -410,8 +479,9 @@ export const runLua =
       const args: number[] = [];
       const n = lua.lua_gettop(L);
       if (n == 1) {
-        const params = luaToJs(L, 1) as XyzNumber;
+        const params = luaToJs(L, 1) as XyzNumber & { speed?: number };
         XYZ.map((axis: Xyz) => args.push(params[axis]));
+        if (params.speed !== undefined) { args.push(params.speed); }
       } else {
         for (let i = 1; i <= n; i++) {
           args.push(luaToJs(L, i) as number);
@@ -560,7 +630,9 @@ export const runLua =
 
     lua.lua_pushjsfunction(L, () => {
       const pin = luaToJs(L, 1) as number;
-      if (pin == 63) {
+      const toolSensor = allSensors()
+        .find(sensor => sensor.body.type == "tool_verification");
+      if (pin == 63 || pin === toolSensor?.body.pin) {
         const toolMounted =
           !!getDeviceAccountSettings(store.getState().resources.index)
             .body.mounted_tool_id;
@@ -572,8 +644,12 @@ export const runLua =
         jsToLua(L, value);
         return 1;
       }
-      actions.push({ type: "read_pin", args: [pin] });
-      jsToLua(L, 0);
+      const value = getCurrentPinValues()[pin] ?? 0;
+      const mode = lua.lua_gettop(L) > 1 && luaToJs(L, 2) == "analog"
+        ? "analog"
+        : "digital";
+      actions.push({ type: "read_pin", args: [pin, mode] });
+      jsToLua(L, value);
       return 1;
     });
     lua.lua_setfield(L, envIndex, to_luastring("read_pin"));
@@ -602,7 +678,17 @@ export const runLua =
     lua.lua_setfield(L, envIndex, to_luastring("garden_size"));
 
     lua.lua_pushjsfunction(L, () => {
-      const status = getDeviceStatus();
+      const deviceStatus = getDeviceStatus();
+      const position = getCurrentPosition();
+      const status = position
+        ? {
+          ...deviceStatus,
+          location_data: {
+            ...deviceStatus.location_data,
+            position,
+          },
+        }
+        : deviceStatus;
       const n = lua.lua_gettop(L);
       const path: unknown[] = [];
       for (let i = 1; i <= n; i++) {
@@ -643,7 +729,7 @@ export const runLua =
     if (statusLoad !== lua.LUA_OK) {
       const errorMsg = `Lua load error: ${luaToJs(L, -1)}`;
       error(errorMsg);
-      return [];
+      return { actions: [], returnValue: undefined };
     }
 
     lua.lua_pushvalue(L, -2);
@@ -653,7 +739,32 @@ export const runLua =
     if (statusCall !== lua.LUA_OK) {
       const errorMsg = `Lua call error: ${luaToJs(L, -1)}`;
       error(errorMsg);
-      return [];
+      return { actions: [], returnValue: undefined };
     }
-    return actions;
+    const returnValue = lua.lua_gettop(L) > envIndex
+      ? luaToJs(L, envIndex + 1)
+      : undefined;
+    return { actions, returnValue };
   };
+
+
+export const runLua =
+  (
+    depth: number,
+    luaCode: string,
+    variables: ParameterApplication[],
+    currentPosition?: XyzNumber,
+    currentPins?: Record<number, number>,
+  ): Action[] => {
+    return executeLua(depth, luaCode, variables,
+      currentPosition, currentPins).actions;
+  };
+
+export const evalLua = (
+  luaCode: string,
+  variables: ParameterApplication[] = [],
+  currentPosition?: XyzNumber,
+): unknown => {
+  const code = luaCode.startsWith("return") ? luaCode : `return ${luaCode}`;
+  return executeLua(0, code, variables, currentPosition).returnValue;
+};

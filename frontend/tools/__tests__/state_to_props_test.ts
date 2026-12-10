@@ -1,6 +1,6 @@
 import { fakeState } from "../../__test_support__/fake_state";
 import {
-  fakeWebAppConfig, fakeTool, fakeToolSlot,
+  fakeTool, fakeToolSlot,
 } from "../../__test_support__/fake_state/resources";
 import {
   buildResourceIndex, fakeDevice,
@@ -15,30 +15,22 @@ beforeEach(() => {
 describe("mapStateToProps()", () => {
   it("returns props", () => {
     const state = fakeState();
-    const webAppConfig = fakeWebAppConfig();
     const toolSlot = fakeToolSlot();
     toolSlot.body.tool_id = 42;
-    webAppConfig.body.id = 1;
-    webAppConfig.body.bot_origin_quadrant = 1;
     state.resources = buildResourceIndex([
-      fakeDevice(), webAppConfig, toolSlot,
+      fakeDevice(), toolSlot,
     ]);
     const props = mapStateToProps(state);
-    expect([1, 2, 3, 4]).toContain(props.toolTransformProps.quadrant);
     expect(props.isActive(undefined)).toBeFalsy();
     expect(props.isActive(42)).toBeTruthy();
   });
 
-  it("returns props: incorrect quadrant", () => {
+  it("finds a tool by its id", () => {
     const state = fakeState();
     const tool = fakeTool();
     tool.body.id = 1;
-    const webAppConfig = fakeWebAppConfig();
-    webAppConfig.body.id = 1;
-    webAppConfig.body.bot_origin_quadrant = 10;
-    state.resources = buildResourceIndex([tool, fakeDevice(), webAppConfig]);
+    state.resources = buildResourceIndex([tool, fakeDevice()]);
     const props = mapStateToProps(state);
     expect(props.findTool(tool.body.id)).toEqual(tool);
-    expect(props.toolTransformProps.quadrant).toEqual(2);
   });
 });

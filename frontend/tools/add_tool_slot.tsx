@@ -8,7 +8,9 @@ import { SaveBtn } from "../ui";
 import { SpecialStatus, TaggedToolSlotPointer } from "farmbot";
 import { init, save, edit, destroy } from "../api/crud";
 import { Panel } from "../farm_designer/panel_header";
-import { ToolPulloutDirection } from "farmbot/dist/resources/api_resources";
+import {
+  MountStage, ToolPulloutDirection,
+} from "farmbot/dist/resources/api_resources";
 import { SlotEditRows } from "./tool_slot_edit_components";
 import { hasUTM } from "../settings/firmware/firmware_hardware_support";
 import { mapStateToPropsAdd } from "./state_to_props";
@@ -16,17 +18,23 @@ import { AddToolSlotState, AddToolSlotProps } from "./interfaces";
 import { Path } from "../internal_urls";
 import { NavigationContext } from "../routes_helpers";
 import { NavigateFunction } from "react-router";
+import { BooleanSetting } from "../session_keys";
 
 export class RawAddToolSlot
   extends React.Component<AddToolSlotProps, AddToolSlotState> {
   state: AddToolSlotState = { uuid: undefined };
 
   componentDidMount() {
+    const panel = document.querySelector(".farm-designer-panels");
+    if (panel) { panel.scrollTop = 0; }
     const action = init("Point", {
       pointer_type: "ToolSlot", name: t("Slot"), meta: {},
       x: 0, y: 0, z: 0, tool_id: undefined,
+      mount_offset_x: 0, mount_offset_y: 0, mount_offset_z: 0,
       pullout_direction: ToolPulloutDirection.NONE,
-      gantry_mounted: !hasUTM(this.props.firmwareHardware),
+      mount_stage: hasUTM(this.props.firmwareHardware)
+        ? MountStage.NONE
+        : MountStage.X,
     });
     this.setState({ uuid: action.payload.uuid });
     this.props.dispatch(action);
@@ -65,6 +73,7 @@ export class RawAddToolSlot
   };
 
   render() {
+    const is3D = !!this.props.getValue(BooleanSetting.three_d_garden);
     const panelName = "add-tool-slot";
     return <DesignerPanel panelName={panelName} panel={Panel.Tools}>
       <DesignerPanelHeader
@@ -79,7 +88,9 @@ export class RawAddToolSlot
       <DesignerPanelContent panelName={panelName}>
         {this.toolSlot
           ? <SlotEditRows
+            firmwareHardware={this.props.firmwareHardware}
             noUTM={!hasUTM(this.props.firmwareHardware)}
+            is3D={is3D}
             toolSlot={this.toolSlot}
             tools={this.props.tools}
             tool={this.tool}
@@ -89,7 +100,6 @@ export class RawAddToolSlot
             defaultAxes={this.props.defaultAxes}
             arduinoBusy={this.props.arduinoBusy}
             dispatch={this.props.dispatch}
-            toolTransformProps={this.props.toolTransformProps}
             isActive={this.props.isActive}
             updateToolSlot={this.updateSlot(this.toolSlot)} />
           : "initializing"}

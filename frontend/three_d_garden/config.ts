@@ -1,3 +1,5 @@
+import { ToolType } from "farmbot/dist/resources/api_resources";
+
 export interface Config {
   sizePreset: string;
   bedType: string;
@@ -53,7 +55,7 @@ export interface Config {
   cameraFitDebug: boolean;
   bot: boolean;
   laser: boolean;
-  tool: string;
+  tool: ToolType | "";
   cableCarriers: boolean;
   viewCube: boolean;
   stats: boolean;
@@ -82,6 +84,7 @@ export interface Config {
   lowDetail: boolean;
   eventDebug: boolean;
   cableDebug: boolean;
+  toolDebug: boolean;
   zoomBeaconDebug: boolean;
   lightsDebug: boolean;
   moistureDebug: boolean;
@@ -92,6 +95,7 @@ export interface Config {
   animateSeasons: boolean;
   distanceIndicator: string;
   kitVersion: string;
+  extrusionColor: string;
   negativeZ: boolean;
   exaggeratedZ: boolean;
   waterFlow: boolean;
@@ -218,7 +222,7 @@ export const INITIAL: ConfigWithPosition = {
   cameraFitDebug: false,
   bot: true,
   laser: false,
-  tool: "rotaryTool",
+  tool: "rotary_tool",
   cableCarriers: true,
   viewCube: false,
   stats: false,
@@ -247,6 +251,7 @@ export const INITIAL: ConfigWithPosition = {
   lowDetail: false,
   eventDebug: false,
   cableDebug: false,
+  toolDebug: false,
   zoomBeaconDebug: false,
   lightsDebug: false,
   moistureDebug: false,
@@ -257,6 +262,7 @@ export const INITIAL: ConfigWithPosition = {
   animateSeasons: false,
   distanceIndicator: "",
   kitVersion: "v1.9",
+  extrusionColor: "",
   negativeZ: true,
   exaggeratedZ: false,
   waterFlow: false,
@@ -300,7 +306,7 @@ export const INITIAL_POSITION: PositionConfig = {
 export const STRING_KEYS = [
   "sizePreset", "bedType", "otherPreset", "label", "plants", "tool", "scene",
   "distanceIndicator", "kitVersion", "soilSurface", "imgOrigin", "groundTexture",
-  "cameraOperation",
+  "cameraOperation", "extrusionColor",
 ];
 
 export const NUMBER_KEYS = [
@@ -324,7 +330,8 @@ export const BOOLEAN_KEYS = [
   "xyDimensions", "zDimension", "promoInfo", "settingsBar", "zoomBeacons",
   "sceneObjects", "controlsOverlay",
   "solar", "utilitiesPost", "packaging", "people", "lowDetail",
-  "eventDebug", "cableDebug", "zoomBeaconDebug", "lightsDebug", "moistureDebug",
+  "eventDebug", "cableDebug", "toolDebug", "zoomBeaconDebug", "lightsDebug",
+  "moistureDebug",
   "animate", "animateSeasons", "negativeZ",
   "waterFlow", "exaggeratedZ", "showSoilPoints", "urlParamAutoAdd",
   "urlCameraPos",
@@ -505,6 +512,7 @@ export const PRESETS: Record<string, Config> = {
     lowDetail: false,
     eventDebug: false,
     cableDebug: true,
+    toolDebug: true,
     zoomBeaconDebug: true,
     lightsDebug: true,
     moistureDebug: true,
@@ -547,7 +555,8 @@ const OTHER_CONFIG_KEYS: (keyof Config)[] = [
   "sceneObjects", "controlsOverlay",
   "solar", "utilitiesPost", "packaging", "groundTexture",
   "people", "scene", "lowDetail", "sun", "ambient", "moistureDebug",
-  "eventDebug", "cableDebug", "zoomBeaconDebug", "lightsDebug", "surfaceDebug",
+  "eventDebug", "cableDebug", "toolDebug", "zoomBeaconDebug", "lightsDebug",
+  "surfaceDebug", "extrusionColor",
   "animate", "distanceIndicator", "kitVersion", "negativeZ", "waterFlow",
   "light", "vacuum", "rotary", "animateSeasons", "outdoorObjects",
   "exaggeratedZ", "soilSurface", "soilSurfaceVariance",

@@ -16,11 +16,14 @@ import { Actions } from "../../../constants";
 import { error, info } from "../../../toast/toast";
 import { store } from "../../../redux/store";
 import {
-  eStop, expandActions, runActions, runDemoMovementCommand, setCurrent,
+  eStop, expandActions, getPinValuesAfterActions, getPositionAfterActions,
+  runActions,
+  runDemoMovementCommand, setCurrent,
 } from "../actions";
 import * as lodash from "lodash";
 import {
   getDemoMovementTarget,
+  getDemoMovementSpeed,
   getDemoMovementStopVersion,
   registerDemoMovementDriver,
   reportDemoMovementComplete,
@@ -118,6 +121,29 @@ describe("runActions()", () => {
     );
     jest.runAllTimers();
     expect(info).toHaveBeenCalledTimes(1);
+  });
+
+  it("executes queued moves with their own speed percentages", () => {
+    jest.useFakeTimers();
+    unregisterMovementDriver = registerDemoMovementDriver();
+    reportDemoMovementPosition({ x: 0, y: 0, z: 0 });
+    setCurrent({ x: 0, y: 0, z: 0 });
+    runActions(expandActions([
+      { type: "move_absolute", args: [100, 0, 0, 50] },
+      { type: "move_relative", args: [100, 0, 0, 25] },
+      { type: "move_absolute", args: [300, 0, 0] },
+    ], []));
+    jest.runAllTimers();
+    expect(getDemoMovementSpeed()).toEqual({ x: 50, y: 50, z: 50 });
+    reportDemoMovementComplete({ x: 100, y: 0, z: 0 });
+    jest.runAllTimers();
+    expect(getDemoMovementSpeed()).toEqual({ x: 25, y: 25, z: 25 });
+    reportDemoMovementComplete({ x: 200, y: 0, z: 0 });
+    jest.runAllTimers();
+    expect(getDemoMovementSpeed()).toEqual({ x: 100, y: 100, z: 100 });
+    reportDemoMovementComplete({ x: 300, y: 0, z: 0 });
+    jest.runAllTimers();
+    expect(getDemoMovementSpeed()).toBeUndefined();
   });
 
   it("waits for the movement callback before continuing", () => {
@@ -330,6 +356,51 @@ describe("runActions()", () => {
   });
 });
 
+describe("getPinValuesAfterActions()", () => {
+  let getStateMock: jest.Mock;
+  let pins: Record<number, { value: number; mode: number } | undefined>
+    | undefined;
+
+  beforeEach(() => {
+    pins = { 9: { value: 1, mode: 0 }, 5: undefined };
+    getStateMock = jest.fn(() => ({
+      ...mockGetState(),
+      bot: { hardware: { ...mockGetState().bot.hardware, pins } },
+    }));
+    (store as unknown as { getState: Function }).getState = getStateMock;
+  });
+
+  afterEach(() => {
+    (store as unknown as { getState: Function }).getState = originalGetState;
+  });
+
+  it("copies persisted values and defaults missing entries to zero", () => {
+    const values = getPinValuesAfterActions([]);
+    expect(values).toEqual({ 9: 1, 5: 0 });
+    values[9] = 0;
+    expect(pins?.[9]?.value).toEqual(1);
+  });
+
+  it("handles missing persisted pins", () => {
+    pins = undefined;
+    expect(getPinValuesAfterActions([])).toEqual({});
+  });
+
+  it("replays writes and toggles in order without changing the snapshot", () => {
+    const snapshot = { 9: 1 };
+    expect(getPinValuesAfterActions([
+      { type: "write_pin", args: [9, "digital", 0] },
+      { type: "toggle_pin", args: [9] },
+      { type: "toggle_pin", args: [9] },
+      { type: "write_pin", args: [5, "analog", 120] },
+      { type: "toggle_pin", args: [99] },
+      { type: "read_pin", args: [9, "digital"] },
+    ], snapshot)).toEqual({ 9: 0, 5: 120, 99: 1 });
+    expect(snapshot).toEqual({ 9: 1 });
+    expect(getStateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("expandActions()", () => {
   const defaultMove = (x: number, y = 0, z = 0) => ({
     type: "animated_move_absolute",
@@ -361,6 +432,86 @@ describe("expandActions()", () => {
 
   afterEach(() => {
     randomSpy.mockRestore();
+    sessionStorage.removeItem("soilSurfaceTriangles");
+    (store as unknown as { getState: Function }).getState = originalGetState;
+  });
+
+  it("predicts position without expanding nonmovement actions", () => {
+    mockBotPosition = { x: 10, y: 20, z: 0 };
+    expect(getPositionAfterActions([
+      { type: "move_relative", args: [5, 10, 0] },
+      { type: "detect_weeds", args: [] },
+      { type: "read_pin", args: [5] },
+    ], [])).toEqual({ x: 15, y: 30, z: 0 });
+    expect(randomSpy).not.toHaveBeenCalled();
+    expect(mockBotPosition).toEqual({ x: 10, y: 20, z: 0 });
+  });
+
+  it("predicts position from the supplied starting position", () => {
+    expect(getPositionAfterActions([
+      { type: "animated_move_absolute", args: [10, 20, 0] },
+      { type: "move_relative", args: [5, 10, 0] },
+    ], undefined, { x: 100, y: 200, z: 0 }))
+      .toEqual({ x: 15, y: 30, z: 0 });
+    expect(getPositionAfterActions([], [], { x: 100, y: 200, z: 0 }))
+      .toEqual({ x: 100, y: 200, z: 0 });
+  });
+
+  it.each(["x", "y", "z"])(
+    "cannot predict position without a numeric %s coordinate", axis => {
+      const position = { x: 0, y: 0, z: 0, [axis]: undefined };
+      const state = mockGetState();
+      (store as unknown as { getState: Function }).getState = () => ({
+        ...state,
+        bot: {
+          ...state.bot,
+          hardware: {
+            ...state.bot.hardware,
+            location_data: { position },
+          },
+        },
+      });
+      expect(getPositionAfterActions([], [])).toBeUndefined();
+    });
+
+  it.each(["move_absolute", "move_relative"] as const)(
+    "preserves %s speed through repeated expansion", type => {
+      const actions = expandActions([{ type, args: [100, 0, 0, 50] }], []);
+      const movement = actions.find(a => a.type == "animated_move_absolute");
+      expect(movement?.speed).toEqual({ x: 50, y: 50, z: 50 });
+      expect(expandActions(actions, []).find(a =>
+        a.type == "animated_move_absolute")?.speed).toEqual(movement?.speed);
+    });
+
+  it.each(["safe_z", "axis_order"])(
+    "propagates per-axis speed to every %s segment", kind => {
+      const routing = { kind, args: {} };
+      if (kind == "axis_order") {
+        Object.assign(routing.args, { grouping: "x,y,z", route: "in_order" });
+      }
+      const actions = expandActions([{
+        type: "_move",
+        args: [JSON.stringify([
+          { kind: "axis_overwrite", args: {
+            axis: "all", axis_operand: { kind: "numeric", args: { number: 100 } },
+          } },
+          { kind: "speed_overwrite", args: {
+            axis: "x", speed_setting: { kind: "numeric", args: { number: 25 } },
+          } },
+          routing,
+        ])],
+      }], []).filter(action => action.type == "animated_move_absolute");
+      expect(actions).toHaveLength(3);
+      actions.map(action =>
+        expect(action.speed).toEqual({ x: 25, y: 100, z: 100 }));
+    });
+
+  it("preserves the fourth speed argument of internal animated moves", () => {
+    expect(expandActions([
+      { type: "animated_move_absolute", args: [100, 0, 0, 50] },
+    ], [])).toEqual([{
+      ...defaultMove(100), speed: { x: 50, y: 50, z: 50 },
+    }]);
   });
 
   it("expands an absolute movement to one target", () => {
@@ -375,6 +526,13 @@ describe("expandActions()", () => {
     ], [])).toEqual([
       { type: "animated_move_absolute", args: [100, 200, 0] },
     ]);
+  });
+
+  it("does not expand a digital read into a pin write", () => {
+    expect(expandActions([
+      { type: "read_pin", args: [9, "digital"] },
+    ], [])).toEqual([]);
+    expect(randomSpy).not.toHaveBeenCalled();
   });
 
   it("expands an analog pin read", () => {
@@ -643,6 +801,24 @@ describe("expandActions()", () => {
       [-320, 320],
       [10, 30],
     ]);
+  });
+
+  it.each([
+    [-425.4, -425],
+    [-425.6, -426],
+  ])("rounds detected weed Z from %s to %s", (soilHeight, expectedZ) => {
+    sessionStorage.setItem("soilSurfaceTriangles", JSON.stringify([
+      [0, 0, soilHeight, 100, 0, soilHeight, 0, 100, soilHeight],
+    ]));
+    randomSpy.mockReset()
+      .mockReturnValueOnce(2)
+      .mockReturnValue(10);
+    const weeds = expandActions([
+      { type: "detect_weeds", args: [] },
+    ], []).filter(action => action.type == "create_point");
+    expect(weeds).toHaveLength(2);
+    expect(weeds.map(weed => JSON.parse("" + weed.args[0]).z))
+      .toEqual([expectedZ, expectedZ]);
   });
 
   it("keeps detected weeds inside garden bounds when configured", () => {

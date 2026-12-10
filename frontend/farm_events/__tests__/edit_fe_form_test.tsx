@@ -31,6 +31,7 @@ import { ExecutableType } from "farmbot/dist/resources/api_resources";
 import { Path } from "../../internal_urls";
 import { Content } from "../../constants";
 import * as guessTimezone from "../../devices/timezones/guess_timezone";
+import * as repeatForm from "../farm_event_repeat_form";
 
 const mockSequence = fakeSequence();
 let saveSpy: jest.SpyInstance;
@@ -578,6 +579,30 @@ describe("recombine()", () => {
 });
 
 describe("offsetTime()", () => {
+  it.each<[string, number, string]>([
+    ["2017-01-22", -5, "2017-01-22T11:00:00.000Z"],
+    ["2017-07-22", -5, "2017-07-22T11:00:00.000Z"],
+    ["2017-05-22", 5.5, "2017-05-22T00:30:00.000Z"],
+    ["2017-05-22", 13, "2017-05-21T17:00:00.000Z"],
+  ])("uses device time: %s, offset %s", (date, offset, expected) => {
+    const timeSettings = fakeTimeSettings();
+    timeSettings.utcOffset = offset;
+    expect(offsetTime(date, "06:00", timeSettings)).toEqual(expected);
+  });
+
+  it.each([-120, 480])("ignores browser UTC offset: %s minutes", browserOffset => {
+    const offsetSpy = jest.spyOn(Date.prototype, "getTimezoneOffset")
+      .mockReturnValue(browserOffset);
+    try {
+      const timeSettings = fakeTimeSettings();
+      timeSettings.utcOffset = -5;
+      expect(offsetTime("2017-05-22", "00:00", timeSettings))
+        .toEqual("2017-05-22T05:00:00.000Z");
+    } finally {
+      offsetSpy.mockRestore();
+    }
+  });
+
   it("handles matching timezones", () => {
     const timeSettings = fakeTimeSettings();
     timeSettings.utcOffset = 0;
@@ -743,6 +768,42 @@ describe("<RepeatForm />", () => {
       } as FarmEventViewModel)[key]),
     fieldSet: jest.fn(),
     timeSettings: fakeTimeSettings(),
+  });
+
+  it("hides repeat controls for regimens", () => {
+    const p = fakeProps();
+    p.isRegimen = true;
+    const { container, queryByRole } = render(<RepeatForm {...p} />);
+    expect(queryByRole("checkbox")).toBeNull();
+    expect(container.querySelector(".no-repeat")).not.toBeNull();
+    expect(p.fieldSet).not.toHaveBeenCalled();
+  });
+
+  it("reports end dates and times before the start", () => {
+    const p = fakeProps();
+    p.timeSettings.utcOffset = -5;
+    p.fieldGet = jest.fn(key =>
+      "" + ({
+        timeUnit: "daily",
+        endDate: "2017-07-24",
+        endTime: "08:57",
+        startDate: "2017-07-25",
+        startTime: "08:57",
+      } as FarmEventViewModel)[key]);
+    const repeatSpy = jest.spyOn(repeatForm, "FarmEventRepeatForm")
+      .mockImplementation(props => <div>
+        <p>{props.dateError}</p>
+        <p>{props.timeError}</p>
+      </div>);
+    try {
+      const { getByText } = render(<RepeatForm {...p} />);
+      expect(getByText("End date must not be before start date."))
+        .toBeInTheDocument();
+      expect(getByText("End time must be after start time."))
+        .toBeInTheDocument();
+    } finally {
+      repeatSpy.mockRestore();
+    }
   });
 
   it("toggles repeat on", () => {

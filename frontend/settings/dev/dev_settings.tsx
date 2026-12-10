@@ -1,4 +1,5 @@
 import React from "react";
+import { getCurrentCamera } from "../../three_d_garden/camera";
 import { Row, BlurableInput, FBSelect, ToggleButton } from "../../ui";
 import { DevSettings } from "./dev_support";
 import { store } from "../../redux/store";
@@ -52,11 +53,16 @@ export const DevWidget3dCameraRow = () => {
       <button className="fb-button red fa fa-times"
         onClick={DevSettings.remove3dCamera} />
       <button className="fb-button green fa fa-angle-double-up"
-        onClick={() => DevSettings.set3dCamera(
-          JSON.stringify({
-            position: [-500, -500, 400],
-            target: [-1500, -200, 200],
-          }))} />
+        title={"Save current 3D camera position"}
+        onClick={() => {
+          const camera = getCurrentCamera();
+          if (camera) {
+            DevSettings.set3dCamera(JSON.stringify({
+              position: camera.position.map(value => Math.round(value)),
+              target: camera.target.map(value => Math.round(value)),
+            }));
+          }
+        }} />
       <BlurableInput type="text"
         error={parseError ? "Invalid JSON" : ""}
         value={value}

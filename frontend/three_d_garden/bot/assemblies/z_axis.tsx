@@ -27,6 +27,8 @@ import { Mode } from "../../../farm_designer/map/interfaces";
 import { getMode } from "../../../farm_designer/map/util";
 import { EXTRUSION_WIDTH, UTM_RADIUS } from "./constants";
 import { Highlight } from "../../elements";
+import { useToolMaterials } from "../tool_hardware";
+import { letteredToolGeometry } from "../tool_lettering";
 
 type ZStop = GLTF & {
   nodes: { [PartName.zStop]: THREE.Mesh };
@@ -175,6 +177,9 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
   const {
     botSizeZ, perspective, trail, zAxisLength, zGantryOffset,
   } = config;
+  const zAxisOptions = React.useMemo(() => ({
+    steps: 1, depth: zAxisLength, bevelEnabled: false,
+  }), [zAxisLength]);
   const motorLoad = maxMotorLoad(props.encoderData);
   const zStop = useGLTF(
     version.number == "v1.9"
@@ -183,6 +188,8 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
     LIB_DIR,
   );
   const utm = useGLTF(ASSETS.models.utm, LIB_DIR) as unknown as UTM;
+  const { material: utmMaterial } = useToolMaterials(
+    utm.materials.PaletteMaterial001, config.kitVersion, "utm");
   const aluminumTexture = useTextureVariant(ASSETS.textures.aluminum, {
     wrapS: RepeatWrapping,
     wrapT: RepeatWrapping,
@@ -231,26 +238,25 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
     <Group name={"UTM"}
       rotation={[0, 0, Math.PI / 2]}>
       <Mesh
-        geometry={utm.nodes.M5_Barb.geometry}
-        material={utm.materials.PaletteMaterial001}
-        position={[15, 9, 36]}
+        geometry={letteredToolGeometry(
+          utm.nodes[PartName.utm].geometry, "utm", utmMaterial)}
+        material={utmMaterial}
+        position={[-11, -6, 17]}
         scale={1000}
         onClick={selectUtm}
         onPointerOver={() => props.onHoverObject?.(true)}
         onPointerOut={() => props.onHoverObject?.(false)}
-        rotation={[0, 0, 2.094]} />
+        rotation={[Math.PI, 0, -2.094]} />
     </Group>
   </Highlight>;
 
   return <Group name={"z-axis-assembly"}>
     <Extrude name={"z-axis"}
       castShadow={true}
-      args={[
-        props.zAxisShape,
-        { steps: 1, depth: zAxisLength, bevelEnabled: false },
-      ]}
+      args={[props.zAxisShape, zAxisOptions]}
       position={[-11, UTM_RADIUS, 0]}>
-      <MeshPhongMaterial color={"white"}
+      <MeshPhongMaterial
+        color={config.extrusionColor || version.extrusionColor}
         map={aluminumTexture}
         side={DoubleSide} />
     </Extrude>
@@ -270,12 +276,12 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
       UTM_RADIUS + EXTRUSION_WIDTH / 2,
       botSizeZ + 140 + zGantryOffset,
     ])}
-    <Mesh name={"vacuumPump"}
+    {version.number != "v1.9" && <Mesh name={"vacuumPump"}
       position={[17, 0, 40]}
       rotation={[0, 0, Math.PI / 2]}
       scale={1000}
       geometry={undefined}
-      material={undefined} />
+      material={undefined} />}
     {version.number == "v1.7" && <V17VacuumPumpCover />}
     {version.cameraFrame == "z-axis" && <ZAxisCamera
       onClick={selectCamera}
@@ -304,6 +310,7 @@ const Z_AXIS_CONFIG_FIELDS: (keyof Config)[] = [
   "cableCarriers",
   "columnLength",
   "kitVersion",
+  "extrusionColor",
   "motorLoad",
   "negativeZ",
   "perspective",

@@ -141,7 +141,7 @@ jobs:
           sudo docker compose run --rm \
             -e GITHUB_SHA="$GITHUB_SHA" -e GITHUB_REF_NAME="$GITHUB_REF_NAME" \
             -e GITHUB_PULL_REQUEST="$GITHUB_PULL_REQUEST" \
-            web bundle exec rake coverage:run || [ "$STAGING" = "true" ]
+            web bundle exec rake coverage:run[csv] || [ "$STAGING" = "true" ]
 
       - name: Track frontend coverage value
         if: always()
@@ -165,6 +165,14 @@ jobs:
         with:
           name: test-results
           path: test-results
+          if-no-files-found: warn
+
+      - name: Upload frontend LCOV report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fe-coverage-lcov
+          path: coverage_fe/lcov.info
           if-no-files-found: warn
 
       - name: Upload coverage artifacts

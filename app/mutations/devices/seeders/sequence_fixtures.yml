@@ -63,75 +63,18 @@
       :body:
       - :kind: parameter_declaration
         :args:
-          :label: parent
+          :label: Plant
           :default_value:
-            :kind: coordinate
-            :args:
-              :z: 0
-              :y: 0
-              :x: 0
+            :kind: location_placeholder
+            :args: {}
   :color: blue
   :pinned: true
   :name: Water plant
   :body:
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "safe_height"
-      - :kind: safe_z
-        :args: {}
-    :comment: Move above plant
-  - :kind: write_pin
+  - :kind: lua
     :args:
-      :pin_mode: 0
-      :pin_value: 1
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn on water
-  - :kind: wait
-    :args:
-      :milliseconds: 2000
-    :comment: Wait 2 seconds
-  - :kind: write_pin
-    :args:
-      :pin_mode: 0
-      :pin_value: 0
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn off water
+      :lua: |
+        water(variable("Plant"))
 
 :PLANT_SEED_GENESIS: # ===================================
   :args:
@@ -141,7 +84,7 @@
       :body:
       - :kind: parameter_declaration
         :args:
-          :label: parent
+          :label: Plant
           :default_value:
             :kind: coordinate
             :args:
@@ -151,126 +94,79 @@
   :color: yellow
   :name: Plant seed
   :body:
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "soil_height"
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 150
-      - :kind: safe_z
-        :args: {}
-    :comment: Move to above plant
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "soil_height"
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: -25
-      - :kind: speed_overwrite
-        :args:
-          :axis: z
-          :speed_setting:
-            :kind: numeric
-            :args:
-              :number: 25
-    :comment: Plant seed
-  - :kind: write_pin
+  - :kind: lua
     :args:
-      :pin_mode: 0
-      :pin_value: 0
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn off vacuum pump
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "soil_height"
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 150
-    :comment: Retract needle
-  - :kind: find_home
-    :args:
-      :speed: 100
-      :axis: z
-    :comment: Move to safe Z position
+      :lua: |
+        local function job(status, percent)
+          set_job("Plant seed", {status = status, percent = percent})
+        end
+
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        if not verify_tool{type = "seeder"} then
+          fail()
+          return
+        end
+        local seeder = get_mounted_tool()
+
+        local plant = variable("Plant")
+        local depth = plant.depth or 25
+
+        -- Check vacuum state
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
+        if read_pin(vacuum_pump_pin) ~= 1 then
+          fail("Vacuum must be on to carry seed.")
+          return
+        end
+
+        -- Calculate tool-compensated destinations
+        local soil_z = soil_height(plant.x, plant.y)
+        local approach = resolve_tool_move{
+          id = seeder.id,
+          x = plant.x,
+          y = plant.y,
+          z = soil_z + 150,
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = seeder.id,
+          z = soil_z - depth,
+          speed = 25
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
+            return
+          end
+        end
+
+        -- Move to above plant
+        job("Moving to plant", 25)
+        move(approach)
+
+        -- Plant seed
+        job("Planting seed", 50)
+        move(insertion)
+
+        -- Turn off vacuum pump
+        off(vacuum_pump_pin)
+
+        -- Retract needle
+        job("Retracting needle", 75)
+        move{z = approach.z, speed = 25}
+
+        -- Find Z home
+        job("Finding Z home", 90)
+        find_home("z")
+        job("Complete", 100)
 
 :PLANT_SEED_EXPRESS: # ===================================
   :args:
@@ -280,7 +176,7 @@
       :body:
       - :kind: parameter_declaration
         :args:
-          :label: parent
+          :label: Plant
           :default_value:
             :kind: coordinate
             :args:
@@ -290,249 +186,154 @@
   :color: yellow
   :name: Plant seed
   :body:
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "soil_height"
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 150
-      - :kind: safe_z
-        :args: {}
-    :comment: Move to above plant
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "soil_height"
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: -25
-      - :kind: speed_overwrite
-        :args:
-          :axis: z
-          :speed_setting:
-            :kind: numeric
-            :args:
-              :number: 25
-    :comment: Plant seed
-  - :kind: write_pin
+  - :kind: lua
     :args:
-      :pin_mode: 0
-      :pin_value: 0
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn off vacuum pump
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: identifier
-            :args:
-              :label: parent
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: special_value
-            :args:
-              :label: "soil_height"
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 150
-    :comment: Retract needle
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 0
-    :comment: Move Z to home position
+      :lua: |
+        local function job(status, percent)
+          set_job("Plant seed", {status = status, percent = percent})
+        end
+
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        local seeder = get_tool{type = "seeder"}
+
+        local plant = variable("Plant")
+        local depth = plant.depth or 25
+
+        -- Check vacuum state
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
+        if read_pin(vacuum_pump_pin) ~= 1 then
+          fail("Vacuum must be on to carry seed.")
+          return
+        end
+
+        -- Calculate tool-compensated destinations
+        local soil_z = soil_height(plant.x, plant.y)
+        local approach = resolve_tool_move{
+          id = seeder.id,
+          x = plant.x,
+          y = plant.y,
+          z = soil_z + 150,
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = seeder.id,
+          z = soil_z - depth,
+          speed = 25
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
+            return
+          end
+        end
+
+        -- Move to above plant
+        job("Moving to plant", 25)
+        move(approach)
+
+        -- Plant seed
+        job("Planting seed", 50)
+        move(insertion)
+
+        -- Turn off vacuum pump
+        off(vacuum_pump_pin)
+
+        -- Retract needle
+        job("Retracting needle", 75)
+        move{z = approach.z, speed = 25}
+
+        -- Move Z to home position
+        job("Moving Z home", 90)
+        move{z = 0}
+        job("Complete", 100)
 
 :PICK_UP_SEED_EXPRESS: # =========================
   :args:
     :locals:
       :kind: scope_declaration
       :args: {}
+      :body:
+      - :kind: parameter_declaration
+        :args:
+          :label: Seed Trough
+          :default_value:
+            :kind: location_placeholder
+            :args: {}
+      - :kind: variable_declaration
+        :args:
+          :label: Trough Depth
+          :data_value:
+            :kind: numeric
+            :args:
+              :number: 10
   :color: yellow
   :name: Pick up seed
   :body:
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 50
-      - :kind: safe_z
-        :args: {}
-    :comment: Move above seed trough
-  - :kind: write_pin
+  - :kind: lua
     :args:
-      :pin_mode: 0
-      :pin_value: 1
-      :pin_number:
-        :kind: named_pin
-        :args:
-          :pin_id: 0
-          :pin_type: Peripheral
-    :comment: Turn on vacuum pump
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: speed_overwrite
-        :args:
-          :axis: z
-          :speed_setting:
-            :kind: numeric
-            :args:
-              :number: 25
-    :comment: Pick up seed
-  - :kind: move
-    :args: {}
-    :body:
-      - :kind: axis_overwrite
-        :args:
-          :axis: x
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_overwrite
-        :args:
-          :axis: y
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_overwrite
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: tool
-            :args:
-              :tool_id: 0
-      - :kind: axis_addition
-        :args:
-          :axis: z
-          :axis_operand:
-            :kind: numeric
-            :args:
-              :number: 50
-    :comment: Move above seed trough
+      :lua: |
+        local function job(status, percent)
+          set_job("Pick up seed", {status = status, percent = percent})
+        end
+
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        local seeder = get_tool{type = "seeder"}
+
+        local container = variable("Seed Trough")
+        local depth = variable("Trough Depth")
+        local location = container
+
+        -- Calculate tool-compensated destinations
+        local approach = resolve_tool_move{
+          id = seeder.id,
+          y = location.y,
+          z = location.z + 50,
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = seeder.id,
+          z = location.z - depth,
+          speed = 25
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
+            return
+          end
+        end
+
+        -- Move above seed trough
+        job("Moving to seed trough", 25)
+        move(approach)
+
+        -- Turn on vacuum pump and pick up seed
+        job("Picking up seed", 75)
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
+        on(vacuum_pump_pin)
+        move(insertion)
+
+        -- Retract needle
+        job("Retracting needle", 90)
+        move{z = approach.z, speed = 25}
+        job("Complete", 100)
 
 :WATER_ALL_PLANTS: # =========================
   :args:
@@ -548,7 +349,7 @@
     :body:
     - :kind: parameter_application
       :args:
-        :label: parent
+        :label: Plant
         :data_value:
           :kind: point_group
           :args:
@@ -602,6 +403,22 @@
             :args: {}
   :color: gray
   :name: Mount Tool
+  :description: |2-
+    **Upgrade note:** Version 4 of this sequence requires FBOS v15.3.4 or greater.
+
+    ## Info
+
+    This sequence will **mount the chosen tool** to the FarmBot Genesis UTM.
+
+    ### Order of operations:
+
+    1) Check to make sure a tool is not already mounted.
+    2) Retract the Z axis to 0.
+    3) Move the X and Y axes above to above the tool.
+    4) Lower the Z axis to mount the tool.
+    5) Pull the tool out of the slot.
+    6) Use the tool verification pin to check that the tool is correctly mounted.
+    7) Update the **MOUNTED TOOL** field shown in the Tools panel.
   :body:
   - :kind: lua
     :args:
@@ -615,6 +432,23 @@
       :args: {}
   :color: gray
   :name: Dismount Tool
+  :description: |2-
+    **Upgrade note:** Version 4 of this sequence requires FBOS v15.3.4 or greater.
+
+    ## Info
+
+    This sequence will check for the presence of a tool mounted to the FarmBot Genesis UTM and **dismount the tool** in the slot where it belongs.
+
+    ### Order of operations:
+
+    1) Read the tool verification pin to check for the presence of a tool.
+    2) Check the **MOUNTED TOOL** field (available in the Tools panel) to find out which tool is mounted and where it belongs.
+    3) Retract the Z axis to 0.
+    4) Move the X and Y axes to above the front of the tool slot.
+    5) Lower the Z axis to the height of the tool slot.
+    6) Put the tool back in the slot.
+    7) Dismount the tool.
+    8) Verify that the tool has been dismounted and update the **MOUNTED TOOL** field accordingly.
   :body:
   - :kind: lua
     :args:
@@ -628,6 +462,10 @@
       :args: {}
   :color: blue
   :name: Water all
+  :description: |2-
+    This sequence will **water all your plants** that have a **STATUS** of "Planted" using their assigned watering curve and current age.
+
+    Note that this sequence will not operate offline. Ensure that your device has a good internet connection before using.
   :body:
   - :kind: lua
     :args:
@@ -660,6 +498,14 @@
       :args: {}
   :color: gray
   :name: Soil Height Grid
+  :description: |2-
+    This sequence will **measure soil height** in a grid across the entire garden bed.
+
+    This sequence does not require configuration, but you must do the following prior to running it:
+
+     * [Calibrate the camera](https://software.farm.bot/docs/camera-calibration)
+     * [Calibrate soil height](https://software.farm.bot/docs/measure-soil-height#calibrate)
+     * [Set axis lengths](https://software.farm.bot/docs/axis-setup#axis-length)
   :body:
   - :kind: lua
     :args:
@@ -703,64 +549,115 @@
             :kind: text
             :args:
               :string: B3
-      - :kind: parameter_declaration
+      - :kind: variable_declaration
         :args:
           :label: Cell Depth
-          :default_value:
+          :data_value:
             :kind: numeric
             :args:
               :number: 5
   :color: yellow
   :name: Pick from Seed Tray
+  :description: |2-
+    ## Important setup notes
+
+    This sequence was updated on December 4, 2026 and requires the following:
+
+    - You must mount the seeder tool before using this sequence.
+    - The coordinates of the **SLOT** that the seed tray is inserted into must have been setup via the setup wizard on September 3, 2025 or later. If you setup your FarmBot prior, please review the slot coordinate setup instructions below.
+    - The seeder tool must have accurate **EFFECTOR OFFSET** values for X and Z. See the instructions below.
+    - If you need to make fine adjustments to the depth at which the FarmBot descends to pick up a seed, adjust the Cell Depth sequence variable rather than the slot coordinates or seeder tip z offset.
+
+    ## Description
+
+    This sequence will pick up a seed from the chosen cell in a Seed Tray (only included with FarmBot Genesis kits).
+
+    The sequence performs the following operations:
+
+    1. Moves to 25mm above the chosen seed tray cell, accounting for the length and position of the needle as defined by the **EFFECTOR OFFSET** values of the Seeder tool.
+    2. Turns on the vacuum pump and descends into the cell the amount defined by the Cell Depth variable.
+    3. Retracts the Z-axis to 25mm above the cell.
+
+    ## Slot coordinate setup
+
+    1. Temporarily remove the physical seed tray from its slot and insert a mountable tool, such as the seeder.
+    2. Using the manual controls, move the FarmBot's UTM such that it has mounted the tool in the slot.
+    3. In the tools panel, press the blue coordinates button to save FarmBot’s current position to the coordinate fields of the **SLOT**.
+    4. Move the Z-axis up to dismount the tool.
+    5. Place the mountable tool back into its normal slot, and insert the seed tray back into its slot, ensuring the slot assignments in the web app match the physical configuration.
+
+    ## Effector offset setup
+
+    This sequence requires accurate **EFFECTOR OFFSET** values for X and Z assigned to your seeder tool, which is the distance from the top center of the seeder tool plastic to the bottom of the needle tip. If you are using the stock needles included with your FarmBot, this value should be `17.5mm` for X and `-80mm` for Z. If you are using non-stock needles, measure this distance and save it to the seeder tool in the tools panel.
   :body:
   - :kind: lua
     :args:
       :lua: |
-        tray = variable("Seed Tray")
-        cell_label = variable("Seed Tray Cell")
-        cell = get_seed_tray_cell(tray, cell_label)
-        cell_depth = variable("Cell Depth")
-        seeder_tool = get_tool({name = "Seeder"})
-        seeder_tip_z_offset = seeder_tool.seeder_tip_z_offset or 80
-        vacuum_pump_pin = 9
-
-        -- Checks
-        if not verify_tool() then
-            return
+        local function job(status, percent)
+          set_job("Pick from Seed Tray", {status = status, percent = percent})
         end
 
-        -- Send message with cell info
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        if not verify_tool{type = "seeder"} then
+          fail()
+          return
+        end
+        local seeder = get_mounted_tool()
+
+        local container = variable("Seed Tray")
+        local depth = variable("Cell Depth")
+        local cell_label = variable("Seed Tray Cell")
+        local location = get_seed_tray_cell(container, cell_label)
+        if not location then
+          fail()
+          return
+        end
         toast("Picking up seed from cell " .. cell_label)
 
-        -- Job
-        function job(status, percent)
-            set_job("Pick from Seed Tray", {
-                status = status,
-                percent = percent
-            })
+        -- Calculate tool-compensated destinations
+        local approach = resolve_tool_move{
+          id = seeder.id,
+          x = location.x,
+          y = location.y,
+          z = location.z + 25,
+          grouping = "xy,z",
+          route = "high",
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = seeder.id,
+          z = location.z - depth,
+          speed = 50
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
+            return
+          end
         end
 
-        -- Move to above the cell
+        -- Move above seed tray
         job("Moving to seed tray", 25)
-        move{
-            x = cell.x,
-            y = cell.y,
-            z = cell.z + seeder_tip_z_offset + 25,
-            grouping = "xy,z",
-            route = "high"
-        }
+        move(approach)
 
-        -- Pick up seed
+        -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
-        move{
-            z = cell.z + seeder_tip_z_offset - cell_depth,
-            speed = 50
-        }
+        move(insertion)
 
-        -- Retract Z
-        job("Retracting Z", 90)
-        move{z=cell.z + seeder_tip_z_offset + 25}
+        -- Retract needle
+        job("Retracting needle", 90)
+        move{z = approach.z, speed = 50}
         job("Complete", 100)
 
 :PICK_FROM_SEED_TROUGH: # ===================================
@@ -784,52 +681,97 @@
               :number: 10
   :color: yellow
   :name: Pick from Seed Trough
+  :description: |2-
+    ## Important setup notes
+
+    This sequence requires the following:
+
+    - You must mount the seeder tool before using this sequence.
+    - The coordinates of the **SLOT** that the seed trough is inserted into must have been setup via the setup wizard on September 3, 2025 or later. If you setup your FarmBot prior, please review the slot coordinate setup instructions below.
+    - The seeder tool must have accurate **EFFECTOR OFFSET** values for X and Z. See the instructions below.
+    - If you need to make fine adjustments to the depth at which the FarmBot descends to pick up a seed, adjust the Trough Depth sequence variable rather than the slot coordinates or seeder tip z offset.
+
+    ## Description
+
+    This sequence will pick up a seed from the chosen Seed Trough using the UTM-mountable Seeder Tool (only included with FarmBot Genesis kits).
+
+    The sequence performs the following operations:
+
+    1. Moves to 5mm above the chosen seed trough, accounting for the length and position of the needle as defined by the **EFFECTOR OFFSET** values of the Seeder tool.
+    2. Turns on the vacuum pump and descends into the bin the amount defined by the Bin Depth variable.
+    3. Retracts the Z-axis to 5mm above the cell.
+
+    ## Slot coordinate setup
+
+    1. Make sure there is no tool mounted to the UTM.
+    2. Using the manual controls, move the FarmBot's UTM along the Y and Z axes such that the vacuum air port in the center front of the UTM (closest to the FarmBot logo) is about 1mm above the center of the trough.
+    3. In the tools panel, press the blue coordinates button to save FarmBot’s current position to the coordinate fields of the **SLOT**.
+
+    ## Effector offset setup
+
+    This sequence requires accurate **EFFECTOR OFFSET** values for X and Z assigned to your seeder tool, which is the distance from the top center of the seeder tool plastic to the bottom of the needle tip. If you are using the stock needles included with your FarmBot, this value should be `17.5mm` for X and `-80mm` for Z. If you are using non-stock needles, measure this distance and save it to the seeder tool in the tools panel.
   :body:
   - :kind: lua
     :args:
       :lua: |
-        trough = variable("Seed Trough")
-        trough_depth = variable("Trough Depth")
-        seeder_tool = get_tool({name = "Seeder"})
-        seeder_tip_z_offset = seeder_tool.seeder_tip_z_offset or 80
-        vacuum_pump_pin = 9
+        local function job(status, percent)
+          set_job("Pick from Seed Trough", {status = status, percent = percent})
+        end
 
-        -- Checks
-        if not verify_tool() then
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        if not verify_tool{type = "seeder"} then
+          fail()
+          return
+        end
+        local seeder = get_mounted_tool()
+
+        local container = variable("Seed Trough")
+        local depth = variable("Trough Depth")
+        local location = container
+
+        -- Calculate tool-compensated destinations
+        local approach = resolve_tool_move{
+          id = seeder.id,
+          y = location.y,
+          z = location.z + 5,
+          grouping = "xy,z",
+          route = "high",
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = seeder.id,
+          z = location.z - depth,
+          speed = 50
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
             return
+          end
         end
 
-        -- Send message with trough info
-        toast("Picking up seed from " .. trough.name)
-
-        -- Job
-        function job(status, percent)
-            set_job("Pick from Seed trough", {
-                status = status,
-                percent = percent
-            })
-        end
-
-        -- Move to above the trough
+        -- Move above seed trough
         job("Moving to seed trough", 25)
-        move{
-            y = trough.y,
-            z = trough.z + seeder_tip_z_offset + 25,
-            grouping = "xy,z",
-            route = "high"
-        }
+        move(approach)
 
-        -- Pick up seed
+        -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
-        move{
-            z = trough.z + seeder_tip_z_offset - trough_depth,
-            speed = 50
-        }
+        move(insertion)
 
-        -- Retract Z
-        job("Retracting Z", 90)
-        move{z=trough.z + seeder_tip_z_offset + 25}
+        -- Retract needle
+        job("Retracting needle", 90)
+        move{z = approach.z, speed = 50}
         job("Complete", 100)
 
 :PICK_FROM_SEED_BIN: # ===================================
@@ -838,12 +780,6 @@
       :kind: scope_declaration
       :args: {}
       :body:
-      - :kind: parameter_declaration
-        :args:
-          :label: Seed Bin
-          :default_value:
-            :kind: location_placeholder
-            :args: {}
       - :kind: variable_declaration
         :args:
           :label: Bin Depth
@@ -851,55 +787,108 @@
             :kind: numeric
             :args:
               :number: 20
+      - :kind: parameter_declaration
+        :args:
+          :label: Seed Bin
+          :default_value:
+            :kind: location_placeholder
+            :args: {}
   :color: yellow
   :name: Pick from Seed Bin
+  :description: |2-
+    ## Important setup notes
+
+    This sequence requires the following:
+
+    - You must mount the seeder tool before using this sequence.
+    - The coordinates of the **SLOT** that the seed bin is inserted into must have been setup via the setup wizard on September 3, 2025 or later. If you setup your FarmBot prior, please review the slot coordinate setup instructions below.
+    - The seeder tool must have accurate **EFFECTOR OFFSET** values for X and Z. See the instructions below.
+    - If you need to make fine adjustments to the depth at which the FarmBot descends to pick up a seed, adjust the Bin Depth sequence variable rather than the slot coordinates or seeder tip z offset.
+
+    ## Description
+
+    This sequence will pick up a seed from the chosen Seed Bin (only included with FarmBot Genesis kits).
+
+    The sequence performs the following operations:
+
+    1. Moves to 25mm above the chosen seed bin, accounting for the length and position of the needle as defined by the **EFFECTOR OFFSET** values of the Seeder tool.
+    2. Turns on the vacuum pump and descends into the bin the amount defined by the Bin Depth variable.
+    3. Retracts the Z-axis to 25mm above the cell.
+
+    ## Slot coordinate setup
+
+    1. Temporarily remove the physical seed bin from its slot and insert a mountable tool, such as the watering nozzle.
+    2. Using the manual controls, move the FarmBot's UTM such that it has mounted the tool in the slot.
+    3. In the tools panel, press the blue coordinates button to save FarmBot’s current position to the coordinate fields of the **SLOT**.
+    4. Move the Z-axis up to dismount the tool.
+    5. Place the mountable tool back into its normal slot, and insert the seed bin back into its slot, ensuring the slot assignments in the web app match the physical configuration.
+
+    ## Effector offset setup
+
+    This sequence requires accurate **EFFECTOR OFFSET** values for X and Z assigned to your seeder tool, which is the distance from the top center of the seeder tool plastic to the bottom of the needle tip. If you are using the stock needles included with your FarmBot, this value should be `17.5mm` for X and `-80mm` for Z. If you are using non-stock needles, measure this distance and save it to the seeder tool in the tools panel.
   :body:
   - :kind: lua
     :args:
       :lua: |
-        bin = variable("Seed Bin")
-        bin_depth = variable("Bin Depth")
-        seeder_tool = get_tool({name = "Seeder"})
-        seeder_tip_z_offset = seeder_tool.seeder_tip_z_offset or 80
-        vacuum_pump_pin = 9
+        local function job(status, percent)
+          set_job("Pick from Seed Bin", {status = status, percent = percent})
+        end
 
-        -- Checks
-        if not verify_tool() then
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        if not verify_tool{type = "seeder"} then
+          fail()
+          return
+        end
+        local seeder = get_mounted_tool()
+
+        local container = variable("Seed Bin")
+        local depth = variable("Bin Depth")
+        local location = container
+
+        -- Calculate tool-compensated destinations
+        local approach = resolve_tool_move{
+          id = seeder.id,
+          x = location.x,
+          y = location.y,
+          z = location.z + 25,
+          grouping = "xy,z",
+          route = "high",
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = seeder.id,
+          z = location.z - depth,
+          speed = 50
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
             return
+          end
         end
 
-        -- Send message with bin info
-        toast("Picking up seed from " .. bin.name)
-
-        -- Job
-        function job(status, percent)
-            set_job("Pick from Seed Bin", {
-                status = status,
-                percent = percent
-            })
-        end
-
-        -- Move to above the bin
+        -- Move above seed bin
         job("Moving to seed bin", 25)
-        move{
-            x = bin.x,
-            y = bin.y,
-            z = bin.z + seeder_tip_z_offset + 25,
-            grouping = "xy,z",
-            route = "high"
-        }
+        move(approach)
 
-        -- Pick up seed
+        -- Turn on vacuum pump and pick up seed
         job("Picking up seed", 75)
+        local vacuum_pump = get_peripheral{type = "vacuum"}
+        local vacuum_pump_pin = (vacuum_pump and vacuum_pump.pin) or 9
         on(vacuum_pump_pin)
-        move{
-            z = bin.z + seeder_tip_z_offset - bin_depth,
-            speed = 50
-        }
+        move(insertion)
 
-        -- Retract Z
-        job("Retracting Z", 90)
-        move{z=bin.z + seeder_tip_z_offset + 25}
+        -- Retract needle
+        job("Retracting needle", 90)
+        move{z = approach.z, speed = 50}
         job("Complete", 100)
 
 :PHOTO_GRID: # ===================================
@@ -909,6 +898,13 @@
       :args: {}
   :color: gray
   :name: Photo Grid
+  :description: |2-
+    This sequence will **take photos** in a grid across the entire garden bed.
+
+    This sequence does not require configuration, but you must do the following prior to running it:
+
+     * [Calibrate the camera](https://software.farm.bot/docs/camera-calibration)
+     * [Set axis lengths](https://software.farm.bot/docs/axis-setup#axis-length)
   :body:
   - :kind: lua
     :args:
@@ -940,13 +936,43 @@
       :args: {}
   :color: red
   :name: Mow All Weeds
+  :description: |2-
+    This sequence uses the FarmBot Genesis v1.6+ **[Rotary Tool](https://genesis.farm.bot/docs/rotary-tool)** with the weed whacking implement to perform **powered weeding** on all active weeds in the garden.
+
+    It uses the load sensing capabilities of the Farmduino to monitor if the Rotary Tool motor goes over the max load threshold as set in custom settings. If the max load is exceeded, FarmBot will halt its movements, turn off the Rotary Tool, return to the staging position, and try again. The total number of attempts is configurable in custom settings as well.
+
+    ![image of rotary tool](https://genesis.farm.bot/v1.6/assembly/tools/_images/rotary_tool.png)
+
+    # Order of operations
+
+    1. Check to make sure the Rotary Tool is mounted to the UTM.
+    2. Begin monitoring the Rotary Tool's load sense pin.
+    3. Safe Z move to a staging position 20mm above the weed.
+    4. Turn on the Rotary Tool.
+    5. Descend to the weed's height. Note: FarmBot will calculate the weed's Z coordinate by interpolating between the nearest soil height measurements. If no soil height measurements are available, the weed's Z coordinate will be set to the **FALLBACK SOIL HEIGHT** as defined in the settings panel.
+    6. Mow the weed at 25% speed.
+    7. Ascend and turn off the Rotary Tool.
+    8. Proceed to the next weed.
+
+    Note: This sequence does not mount the Rotary Tool in the beginning or dismount it at the end.
+
+    # Custom settings
+
+    The sequence can be customized with the following [custom settings](https://software.farm.bot/docs/custom-settings):
+
+    - `rotary_tool_max_load` is the max load allowed before FarmBot will consider the Rotary Tool motor to have stalled. The default value is 90.
+    - The Z distance in millimeters from the bottom of the UTM to the weed whacking implement can be adjusted in the tool's settings as **EFFECTOR OFFSET Z**. The default value is -80mm.
+    - `rotary_tool_max_attempts` is the max number of attempts FarmBot should try mowing a single weed before moving on to the next one. Default value is 3.
   :body:
   - :kind: lua
     :args:
       :lua: |
         rotary_tool_pin = 2 -- 3 for REV
         max_load = tonumber(env("rotary_tool_max_load")) or 90
-        rotary_tool_height = tonumber(env("rotary_tool_height")) or 80
+        tool = get_tool({name = "Rotary Tool"})
+        rotary_tool_x_offset = tool.effector_offset_x
+        rotary_tool_y_offset = tool.effector_offset_y
+        rotary_tool_z_offset = tool.effector_offset_z
         max_attempts = tonumber(env("rotary_tool_max_attempts")) or 3
         count = 0
 
@@ -978,9 +1004,9 @@
             env("load", "nominal")
             job("Moving to weed", 10)
             move{
-                x = weed.x - (weed.radius + 50),
-                y = weed.y,
-                z = weed.z + rotary_tool_height + 20,
+                x = weed.x - (weed.radius + 50) - rotary_tool_x_offset,
+                y = weed.y - rotary_tool_y_offset,
+                z = weed.z - rotary_tool_z_offset + 20,
                 safe_z = true
             }
 
@@ -992,7 +1018,7 @@
             end
             job("Descending", 40)
             move{
-                z = weed.z + rotary_tool_height,
+                z = weed.z - rotary_tool_z_offset,
                 speed = 25
             }
 
@@ -1002,7 +1028,7 @@
             end
             job("Mowing", 50)
             move{
-                x = weed.x + (weed.radius + 50),
+                x = weed.x + (weed.radius + 50) - rotary_tool_x_offset,
                 speed = 25
             }
 
@@ -1012,7 +1038,7 @@
             end
             job("Ascending", 90)
             move{
-                z = weed.z + rotary_tool_height + 20,
+                z = weed.z - rotary_tool_z_offset + 20,
                 speed = 25
             }
 
@@ -1025,7 +1051,7 @@
         end
 
         -- Check if tool is mounted to UTM
-        if not verify_tool() then
+        if not verify_tool{type = "rotary_tool"} then
             return
         end
 
@@ -1066,15 +1092,6 @@
       :body:
       - :kind: parameter_declaration
         :args:
-          :label: Starting location
-          :default_value:
-            :kind: coordinate
-            :args:
-              :x: 0
-              :y: 0
-              :z: 0
-      - :kind: parameter_declaration
-        :args:
           :label: Number of points
           :default_value:
             :kind: coordinate
@@ -1093,6 +1110,15 @@
               :z: 0
       - :kind: parameter_declaration
         :args:
+          :label: Starting location
+          :default_value:
+            :kind: coordinate
+            :args:
+              :x: 0
+              :y: 0
+              :z: 0
+      - :kind: parameter_declaration
+        :args:
           :label: Subsequence
           :default_value:
             :kind: resource_placeholder
@@ -1100,6 +1126,20 @@
               :resource_type: Sequence
   :color: gray
   :name: Grid
+  :description: |2-
+    This sequence will execute the chosen **subsequence** at every point in a 2D grid, 3D grid, or row as determined by a **starting location**, the **number of points** in each direction (X, Y, and Z), and the **spacing** between those points.
+
+    ## 2D Grids
+
+    Be default, the **number of points** in the Z direction is set to `1`, meaning there will only be one Z level with grid points in it. FarmBot will travel to all of the points in a serpentine fashion that minimizes X-axis travel.
+
+    ## 3D Grids
+
+    Setting the **number of points** in the Z direction to a value greater than `1` will result in FarmBot performing the 2D grid at the starting Z level, followed by the same 2D grid at subsequent Z levels. You may wish to use a negative value for Z **spacing** to instruct FarmBot to move the Z-axis lower with each grid level.
+
+    ## Rows
+
+    If the **number of points** is set to `1` for two of the axes, then FarmBot will execute the subsequence in a row along the remaining axis.
   :body:
   - :kind: lua
     :args:
@@ -1147,15 +1187,24 @@
       :kind: scope_declaration
       :args: {}
       :body:
-      - :kind: parameter_declaration
+      - :kind: variable_declaration
         :args:
           :label: Water (mL)
-          :default_value:
+          :data_value:
             :kind: numeric
             :args:
               :number: 250
   :color: blue
   :name: Dispense Water
+  :description: |2-
+    This sequence will turn the solenoid valve **ON** for the amount of time needed to **dispense** the chosen **volume of water in mL**.
+
+    ## Setup
+
+    Every FarmBot will dispense water at a different rate depending on input water pressure, length of tubing, output nozzle, and other factors. For this sequence to calculate the correct amount of time needed to keep the solenoid valve open to dispense the chosen volume of water, you must provide a **WATER FLOW RATE** with the units of **mL/s** for a tool named "Watering Nozzle".
+
+    1. If you don't already have one in your account, add a tool named "Watering Nozzle".
+    2. In the edit tool panel, find the **WATER FLOW RATE** setting and follow the instructions in the tooltip to calculate the value for your FarmBot.
   :body:
   - :kind: lua
     :args:
@@ -1169,6 +1218,14 @@
       :args: {}
   :color: gray
   :name: Weed Detection Grid
+  :description: |2-
+    # Weed Detection Grid
+
+    A zero-configuration sequence to detect weeds across the entire garden bed.
+
+    # Setup
+
+    This sequence does not require configuration, but you must [perform camera calibration](https://software.farm.bot/v14/The-FarmBot-Web-App/photos/camera-calibration) before running it.
   :body:
   - :kind: lua
     :args:
@@ -1193,3 +1250,82 @@
         end)
 
         complete_job(job)
+
+:MEASURE_SOIL_MOISTURE: # ===================================
+  :args:
+    :locals:
+      :kind: scope_declaration
+      :args: {}
+      :body:
+      - :kind: parameter_declaration
+        :args:
+          :label: Location
+          :default_value:
+            :kind: coordinate
+            :args:
+              :x: 0
+              :y: 0
+              :z: 0
+  :color: orange
+  :name: Measure Soil Moisture
+  :body:
+  - :kind: lua
+    :args:
+      :lua: |
+        local function job(status, percent)
+          set_job("Measure soil moisture", {status = status, percent = percent})
+        end
+
+        local function fail(message)
+          job("Failed", 0)
+          if message then
+            toast(message, "error")
+          end
+        end
+
+        job("Checking prerequisites", 0)
+
+        if not verify_tool{type = "soil_sensor"} then
+          fail()
+          return
+        end
+        local soil_sensor = get_mounted_tool()
+
+        local location = variable("Location")
+
+        -- Calculate tool-compensated destinations
+        local approach = resolve_tool_move{
+          id = soil_sensor.id,
+          x = location.x,
+          y = location.y,
+          z = soil_height(location.x, location.y) + 100,
+          grouping = "xy,z",
+          route = "high",
+          safe_z = true
+        }
+        local insertion = resolve_tool_move{
+          id = soil_sensor.id,
+          z = soil_height(location.x, location.y),
+          variance = {x = 10, y = 10},
+          speed = 50
+        }
+        for _, target in ipairs({approach, insertion}) do
+          if not verify_in_bounds(target) then
+            fail()
+            return
+          end
+        end
+
+        -- Move above location
+        job("Moving to location", 25)
+        move(approach)
+
+        -- Measure soil moisture
+        job("Measuring", 75)
+        move(insertion)
+        read_pin(59, "analog")
+
+        -- Retract sensor
+        job("Retracting sensor", 90)
+        move{z = approach.z, speed = 50}
+        job("Complete", 100)

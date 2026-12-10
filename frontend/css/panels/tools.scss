@@ -1,12 +1,46 @@
 @use "../variables" as *;
 @use "sass:color";
 
+.farm-designer-panels .tools-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  > .panel-top {
+    flex: none;
+  }
+}
+
+.tool-preview-panel {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  > .tools-panel-content {
+    width: 100%;
+  }
+}
+
+.tool-preview-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tool-preview-unavailable {
+  margin: 1rem;
+  text-align: center;
+}
+
 .tool-slots-panel,
 .tools-panel {
   .tool-slots-panel-content,
   .tools-panel-content {
     overflow-y: auto;
     overflow-x: hidden;
+    .non-empty-state,
+    .non-empty-state > .grid {
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+    }
     .tool-search-item,
     .tool-slot-search-item {
       .filter-search {
@@ -27,28 +61,42 @@
         text-overflow: ellipsis;
       }
     }
-    .mounted-tool {
-      .filter-search {
-        width: 50%;
-        float: right;
+    .tool-slot-search-item {
+      > .row {
+        grid-template-columns: auto 1fr auto;
       }
-      .utm-and-mounted-tool-graphic {
-        width: 30%;
-        margin-left: 32%;
+      .tool-selection-wrapper {
+        min-width: 0;
       }
     }
-    .mounted-tool-header {
-      display: inline;
+    .mounted-tool {
+      .utm-and-mounted-tool-graphic {
+        width: 30%;
+        margin-inline: auto;
+        height: 16rem;
+        cursor: grab;
+        touch-action: none;
+        &:active {
+          cursor: grabbing;
+        }
+      }
+      .mounted-tool-scene-preview {
+        width: calc(100% + 2rem);
+        height: 20rem;
+        margin: -1rem -1rem 0;
+      }
+    }
+    .mounted-tool-selection {
       margin-top: 1rem;
+    }
+    .mounted-tool-header {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
       label {
         margin: 0;
       }
-      .bp6-popover-wrapper {
-        display: inline;
-      }
       .help-icon {
-        margin-left: 1rem;
-        vertical-align: top;
         font-size: 1.4rem;
       }
     }
@@ -71,13 +119,23 @@
       margin-top: 1rem;
 
       .tool-action-buttons,
-      .tool-peripheral-action {
+      .tool-peripheral-action,
+      .tool-sensor-action {
         align-items: center;
         justify-self: end;
       }
 
-      .tool-peripheral-action span {
+      .tool-peripheral-action span,
+      .tool-sensor-action span {
         font-size: 1.2rem;
+      }
+
+      .tool-sensor-action {
+        grid-template-columns: auto 10rem auto;
+
+        .sensor-reading-display {
+          margin-top: 0;
+        }
       }
 
       button:not(.bp6-button) {
@@ -121,6 +179,9 @@
   }
   .edit-tool,
   .add-new-tool {
+    > .row > label {
+      width: 10rem;
+    }
     .name-error {
       justify-self: right;
       color: $dark_red;
@@ -206,6 +267,39 @@
       margin-top: 2rem;
     }
   }
+}
+
+.add-tool-panel-content,
+.edit-tool-panel-content,
+.add-tool-slot-panel-content,
+.edit-tool-slot-panel-content {
+  .tool-graphic-3d {
+    width: 100%;
+    height: 20rem;
+    margin-top: 2rem;
+  }
+}
+
+.tool-scene-preview {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.add-tool-panel-content .tool-graphic-3d,
+.edit-tool-panel-content .tool-graphic-3d,
+.edit-tool-slot-panel-content .slot-scene-preview {
+  // Extend over the panel content's padding.
+  width: calc(100% + 2rem);
+  margin: -1rem -1rem 0;
+}
+
+.tool-graphic-3d {
+  width: 3rem;
+  height: 3rem;
 }
 
 .tool-svg {

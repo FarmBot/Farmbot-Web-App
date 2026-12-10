@@ -57,9 +57,13 @@ describe("solid FarmBot hardware batching", () => {
   });
 
   it("batches the v1.9 right bracket into one colored mesh", () => {
+    const hardware = new THREE.Mesh(
+      new THREE.BoxGeometry(0.115, 0.06, 0.0152)
+        .translate(-0.0325, 0, 0.0076),
+    );
     const model = {
       nodes: {
-        [PartName.gantryCornerBracketNutBar]: mesh(),
+        [PartName.gantryCornerBracketNutBar]: hardware,
         [PartName.rightBracket]: mesh(),
       },
       materials: {
@@ -73,9 +77,51 @@ describe("solid FarmBot hardware batching", () => {
       <RightGantryCornerBracketModel model={model} />,
     );
 
+    // Match the hardware bounds after the GLB node transform, in millimeters.
+    const positions = geometry!.getAttribute("position");
+    const bounds = new THREE.Box3();
+    for (let index = 0; index < 36; index++) {
+      bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(
+        positions, index,
+      ));
+    }
+    expect(bounds.min.x).toBeCloseTo(-30);
+    expect(bounds.max.x).toBeCloseTo(30);
+    expect(bounds.min.y).toBeCloseTo(-5.6);
+    expect(bounds.max.y).toBeCloseTo(9.6);
+    expect(bounds.min.z).toBeCloseTo(-120);
+    expect(bounds.max.z).toBeCloseTo(-5);
     expect(geometry?.getAttribute("color").count).toEqual(72);
     expect(rightGantryCornerBracketGeometry(model)).toBe(geometry);
     expect(container.querySelectorAll("mesh")).toHaveLength(1);
+  });
+
+  it("aligns right bracket hardware when batching is unavailable", () => {
+    const hardware = mesh();
+    const model = {
+      nodes: {
+        [PartName.gantryCornerBracketNutBar]: hardware,
+        [PartName.rightBracket]: new THREE.Mesh(new THREE.BufferGeometry()),
+      },
+      materials: {
+        [GantryCornerBracketMaterial.hardware]: material("silver"),
+        [GantryCornerBracketMaterial.bracket]: material("gray"),
+      },
+    } as unknown as RightGantryCornerBracketFull;
+
+    expect(rightGantryCornerBracketGeometry(model)).toBeUndefined();
+    const wrapper = createRenderer(
+      <RightGantryCornerBracketModel model={model} />,
+    );
+    const hardwareNode = wrapper.root.findAll(node =>
+      (node.type as string) == "mesh"
+      && node.props.geometry == hardware.geometry)[0];
+
+    expect(hardwareNode.props.position).toEqual([0, -5.6, -30]);
+    expect(hardwareNode.props.rotation)
+      .toEqual([-Math.PI / 2, 0, -Math.PI / 2]);
+    expect(hardwareNode.props.scale).toEqual(1000);
+    unmountRenderer(wrapper);
   });
 
   it("batches and culls the verified-closed seed trough holder", () => {

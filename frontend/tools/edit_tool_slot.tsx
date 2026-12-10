@@ -15,10 +15,16 @@ import { setToolHover } from "../farm_designer/map/layers/tool_slots/tool_graphi
 import { Popover } from "../ui";
 import { Path } from "../internal_urls";
 import { Navigate } from "react-router";
+import { BooleanSetting } from "../session_keys";
 
 export class RawEditToolSlot
   extends React.Component<EditToolSlotProps, EditToolSlotState> {
   state: EditToolSlotState = { saveError: true };
+
+  componentDidMount() {
+    const panel = document.querySelector(".farm-designer-panels");
+    if (panel) { panel.scrollTop = 0; }
+  }
 
   get stringyID() { return Path.getSlug(Path.toolSlots()); }
   get toolSlot() { return this.props.findToolSlot(this.stringyID); }
@@ -38,6 +44,7 @@ export class RawEditToolSlot
 
   render() {
     const { toolSlot } = this;
+    const is3D = !!this.props.getValue(BooleanSetting.three_d_garden);
     const toolsPath = Path.tools();
     const toolSlotsPath = Path.toolSlots();
     const panelName = "edit-tool-slot";
@@ -65,7 +72,9 @@ export class RawEditToolSlot
         {toolSlot
           ? <div className={"edit-tool-slot-content-wrapper"}>
             <SlotEditRows
+              firmwareHardware={this.props.firmwareHardware}
               noUTM={!hasUTM(this.props.firmwareHardware)}
+              is3D={is3D}
               toolSlot={toolSlot}
               tools={this.props.tools}
               tool={this.tool}
@@ -75,7 +84,6 @@ export class RawEditToolSlot
               dispatch={this.props.dispatch}
               arduinoBusy={this.props.arduinoBusy}
               defaultAxes={this.props.defaultAxes}
-              toolTransformProps={this.props.toolTransformProps}
               isActive={this.props.isActive}
               updateToolSlot={this.updateSlot(toolSlot)} />
             <ul className="meta">

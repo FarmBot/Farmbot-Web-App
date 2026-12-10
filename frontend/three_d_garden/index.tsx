@@ -1,6 +1,7 @@
 import { Canvas } from "@react-three/fiber";
 import * as ReactThreeFiber from "@react-three/fiber";
 import React from "react";
+import { ToolType } from "farmbot/dist/resources/api_resources";
 import { Config, PositionConfig } from "./config";
 import {
   FarmDesignerViewPrism, GardenModel, getViewPrismCameraProjection,
@@ -38,6 +39,10 @@ import { Actions } from "../constants";
 import type { NativeJogEncoderVisibility } from
   "./bot/native_jog_controls";
 import { safePointerEvents } from "./pointer_events";
+import { ModelEdges } from "./model_edges";
+import {
+  ToolScenePreviewContext, ToolScenePreviewRenderer,
+} from "./tool_scene_preview";
 
 const sectionAwareEvents: typeof ReactThreeFiber.events = store => ({
   ...safePointerEvents(store),
@@ -69,7 +74,8 @@ export interface ThreeDGardenProps {
   bot?: BotState;
   firmwareSettings?: McuParams;
   encoderVisibility?: NativeJogEncoderVisibility;
-  mountedToolName?: string;
+  mountedToolId?: number;
+  mountedToolType?: ToolType;
   allPoints?: TaggedPoint[];
   groups?: TaggedPointGroup[];
   images?: TaggedImage[];
@@ -114,6 +120,7 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
 
 export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
   usePerfRenderCount("ThreeDGarden");
+  const toolPreview = React.useContext(ToolScenePreviewContext);
   const viewPrismBridgeRef = React.useRef<ViewPrismBridge | null>({});
   React.useEffect(() => {
     perfMark("three_d_garden_mounted");
@@ -163,7 +170,8 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
             bot={props.bot}
             firmwareSettings={props.firmwareSettings}
             encoderVisibility={props.encoderVisibility}
-            mountedToolName={props.mountedToolName}
+            mountedToolId={props.mountedToolId}
+            mountedToolType={props.mountedToolType}
             allPoints={props.allPoints}
             groups={props.groups}
             images={props.images}
@@ -177,7 +185,9 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
             viewPrismBridgeRef={viewPrismBridgeRef}
             addPlantProps={props.addPlantProps} />
         </HighlightProvider>
+        <ModelEdges batchScene={false} />
         <PanelCameraController store={props.panelCameraStore} />
+        {toolPreview && <ToolScenePreviewRenderer bridge={toolPreview} />}
       </Canvas>
     </div>
     {props.config.viewCube &&

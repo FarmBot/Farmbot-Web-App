@@ -23,6 +23,8 @@ import {
 import { BotVersion } from "../bot_versions";
 import { EXTRUSION_WIDTH, machineOuterY } from "./constants";
 
+import { ColumnVacuumPump } from "../components/vacuum_pump";
+
 const BASE_COLUMN_LENGTH = 500;
 
 type LeftBracket = GLTF & {
@@ -98,7 +100,7 @@ interface GantrySideProps {
   index: number;
   outerY: number;
   version: BotVersion;
-  WheelPlate: ReturnType<typeof GantryWheelPlate>;
+  wheelPlate: GantryWheelPlateFull;
 }
 
 const gantryBracketUrl = (version: BotVersion, index: number) => {
@@ -122,7 +124,9 @@ const GantryCornerBracket = (props: GantrySideProps & {
     return <LeftGantryCornerBracketModel
       model={model as unknown as LeftGantryCornerBracketFull}
       name={"leftBracket"}
-      position={[-38, sideY(outerY + props.bedColumnYOffset - 35),
+      position={[
+        -38,
+        sideY(outerY + props.bedColumnYOffset - 35),
         config.columnLength - 15]}
       rotation={[0, 0, Math.PI / 2]} />;
   }
@@ -130,7 +134,9 @@ const GantryCornerBracket = (props: GantrySideProps & {
     return <RightGantryCornerBracketModel
       model={model as unknown as RightGantryCornerBracketFull}
       name={"rightBracket"}
-      position={[-38, sideY(outerY - 10 + props.bedColumnYOffset),
+      position={[
+        -38,
+        sideY(outerY - 10 + props.bedColumnYOffset),
         config.columnLength + 80]}
       rotation={[0, 0, Math.PI / 2]} />;
   }
@@ -164,30 +170,26 @@ const V19YIdler = (props: {
 };
 
 const GantrySide = (props: GantrySideProps) => {
-  const { config, index, outerY, version, WheelPlate } = props;
+  const { config, index, outerY, version, wheelPlate } = props;
+  const columnDepth = config.columnLength + version.columnLength - BASE_COLUMN_LENGTH;
+  const columnOptions = React.useMemo(() => ({
+    steps: 1, depth: columnDepth, bevelEnabled: false,
+  }), [columnDepth]);
   const bedColumnYOffset =
     (config.tracks ? 0 : EXTRUSION_WIDTH) * (index == 0 ? 1 : -1);
   const sideY = (value: number) => machineOuterY(config, value);
   return <Group>
     <Extrude name={"columns"}
       castShadow={true}
-      args={[
-        props.columnShape,
-        {
-          steps: 1,
-          depth: config.columnLength
-            + version.columnLength
-            - BASE_COLUMN_LENGTH,
-          bevelEnabled: false,
-        },
-      ]}
+      args={[props.columnShape, columnOptions]}
       position={[
         -43,
         sideY(outerY + bedColumnYOffset),
         version.columnBaseZ,
       ]}
       rotation={[0, 0, Math.PI / 2]}>
-      <MeshPhongMaterial color={"white"}
+      <MeshPhongMaterial
+        color={config.extrusionColor || version.extrusionColor}
         map={props.aluminumTexture}
         side={DoubleSide} />
     </Extrude>
@@ -206,7 +208,9 @@ const GantrySide = (props: GantrySideProps) => {
       ), config.columnLength + 55]}>
       <MeshPhongMaterial color={"#999"} />
     </Cylinder>}
-    <WheelPlate name={"gantryWheelPlate"}
+    <GantryWheelPlate name={"gantryWheelPlate"}
+      model={wheelPlate}
+      isV19={version.number == "v1.9"}
       position={[-53, sideY(
         outerY + (index == 0 ? 0 : EXTRUSION_WIDTH + 5)
         - 2 - (index == 0 ? 1 : 0) + bedColumnYOffset,
@@ -230,10 +234,6 @@ const GantryAssemblyBase = (props: GantryAssemblyProps) => {
       : ASSETS.models.gantryWheelPlate,
     LIB_DIR,
   ) as unknown as GantryWheelPlateFull;
-  const GantryWheelPlateComponent = GantryWheelPlate(
-    wheelPlate,
-    version.number == "v1.9",
-  );
   const beltClip = useGLTF(
     ASSETS.models.beltClip,
     LIB_DIR,
@@ -247,7 +247,7 @@ const GantryAssemblyBase = (props: GantryAssemblyProps) => {
         index={index}
         outerY={outerY}
         version={version}
-        WheelPlate={GantryWheelPlateComponent} />)}
+        wheelPlate={wheelPlate} />)}
     {config.cableCarriers && version.xCableCarrierMount &&
       <XAxisCCMountModel bedYOffset={config.bedYOffset} />}
     <GantryBeam
@@ -284,6 +284,7 @@ const GantryAssemblyBase = (props: GantryAssemblyProps) => {
       onSelectObject={props.onSelectObject}
       onHoverObject={props.onHoverObject}
       local={true} />
+    {version.number == "v1.9" && <ColumnVacuumPump config={config} />}
     <Solenoid
       config={config}
       configPosition={props.configPosition}
@@ -302,6 +303,7 @@ const GANTRY_CONFIG_FIELDS: (keyof Config)[] = [
   "cableCarriers",
   "columnLength",
   "kitVersion",
+  "extrusionColor",
   "light",
   "lightsDebug",
   "negativeZ",

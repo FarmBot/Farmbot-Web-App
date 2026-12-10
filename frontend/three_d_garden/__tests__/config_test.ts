@@ -2,7 +2,7 @@ import { clone } from "lodash";
 import {
   cameraOperationDurationMs, CAMERA_OPERATION_DURATION_MS,
   CAMERA_OPERATION_RPI_DURATION_MS, DEMO_CAMERA_OPERATION_DURATION_MS,
-  getSeasonProperties, INITIAL, modifyConfig, modifyConfigsFromUrlParams,
+  getSeasonProperties, INITIAL, modifyConfig, modifyConfigsFromUrlParams, PRESETS,
 } from "../config";
 
 describe("modifyConfig()", () => {
@@ -87,6 +87,22 @@ describe("modifyConfig()", () => {
     expect(result.bedHeight).toEqual(300);
   });
 
+  it.each(["v1.7", "v1.8"])("uses the full Z axis for kit %s", kitVersion => {
+    const result = modifyConfig(clone(INITIAL), { kitVersion });
+
+    expect(result.zAxisLength).toEqual(PRESETS[INITIAL.sizePreset].zAxisLength);
+  });
+
+  it("restores grass when returning outdoors", () => {
+    const initial = { ...INITIAL, scene: "Mars", groundTexture: "sand" };
+
+    const result = modifyConfig(initial, { scene: "Outdoor" });
+
+    expect(result.groundTexture).toEqual("grass");
+    expect(result.clouds).toBeTruthy();
+    expect(result.people).toBeFalsy();
+  });
+
   it("uses the latest geometry for an unknown kit version", () => {
     const initial = clone(INITIAL);
     const result = modifyConfig(initial, { kitVersion: "v1000" });
@@ -96,6 +112,12 @@ describe("modifyConfig()", () => {
 });
 
 describe("modifyConfigsFromUrlParams()", () => {
+  it("reads an extrusion color override from the URL", () => {
+    window.location.search = "?extrusionColor=%23123456";
+    expect(modifyConfigsFromUrlParams(clone(INITIAL)).extrusionColor)
+      .toEqual("#123456");
+  });
+
   it("sets config scene", () => {
     window.location.search = "?scene=Lab";
     const initial = clone(INITIAL);

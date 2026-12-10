@@ -1,7 +1,7 @@
 import React from "react";
 import { connect } from "react-redux";
 import {
-  DesignerPanel, DesignerPanelTop, DesignerPanelContent,
+  DesignerPanel, DesignerPanelTop,
 } from "../farm_designer/designer_panel";
 import { Panel } from "../farm_designer/panel_header";
 import {
@@ -17,7 +17,7 @@ import {
 import { Link } from "../link";
 import { edit, save } from "../api/crud";
 import {
-  setToolHover, ToolSlotSVG, ToolSVG,
+  setToolHover, ToolSlotSVG,
 } from "../farm_designer/map/layers/tool_slots/tool_graphics";
 import { ToolSelection } from "./tool_slot_edit_components";
 import { hasUTM } from "../settings/firmware/firmware_hardware_support";
@@ -36,11 +36,11 @@ import { DEFAULT_CRITERIA } from "../point_groups/criteria/interfaces";
 import { GroupInventoryItem } from "../point_groups/group_inventory_item";
 import { pointGroupSubset } from "../plants/select_plants";
 import { Path } from "../internal_urls";
-import { UTMProfile } from "../farm_designer/map/profile/tools";
-import { ToolPulloutDirection } from "farmbot/dist/resources/api_resources";
 import { NavigationContext } from "../routes_helpers";
 import { ToolActionRow } from "./tool_action_row";
 import { isBotOnlineFromState } from "../devices/must_be_online";
+import { ToolPreviewPanel, ToolPreviewView } from "./tool_preview_panel";
+import { MountedToolScenePreview } from "../three_d_garden/tool_scene_preview";
 
 export class RawTools extends React.Component<ToolsProps, ToolsState> {
   state: ToolsState = { searchTerm: "", groups: false };
@@ -58,42 +58,40 @@ export class RawTools extends React.Component<ToolsProps, ToolsState> {
 
   MountedToolInfo = () =>
     <div className="mounted-tool">
-      <div className="mounted-tool-header">
-        <label>{t("mounted tool")}</label>
-        <Help text={Content.MOUNTED_TOOL} />
-      </div>
-      <ToolSelection
-        tools={this.props.tools}
-        selectedTool={this.mountedTool}
-        onChange={({ tool_id }) => {
-          this.props.dispatch(edit(this.props.device,
-            { mounted_tool_id: tool_id }));
-          this.props.dispatch(save(this.props.device.uuid));
-        }}
-        noUTM={this.noUTM}
-        isActive={this.props.isActive}
-        filterSelectedTool={true}
-        filterActiveTools={false} />
-      <svg className={"utm-and-mounted-tool-graphic"}
-        viewBox={"-60 -50 120 140"}>
-        <UTMProfile profileAxis={"y"} expanded={true} getX={() => 0}
-          position={{ x: 0, y: 0 }} selectionWidth={1}
-          mountedToolInfo={{
-            name: this.mountedTool?.body.name,
-            pulloutDirection: ToolPulloutDirection.POSITIVE_X,
-            noUTM: this.noUTM,
-            flipped: false,
-          }} reversed={false}
-          hidePositionIndicator={true}
-          gantryHeight={0}
-          botPosition={{ x: 0, y: 0, z: 0 }} />
-      </svg>
+      <MountedToolScenePreview>
+        <ToolPreviewView mounted={true}
+          firmwareHardware={this.props.firmwareHardware}
+          toolName={this.mountedTool?.body.name}
+          toolType={this.mountedTool?.body.type}
+          utmMountable={this.mountedTool?.body.utm_mountable} />
+      </MountedToolScenePreview>
+      <Row className="grid-2-col mounted-tool-selection">
+        <div className="mounted-tool-header">
+          <label>{t("mounted tool")}</label>
+          <Help text={Content.MOUNTED_TOOL} />
+        </div>
+        <ToolSelection
+          tools={this.props.tools}
+          selectedTool={this.mountedTool}
+          onChange={({ tool_id }) => {
+            this.props.dispatch(edit(this.props.device,
+              { mounted_tool_id: tool_id }));
+            this.props.dispatch(save(this.props.device.uuid));
+          }}
+          noUTM={this.noUTM}
+          isActive={this.props.isActive}
+          filterSelectedTool={true}
+          filterActiveTools={false}
+          filterUtmMountable={true} />
+      </Row>
       <ToolActionRow
         className={"mounted-tool-action-row"}
+        showTitle={true}
         mountedTool={this.mountedTool}
         sensors={this.props.sensors}
         peripherals={this.props.peripherals}
         peripheralValues={this.props.peripheralValues}
+        pins={this.props.bot.hardware.pins}
         botOnline={isBotOnlineFromState(this.props.bot)}
         arduinoBusy={this.props.bot.hardware.informational_settings.busy}
         locked={this.props.bot.hardware.informational_settings.locked} />
@@ -115,13 +113,14 @@ export class RawTools extends React.Component<ToolsProps, ToolsState> {
           .includes(this.state.searchTerm.toLowerCase()))
         .map(toolSlot =>
           <ToolSlotInventoryItem key={toolSlot.uuid}
+            firmwareHardware={this.props.firmwareHardware}
+            preview3D={true}
             hovered={toolSlot.uuid === this.props.hoveredToolSlot}
             dispatch={this.props.dispatch}
             toolSlot={toolSlot}
             isActive={this.props.isActive}
             tools={this.props.tools}
-            noUTM={this.noUTM}
-            toolTransformProps={this.props.toolTransformProps} />)}
+            noUTM={this.noUTM} />)}
     </div>;
 
   Tools = () =>
@@ -141,7 +140,10 @@ export class RawTools extends React.Component<ToolsProps, ToolsState> {
         .filter(tool => tool.body.id)
         .map(tool =>
           <ToolInventoryItem key={tool.uuid}
+            firmwareHardware={this.props.firmwareHardware}
             toolId={tool.body.id}
+            toolType={tool.body.type}
+            utmMountable={tool.body.utm_mountable}
             active={this.props.isActive(tool.body.id)}
             mounted={this.mountedTool?.uuid == tool.uuid}
             toolName={tool.body.name || t("Unnamed")} />)}
@@ -193,7 +195,7 @@ export class RawTools extends React.Component<ToolsProps, ToolsState> {
           placeholder={this.strings.placeholder}
           onChange={searchTerm => this.setState({ searchTerm })} />
       </DesignerPanelTop>
-      <DesignerPanelContent panelName={"tools"}>
+      <ToolPreviewPanel hasTools={hasTools}>
         <EmptyStateWrapper
           notEmpty={hasTools}
           graphic={EmptyStateGraphic.tools}
@@ -230,15 +232,21 @@ export class RawTools extends React.Component<ToolsProps, ToolsState> {
               </PanelSection>}
           </div>
         </EmptyStateWrapper>
-      </DesignerPanelContent>
+      </ToolPreviewPanel>
     </DesignerPanel>;
   }
 }
 
 export const ToolSlotInventoryItem = (props: ToolSlotInventoryItemProps) => {
-  const { x, y, z, id, tool_id, gantry_mounted } = props.toolSlot.body;
-  const toolName = props.tools
-    .filter(tool => tool.body.id == tool_id)[0]?.body.name;
+  const { x, y, z, id, tool_id, mount_stage } = props.toolSlot.body;
+  const tool = props.tools.filter(tool => tool.body.id == tool_id)[0];
+  const toolName = tool?.body.name;
+  const toolType = tool_id
+    ? tool?.body.type
+    : undefined;
+  const slotToolName = tool_id
+    ? toolName
+    : "Empty";
   const navigate = useNavigate();
   return <div
     className={`tool-slot-search-item ${props.hovered ? "hovered" : ""}`}
@@ -254,12 +262,19 @@ export const ToolSlotInventoryItem = (props: ToolSlotInventoryItemProps) => {
     }}
     onMouseEnter={() => props.dispatch(setToolHover(props.toolSlot.uuid))}
     onMouseLeave={() => props.dispatch(setToolHover(undefined))}>
-    <Row className="grid-exp-2">
+    <Row className="grid-exp-3">
       <div className={"tool-slot-search-item-icon"}>
-        <ToolSlotSVG
-          toolSlot={props.toolSlot}
-          toolName={tool_id ? toolName : "Empty"}
-          toolTransformProps={props.toolTransformProps} />
+        {props.preview3D
+          ? <ToolPreviewView toolName={toolName}
+            firmwareHardware={props.firmwareHardware}
+            toolType={toolType}
+            utmMountable={tool?.body.utm_mountable}
+            pulloutDirection={props.toolSlot.body.pullout_direction} />
+          : <ToolSlotSVG
+            toolSlot={props.toolSlot}
+            toolName={slotToolName}
+            toolType={toolType}
+            toolTransformProps={props.toolTransformProps} />}
       </div>
       {props.hideDropdown
         ? <span className={"tool-slot-search-item-name"}>
@@ -278,10 +293,18 @@ export const ToolSlotInventoryItem = (props: ToolSlotInventoryItemProps) => {
             noUTM={props.noUTM}
             isActive={props.isActive}
             filterSelectedTool={false}
-            filterActiveTools={true} />
+            filterActiveTools={true}
+            filterUtmMountable={false} />
         </div>}
       <p className="tool-slot-position">
-        <i>{botPositionLabel({ x, y, z }, { gantryMounted: gantry_mounted })}</i>
+        <i>{botPositionLabel({ x, y, z }, {
+          mountStage: mount_stage,
+          mountOffset: {
+            x: props.toolSlot.body.mount_offset_x ?? 0,
+            y: props.toolSlot.body.mount_offset_y ?? 0,
+            z: props.toolSlot.body.mount_offset_z ?? 0,
+          },
+        })}</i>
       </p>
     </Row>
   </div>;
@@ -292,8 +315,10 @@ const ToolInventoryItem = (props: ToolInventoryItemProps) => {
   const navigate = useNavigate();
   return <div className={"tool-search-item"}
     onClick={() => { navigate(Path.tools(props.toolId)); }}>
-    <Row className="grid-exp-2">
-      <ToolSVG toolName={props.toolName} />
+    <Row className="grid-exp-3">
+      <ToolPreviewView toolName={props.toolName} toolType={props.toolType}
+        firmwareHardware={props.firmwareHardware}
+        utmMountable={props.utmMountable} />
       <p className={"tool-search-item-name"}>{t(props.toolName)}</p>
       <p className="tool-status">
         <i>{props.mounted ? t("mounted") : activeText}</i>
