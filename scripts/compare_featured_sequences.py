@@ -219,6 +219,12 @@ def compare(fixtures, versions, show_diff=False, output=None, color=None):
         output = sys.stdout
     if color is None:
         color = output.isatty()
+
+    def status_label(status):
+        if color:
+            return f"\033[1;33m{status}\033[0m"
+        return status
+
     fixtures = normalize_for_comparison(fixtures)
     counts = {"MATCH": 0, "DIFFERENT": 0, "NO_FIXTURE": 0, "NOT_FEATURED": 0}
     featured_names = set()
@@ -241,7 +247,7 @@ def compare(fixtures, versions, show_diff=False, output=None, color=None):
             detail = "no fixture with this name"
         counts[status] += 1
         print(
-            f"{status}: {name} (version {version_id}) [{detail}]", file=output)
+            f"{status_label(status)}: {name} (version {version_id}) [{detail}]", file=output)
         if show_diff and status == "DIFFERENT":
             for key, value in candidates.items():
                 for line in sequence_diff(value, version, key, version_id):
@@ -259,7 +265,8 @@ def compare(fixtures, versions, show_diff=False, output=None, color=None):
     for key, value in fixtures.items():
         if value["name"].casefold() not in featured_names:
             counts["NOT_FEATURED"] += 1
-            print(f"NOT_FEATURED: {key} ({value['name']})", file=output)
+            print(f"{status_label('NOT_FEATURED')}: {key} ({value['name']})",
+                  file=output)
     print(", ".join(f"{count} {status}" for status, count in counts.items()),
           file=output)
     return int(any(count for status, count in counts.items() if status != "MATCH"))

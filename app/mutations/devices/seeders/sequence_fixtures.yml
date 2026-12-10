@@ -629,7 +629,8 @@
           y = location.y,
           z = location.z + 25,
           grouping = "xy,z",
-          route = "high"
+          route = "high",
+          safe_z = true
         }
         local insertion = resolve_tool_move{
           id = seeder.id,
@@ -742,7 +743,8 @@
           y = location.y,
           z = location.z + 5,
           grouping = "xy,z",
-          route = "high"
+          route = "high",
+          safe_z = true
         }
         local insertion = resolve_tool_move{
           id = seeder.id,
@@ -858,7 +860,8 @@
           y = location.y,
           z = location.z + 25,
           grouping = "xy,z",
-          route = "high"
+          route = "high",
+          safe_z = true
         }
         local insertion = resolve_tool_move{
           id = seeder.id,
@@ -1295,9 +1298,10 @@
           id = soil_sensor.id,
           x = location.x,
           y = location.y,
-          z = safe_z(),
+          z = soil_height(location.x, location.y) + 100,
           grouping = "xy,z",
-          route = "high"
+          route = "high",
+          safe_z = true
         }
         local insertion = resolve_tool_move{
           id = soil_sensor.id,
