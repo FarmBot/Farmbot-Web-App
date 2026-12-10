@@ -1,0 +1,16 @@
+elapsed seconds,fps,loading,averaged,commit sha
+0.023,0.00,true,false,eec181d4a3
+1.041,62.89,true,false,eec181d4a3
+2.474,62.89,true,false,eec181d4a3
+3.516,93.76,true,false,eec181d4a3
+4.534,217.37,true,false,eec181d4a3
+5.542,290.33,false,true,eec181d4a3
+6.554,280.38,false,true,eec181d4a3
+7.560,232.91,false,true,eec181d4a3
+8.570,254.57,false,true,eec181d4a3
+9.581,289.45,false,true,eec181d4a3
+10.591,329.24,false,true,eec181d4a3
+11.598,362.96,false,true,eec181d4a3
+12.607,300.25,false,true,eec181d4a3
+13.614,302.49,false,true,eec181d4a3
+14.621,429.66,false,true,eec181d4a3
