@@ -49,6 +49,7 @@ class RmqConfigWriter
     default_user_tags.management    = true
     default_pass                    = %{admin_password}
     mqtt.allow_anonymous            = false
+    deprecated_features.permit.transient_nonexcl_queues = true
   END
 
   def self.do_render
