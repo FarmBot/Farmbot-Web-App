@@ -191,6 +191,28 @@ describe Api::PointsController do
       expect(json[:tool_id]).to include("Can't find tool")
     end
 
+    Point::POINTER_KINDS.each do |pointer_type|
+      it "rejects foreign tool IDs when creating a #{pointer_type}" do
+        tool = FactoryBot.create(:tool)
+        payload = { pointer_type: pointer_type, x: 0, y: 0, tool_id: tool.id }
+        sign_in user
+        expect do
+          post :create, body: payload.to_json, format: :json
+        end.not_to change(Point, :count)
+        expect(response.status).to eq(422)
+        expect(json[:tool_id]).to include("Can't find tool")
+      end
+
+      it "accepts owned tool IDs when creating a #{pointer_type}" do
+        tool = FactoryBot.create(:tool, device: device)
+        payload = { pointer_type: pointer_type, x: 0, y: 0, tool_id: tool.id }
+        sign_in user
+        post :create, body: payload.to_json, format: :json
+        expect(response.status).to eq(200)
+        expect(Point.find(json[:id]).tool_id).to eq(tool.id)
+      end
+    end
+
     it "gracefully handles PG::ProgramLimitExceeded" do
       absurdly_large_metadata =
         { key: (1..85).to_a.map { |x| SecureRandom.hex }.join }

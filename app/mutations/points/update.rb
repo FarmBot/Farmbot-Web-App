@@ -31,6 +31,7 @@ module Points
     end
 
     def validate
+      validate_tool_id
       prevent_removal_of_in_use_tools
       validate_water_curve_id
       validate_spread_curve_id
@@ -42,6 +43,12 @@ module Points
     end
 
     private
+
+    def validate_tool_id
+      if tool_id && !device.tools.exists?(tool_id)
+        add_error :tool_id, :not_found, Points::Create::BAD_TOOL_ID % tool_id
+      end
+    end
 
     def merged_meta_fields
       @merged_meta_fields ||= (point.meta || {}).merge(meta || {})

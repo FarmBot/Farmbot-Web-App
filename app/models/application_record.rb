@@ -4,8 +4,8 @@ class ApplicationRecord < ActiveRecord::Base
   after_update :maybe_broadcast
   after_destroy :maybe_broadcast
 
-  class << self
-    attr_reader :auto_sync_paused
+  def self.auto_sync_paused
+    (RequestStore.store[:auto_sync_paused] || {})[self]
   end
 
   DONT_BROADCAST = %w[created_at
@@ -35,10 +35,15 @@ class ApplicationRecord < ActiveRecord::Base
   # Perform table operations without triggering
   # echo-ey auto_syncs.
   def self.auto_sync_debounce
-    @auto_sync_paused = true
-    result = yield
-    result.update!(updated_at: Time.now)
-    @auto_sync_paused = false
+    paused_models = RequestStore.store[:auto_sync_paused] ||= {}
+    previously_paused = paused_models[self]
+    paused_models[self] = true
+    begin
+      result = yield
+      result.update!(updated_at: Time.now)
+    ensure
+      paused_models[self] = previously_paused
+    end
     result.broadcast!
     result
   end

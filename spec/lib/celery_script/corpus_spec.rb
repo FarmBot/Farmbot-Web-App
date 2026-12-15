@@ -35,7 +35,7 @@ describe CeleryScript::Corpus do
                                       args: {
                                         location: {
                                           kind: "tool",
-                                          args: { tool_id: FactoryBot.create(:tool).id },
+                                          args: { tool_id: FactoryBot.create(:tool, device: device).id },
                                         },
                                         offset: {
                                           kind: "coordinate",
