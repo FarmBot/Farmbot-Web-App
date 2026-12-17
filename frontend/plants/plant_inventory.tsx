@@ -251,7 +251,14 @@ export class RawPlants
   }
 }
 
-export const Plants = connect(mapStateToProps)(RawPlants);
+export const plantInventoryStateEqual = (next: Everything, previous: Everything) =>
+  next.resources === previous.resources
+  && next.app.plantsPanelState === previous.app.plantsPanelState
+  && next.dispatch === previous.dispatch;
+
+export const Plants = connect(mapStateToProps, undefined, undefined, {
+  areStatesEqual: plantInventoryStateEqual,
+})(RawPlants);
 export default Plants;
 
 export interface PanelSectionProps {

@@ -15,7 +15,6 @@ import {
   getDeviceAccountSettings,
   maybeFindToolById,
   selectAllWeedPointers,
-  selectAllToolSlotPointers,
   maybeGetSequence,
   selectAllLogs,
   selectAllTools,
@@ -157,9 +156,9 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
   const device = deviceAccount.body;
   const mountedToolId = device.mounted_tool_id;
   const mountedTool = maybeFindToolById(props.resources.index, mountedToolId);
-  const mountedToolSlotInfo =
-    selectAllToolSlotPointers(props.resources.index).filter(slot =>
-      slot.body.tool_id == mountedToolId)[0]?.body;
+  const toolSlots = selectToolSlots(props.resources.index);
+  const mountedToolSlotInfo = toolSlots.find(({ toolSlot }) =>
+    toolSlot.body.tool_id == mountedToolId)?.toolSlot.body;
   const firmwareHardware =
     getFwHardwareValue(getFbosConfig(props.resources.index));
   const mountedToolInfo = {
@@ -198,7 +197,7 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     tools: selectTools(props.resources.index),
     sequences: selectSequences(props.resources.index),
     fbosConfig: taggedFbosConfig,
-    toolSlots: selectToolSlots(props.resources.index),
+    toolSlots,
     hoveredPlant,
     plants,
     botLocationData: validBotLocationData(hardware.location_data),

@@ -623,12 +623,15 @@ const threeDDesignerState = (
 
 const reconcileSceneProps = (
   previous: ThreeDGardenMapSceneProps,
+  previousInput: ThreeDGardenMapSceneProps,
   next: ThreeDGardenMapSceneProps,
 ) => {
   const keys = Object.keys(next) as (keyof ThreeDGardenMapSceneProps)[];
   let changed = keys.length != Object.keys(previous).length;
   const entries = keys.map(key => {
-    if (isEqual(previous[key], next[key])) {
+    // A resource refresh can supply equivalent copies. Compare each new
+    // reference once, then reuse the scene's stable value during motion.
+    if (previousInput[key] === next[key] || isEqual(previous[key], next[key])) {
       return [key, previous[key]];
     }
     perfCount(`change.ThreeDGardenMap.${key}`);
@@ -643,10 +646,12 @@ const reconcileSceneProps = (
 const useStableSceneProps = (
   value: ThreeDGardenMapSceneProps,
 ) => {
-  const [stableValue, setStableValue] = React.useState(value);
-  const reconciled = reconcileSceneProps(stableValue, value);
-  if (reconciled != stableValue) {
-    setStableValue(reconciled);
+  const [{ stable, input }, setProps] = React.useState({
+    stable: value, input: value,
+  });
+  const reconciled = reconcileSceneProps(stable, input, value);
+  if (reconciled != stable) {
+    setProps({ stable: reconciled, input: value });
   }
   return reconciled;
 };

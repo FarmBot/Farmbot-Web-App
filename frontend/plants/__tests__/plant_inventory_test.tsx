@@ -5,6 +5,7 @@ import {
   RawPlants as Plants,
   PlantInventoryProps,
   mapStateToProps,
+  plantInventoryStateEqual,
   PanelSection,
   PanelSectionProps,
 } from "../plant_inventory";
@@ -290,6 +291,21 @@ describe("<PlantInventory />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("subscribes to inventory resources, panel state, and dispatch", () => {
+    const state = fakeState();
+    const next = { ...state, bot: fakeState().bot };
+    expect(plantInventoryStateEqual(next, state)).toBeTruthy();
+    expect(plantInventoryStateEqual({
+      ...next, resources: buildResourceIndex([fakePlant()]),
+    }, state)).toBeFalsy();
+    expect(plantInventoryStateEqual({
+      ...next, app: { ...next.app, plantsPanelState: plantsPanelState() },
+    }, state)).toBeFalsy();
+    expect(plantInventoryStateEqual({
+      ...next, dispatch: jest.fn(),
+    }, state)).toBeFalsy();
+  });
+
   it("returns props", () => {
     mockValue = false;
     const state = fakeState();

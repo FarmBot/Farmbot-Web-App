@@ -174,6 +174,17 @@ describe("mapStateToProps()", () => {
     expect(props.mountedToolInfo.name).toEqual("tool");
     expect(props.mountedToolInfo.type).toEqual("seeder");
     expect(props.mountedToolInfo.pulloutDirection).toEqual(1);
+
+    state.bot.hardware.location_data.position.x = 123;
+    const moved = mapStateToProps(state);
+    expect(moved.toolSlots).toBe(props.toolSlots);
+    expect(moved.currentBotLocation?.x).toEqual(123);
+
+    const otherSlot = fakeToolSlot();
+    otherSlot.body.tool_id = tool.body.id;
+    otherSlot.body.pullout_direction = 2;
+    state.resources = buildResourceIndex([tool, otherSlot, device]);
+    expect(mapStateToProps(state).mountedToolInfo.pulloutDirection).toEqual(2);
   });
 
   it("returns visualized sequence body", () => {

@@ -396,6 +396,29 @@ describe("<ThreeDGardenMap />", () => {
     });
   });
 
+  it("reuses equivalent plants during motion and picks up new edits", () => {
+    const p = fakeProps();
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const initial = lastThreeDGardenProps();
+    const plants = cloneDeep(p.plants);
+    const readName = jest.fn(() => p.plants[0].body.name);
+    Object.defineProperty(plants[0].body, "name", { get: readName });
+    const move = (x: number) => rerender(<ThreeDGardenMap {...p}
+      plants={plants} botPosition={{ x, y: 2, z: 3 }} />);
+    move(10);
+    expect(lastThreeDGardenProps().plants).toBe(initial.plants);
+    readName.mockClear();
+    move(20);
+    expect(readName).not.toHaveBeenCalled();
+    expect(lastThreeDGardenProps().threeDPlants).toBe(initial.threeDPlants);
+    expect(lastThreeDGardenProps().addPlantProps.botPosition.x).toEqual(20);
+
+    const edited = cloneDeep(plants);
+    edited[0].body.name = "New label";
+    rerender(<ThreeDGardenMap {...p} plants={edited} />);
+    expect(lastThreeDGardenProps().threeDPlants[0].label).toEqual("New label");
+  });
+
   it("keeps garden config stable across bot position updates", () => {
     const p = fakeProps();
     const { rerender } = render(<ThreeDGardenMap {...p} />);
