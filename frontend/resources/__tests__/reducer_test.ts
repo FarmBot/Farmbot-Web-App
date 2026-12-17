@@ -13,11 +13,12 @@ import { GeneralizedError } from "../actions";
 import { Actions } from "../../constants";
 import { fakeResource } from "../../__test_support__/fake_resource";
 import { emptyState, resourceReducer } from "../reducer";
-import { findByUuid } from "../reducer_support";
+import { findByUuid, joinKindAndId } from "../reducer_support";
+import { selectAllPointGroups } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
 import {
   fakeCurve,
-  fakeFolder, fakePlant, fakeSequence,
+  fakeFolder, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { PlantPointer } from "farmbot/dist/resources/api_resources";
 
@@ -272,15 +273,58 @@ describe("resource reducer", () => {
       .map((kind: ResourceName) => testResourceDestroy(kind));
   });
 
-  it("destroys resources", () => {
-    const state = fakeState().resources;
-    const plant = fakePlant();
-    const action = {
-      type: Actions.BATCH_DESTROY_RESOURCE_OK,
-      payload: [plant],
-    };
-    const newState = resourceReducer(state, action);
-    expect(newState.index.references[plant.uuid]).toEqual(undefined);
+  it("updates group counts and curve usage for an entire grid", () => {
+    const group = fakePointGroup();
+    group.body.criteria.string_eq.pointer_type = ["Plant"];
+    const curve = fakeCurve();
+    curve.body.id = 42;
+    const existing = fakePlant();
+    existing.body.water_curve_id = curve.body.id;
+    const state = buildResourceIndex([curve, existing, group]);
+    const grid = [fakePlant(), fakePlant()];
+    grid.forEach(plant => {
+      plant.body.id = undefined;
+      plant.body.water_curve_id = curve.body.id;
+    });
+    const preview = resourceReducer(state, {
+      type: Actions.BATCH_INIT, payload: grid,
+    });
+    expect(selectAllPointGroups(preview.index)[0].body.member_count).toEqual(3);
+    const usage = preview.index.inUse["Curve.Point"][curve.uuid];
+    grid.forEach(plant => {
+      expect(usage?.[plant.uuid]).toBeTruthy();
+      expect(preview.index.byKind.Point[plant.uuid]).toEqual(plant.uuid);
+    });
+
+    const cancelled = resourceReducer(preview, {
+      type: Actions.BATCH_DESTROY_RESOURCE_OK, payload: grid,
+    });
+    expect(selectAllPointGroups(cancelled.index)[0].body.member_count).toEqual(1);
+    expect(cancelled.index.inUse["Curve.Point"][curve.uuid])
+      .toEqual({ [existing.uuid]: true });
+    expect(cancelled.index.references[existing.uuid]).toEqual(existing);
+    grid.forEach(plant => {
+      expect(cancelled.index.all[plant.uuid]).toBeUndefined();
+      expect(cancelled.index.byKind.Point[plant.uuid]).toBeUndefined();
+      expect(cancelled.index.references[plant.uuid]).toBeUndefined();
+    });
+  });
+
+  it("runs each index update in a mixed batch", () => {
+    const folder = fakeFolder({ id: 402 });
+    const draft = fakeFolder({ id: undefined });
+    const weed = fakeWeed();
+    const group = fakePointGroup();
+    group.body.criteria.string_eq.pointer_type = ["Weed"];
+    const added = resourceReducer(buildResourceIndex([group]), {
+      type: Actions.BATCH_INIT, payload: [folder, draft, weed],
+    });
+    const { index } = added;
+    expect(index.references[draft.uuid]).toEqual(draft);
+    expect(index.sequenceFolders.folders.folders.map(f => f.id)).toEqual([402]);
+    const key = joinKindAndId("Point", weed.body.id);
+    expect(index.byKindAndId[key]).toEqual(weed.uuid);
+    expect(selectAllPointGroups(index)[0].body.member_count).toEqual(1);
   });
 
   it("toggles folder open state", () => {

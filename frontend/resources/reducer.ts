@@ -187,12 +187,13 @@ export const resourceReducer =
       return s;
     })
     .add<TaggedResource[]>(Actions.BATCH_INIT, (s, { payload }) => {
-      return payload.reduce((state, resource) => {
-        return initResourceReducer(state, {
-          type: Actions.INIT_RESOURCE,
-          payload: resource
-        });
-      }, s);
+      // Rebuild point groups and curve usage once for the whole grid.
+      if (payload.every(resource => resource.kind === "Point")) {
+        indexUpsert(s.index, payload, "ongoing");
+      } else {
+        payload.forEach(resource => indexUpsert(s.index, [resource], "ongoing"));
+      }
+      return s;
     })
     .add<{ id: number }>(Actions.FOLDER_TOGGLE, (s, { payload }) => {
       const { localMetaAttributes } = s.index.sequenceFolders;
