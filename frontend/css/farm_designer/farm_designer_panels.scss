@@ -503,6 +503,16 @@
   }
 }
 
+.weed-item-icon::before {
+  content: "";
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  background: radial-gradient(closest-side, currentcolor 90%, transparent);
+  forced-color-adjust: none;
+  opacity: 0.125;
+}
+
 .weed-item-icon,
 .group-item-icon {
   display: inline-block;

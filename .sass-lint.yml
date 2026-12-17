@@ -57,6 +57,7 @@ rules:
         - line-gap-override
         - text-underline-offset
         - scrollbar-width
+        - forced-color-adjust
   hex-notation:
     - 2
     -
