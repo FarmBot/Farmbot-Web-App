@@ -59,6 +59,21 @@ describe("<NavLinks />", () => {
     return link;
   };
 
+  it("shows titles and the active panel for the current route", () => {
+    const p = fakeProps();
+    p.designer.panelOpen = true;
+    location.pathname = Path.mock(Path.plants());
+    const { container, rerender } = render(<NavLinks {...p} />);
+    expect(container.querySelector("a.active img")).toHaveAttribute(
+      "title", "Plants");
+    location.pathname = Path.mock(Path.weeds());
+    rerender(<NavLinks {...p} />);
+    expect(container.querySelector("a.active img")).toHaveAttribute(
+      "title", "Weeds");
+    expect(container.querySelector("a.active .nav-link-text"))
+      .toHaveAttribute("data-title", "Weeds");
+  });
+
   it("toggles the mobile nav menu", () => {
     const p = fakeProps();
     p.alertCount = 0;

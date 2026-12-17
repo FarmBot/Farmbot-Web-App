@@ -196,6 +196,8 @@ export const getPanelPath = (panel: Panel) => {
 };
 
 interface NavTabProps {
+  titles: Record<Panel, string>;
+  active: Tabs | undefined;
   panel: Panel;
   dispatch: Function;
   designer: DesignerState;
@@ -214,7 +216,7 @@ export const clearGridPlanting = (
 
 const NavTab = (props: NavTabProps) => {
   const { panel, dispatch, designer } = props;
-  const isActive = getCurrentPanel(designer) === panel;
+  const isActive = props.active === panel;
   return <Link id={PANEL_SLUG[panel]}
     to={isActive ? Path.designer() : getPanelPath(panel)}
     style={{ flex: 0.3 }}
@@ -225,7 +227,7 @@ const NavTab = (props: NavTabProps) => {
     className={isActive ? "active" : ""}>
     <img width={35} height={30}
       src={TAB_ICON[panel]}
-      title={PANEL_TITLE()[panel]} />
+      title={props.titles[panel]} />
   </Link>;
 };
 
@@ -279,14 +281,16 @@ export class DesignerNavTabs
   render() {
     const hidden = this.props.hidden ? "hidden" : "";
     const { dispatch, designer } = this.props;
-    const common = { dispatch, designer };
+    const active = getCurrentPanel(designer);
+    const titles = PANEL_TITLE();
+    const common = { dispatch, designer, active, titles };
     return <div className={`panel-nav ${hidden}`}>
       {!this.state.atEnd && <div className={"scroll-indicator"} />}
       <div className={"panel-tabs"} onScroll={this.updateScroll}>
         <Link id={Panel.Map}
           to={Path.designer()}
           style={{ flex: 0.3 }}
-          className={getCurrentPanel(this.props.designer) === Panel.Map
+          className={active === Panel.Map
             ? "active"
             : ""}
           onClick={() => {
@@ -295,7 +299,7 @@ export class DesignerNavTabs
           }}>
           <img width={35} height={30}
             src={FilePath.icon(Icon.map)}
-            title={PANEL_TITLE()[Panel.Map]} />
+            title={titles[Panel.Map]} />
         </Link>
         <NavTab {...common} panel={Panel.Plants} />
         <NavTab {...common} panel={Panel.Weeds} />
