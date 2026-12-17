@@ -39,6 +39,22 @@ interface LuaResult {
   returnValue: unknown;
 }
 
+// Share only the compiled helpers. Each run gets its own Lua state and globals.
+let helperBytecode: Uint8Array | undefined;
+const loadHelpers = (L: unknown) => {
+  if (helperBytecode) {
+    lauxlib.luaL_loadstring(L, helperBytecode);
+    return;
+  }
+  lauxlib.luaL_loadstring(L, to_luastring(LUA_HELPERS));
+  const bytes: number[] = [];
+  lua.lua_dump(L, (_: unknown, chunk: Uint8Array) => {
+    for (const byte of chunk) { bytes.push(byte); }
+    return 0;
+  }, undefined, false);
+  helperBytecode = new Uint8Array(bytes);
+};
+
 export const executeLua =
   (
     depth: number,
@@ -700,7 +716,7 @@ export const executeLua =
     });
     lua.lua_setfield(L, envIndex, to_luastring("read_status"));
 
-    lauxlib.luaL_loadstring(L, to_luastring(LUA_HELPERS));
+    loadHelpers(L);
     lua.lua_pushvalue(L, -2);
     lua.lua_setupvalue(L, -2, 1);
     lua.lua_pcall(L, 0, 0, 0);

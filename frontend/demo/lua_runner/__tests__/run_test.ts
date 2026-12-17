@@ -191,6 +191,21 @@ describe("Lua return values", () => {
       });
   });
 
+  it("binds helpers to each script's own globals and position", () => {
+    const run = (code: string, x: number) =>
+      executeLua(0, code, [], { x, y: 0, z: 0 });
+    expect(run(`wait = function() wait_ms(75) end
+      wait(20)
+      return get_position("x")`, 100)).toEqual({
+      actions: [{ type: "wait_ms", args: [75] }],
+      returnValue: 100,
+    });
+    expect(run('wait(20)\nreturn get_position("x")', 200)).toEqual({
+      actions: [{ type: "wait_ms", args: [20] }],
+      returnValue: 200,
+    });
+  });
+
   it.each([
     ["2 + 3", 5],
     ["return 2 + 3", 5],
