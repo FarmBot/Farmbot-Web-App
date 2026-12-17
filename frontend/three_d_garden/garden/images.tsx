@@ -142,7 +142,9 @@ const photoLayerKey = (props: ImageTextureProps) => {
   const designer = props.addPlantProps?.designer;
   return [
     designer?.hiddenImages.join(","),
-    designer?.shownImages.join(","),
+    designer?.hideUnShownImages || designer?.alwaysHighlightImage
+      ? designer.shownImages.join(",")
+      : undefined,
     designer?.hideUnShownImages,
     designer?.alwaysHighlightImage,
     designer?.showPhotoImages,

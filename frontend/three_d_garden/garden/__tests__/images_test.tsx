@@ -397,6 +397,26 @@ describe("<ImageTexture />", () => {
     expect(getImageTextureKey(p)).not.toEqual(key);
   });
 
+  it("uses the selected photos in the texture key only for map overrides", () => {
+    const p = fakeProps();
+    p.addPlantProps = fakeAddPlantProps();
+    const { designer } = p.addPlantProps;
+    const key = getImageTextureKey(p);
+    designer.shownImages = [1];
+    expect(getImageTextureKey(p)).toEqual(key);
+
+    designer.alwaysHighlightImage = true;
+    const highlighted = getImageTextureKey(p);
+    designer.shownImages = [2];
+    expect(getImageTextureKey(p)).not.toEqual(highlighted);
+
+    designer.alwaysHighlightImage = false;
+    designer.hideUnShownImages = true;
+    const filtered = getImageTextureKey(p);
+    designer.shownImages = [];
+    expect(getImageTextureKey(p)).not.toEqual(filtered);
+  });
+
   it("changes texture key when image processing finishes", () => {
     const p = fakeProps();
     const image = fakeImage();
