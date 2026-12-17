@@ -1,7 +1,7 @@
 import React from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
-  BufferAttribute, BufferGeometry, EdgesGeometry, InstancedBufferGeometry,
+  BufferAttribute, BufferGeometry, InstancedBufferGeometry,
   InstancedMesh, LineBasicMaterial, LineSegments, Material, Matrix4, Mesh,
   MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, Object3D, Scene,
   TubeGeometry,
@@ -9,6 +9,7 @@ import {
 import {
   createModelEdgeBatch, type EdgePart, syncEdgeStyle,
 } from "./model_edge_batches";
+import { modelCreases } from "./model_creases";
 import { SECTION_CLIPPING_EXEMPT } from "./section";
 import {
   configureTubeSilhouette, createTubeSilhouette, mergedTubeParts,
@@ -22,7 +23,7 @@ const ASSEMBLIES = new Set([
 ]);
 
 interface EdgeGeometry {
-  geometry: EdgesGeometry;
+  geometry: BufferGeometry;
   references: number;
 }
 
@@ -42,7 +43,7 @@ const acquireGeometry = (source: BufferGeometry) => {
     cached.references++;
     return cached.geometry;
   }
-  const geometry = new EdgesGeometry(creaseSource(source), EDGE_ANGLE);
+  const geometry = modelCreases(creaseSource(source), EDGE_ANGLE);
   geometryCache.set(source, { geometry, references: 1 });
   return geometry;
 };
@@ -77,7 +78,7 @@ const createLines = (geometry: BufferGeometry) => {
   return lines;
 };
 
-const createInstanceLines = (source: EdgesGeometry, mesh: InstancedMesh) => {
+const createInstanceLines = (source: BufferGeometry, mesh: InstancedMesh) => {
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute("position", source.getAttribute("position").clone());
   const lines = createLines(geometry);
