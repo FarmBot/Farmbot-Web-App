@@ -200,9 +200,6 @@ describe("3D load progress", () => {
       <button onClick={() => progress.markStep("grid")}>
         mark grid
       </button>
-      <button onClick={() => progress.markStep("plants")}>
-        mark plants
-      </button>
       <button onClick={() => progress.markStep("farmbot")}>
         mark FarmBot
       </button>
@@ -260,7 +257,7 @@ describe("3D load progress", () => {
     jest.useRealTimers();
   });
 
-  it("allows steps as soon as their dependencies are ready", () => {
+  it("reveals the grid, plant layers and FarmBot together on the bed", () => {
     render(<ProgressHarness />);
 
     fireEvent.click(screen.getByText("mark environment"));
@@ -273,23 +270,29 @@ describe("3D load progress", () => {
 
     fireEvent.click(screen.getByText("mark bed"));
     expect(screen.getByTestId("grid-allowed").textContent).toEqual("true");
-    expect(screen.getByTestId("plants-allowed").textContent).toEqual("false");
-    expect(screen.getByTestId("weeds-allowed").textContent).toEqual("false");
-    expect(screen.getByTestId("points-allowed").textContent).toEqual("false");
-    expect(screen.getByTestId("farmbot-allowed").textContent).toEqual("false");
-
-    fireEvent.click(screen.getByText("mark grid"));
     expect(screen.getByTestId("plants-allowed").textContent).toEqual("true");
     expect(screen.getByTestId("weeds-allowed").textContent).toEqual("true");
     expect(screen.getByTestId("points-allowed").textContent).toEqual("true");
     expect(screen.getByTestId("farmbot-allowed").textContent).toEqual("true");
     expect(screen.getByTestId("details-allowed").textContent).toEqual("false");
 
-    fireEvent.click(screen.getByText("mark plants"));
+    expect(screen.getByTestId("current-step").textContent).toEqual("grid");
+  });
+
+  it.each([
+    ["grid", "FarmBot"],
+    ["FarmBot", "grid"],
+  ])("allows details once %s and then %s finish", (first, second) => {
+    render(<ProgressHarness />);
+    fireEvent.click(screen.getByText("mark environment"));
+    fireEvent.click(screen.getByText("mark bed"));
+    fireEvent.click(screen.getByText("mark " + first));
     expect(screen.getByTestId("details-allowed").textContent).toEqual("false");
 
-    fireEvent.click(screen.getByText("mark FarmBot"));
+    fireEvent.click(screen.getByText("mark " + second));
     expect(screen.getByTestId("details-allowed").textContent).toEqual("true");
+    expect(screen.getByTestId("progress").textContent).toEqual("50");
+    expect(screen.getByTestId("current-step").textContent).toEqual("plants");
   });
 
   it("marks one step ready", () => {

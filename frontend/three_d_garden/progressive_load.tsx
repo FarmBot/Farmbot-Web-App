@@ -30,11 +30,11 @@ export const THREE_D_LOAD_STEP_DEPENDENCIES: StepDependencies = {
   environment: [],
   bed: ["environment"],
   grid: ["bed"],
-  plants: ["grid"],
-  weeds: ["grid"],
-  points: ["grid"],
-  farmbot: ["grid"],
-  details: ["farmbot"],
+  plants: ["bed"],
+  weeds: ["bed"],
+  points: ["bed"],
+  farmbot: ["bed"],
+  details: ["grid", "farmbot"],
 };
 
 interface ReadyAction {
