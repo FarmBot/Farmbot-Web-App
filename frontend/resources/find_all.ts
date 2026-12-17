@@ -1,19 +1,23 @@
-import { TaggedResource } from "farmbot/dist/resources/tagged_resource";
+import { TaggedResource, TaggedPoint } from "farmbot";
 import { ResourceIndex } from "./interfaces";
 import { isTaggedResource } from "./tagged_resources";
+import { assertUuid } from "./util";
 import { sortResourcesById } from "../util/util";
 
-/** Finds all resource where the `kind` attribute is equal to `kind` parameter.
- * Also performs basic runtime schema checks. */
+/** Check each resource once and sort only the matching results. */
 export function findAll<T extends TaggedResource>(
-  index: ResourceIndex, kind: T["kind"]): T[] {
+  index: ResourceIndex, kind: T["kind"],
+  pointerType?: T extends TaggedPoint ? T["body"]["pointer_type"] : never,
+): T[] {
   const results: T[] = [];
-
-  Object.keys(index.byKind[kind]).map(function (uuid) {
+  for (const uuid of Object.keys(index.byKind[kind])) {
     const item = index.references[uuid];
-    if (item && isTaggedResource(item) && (item.kind === kind)) {
-      results.push(item as T);
+    if (!item || !isTaggedResource(item) || item.kind !== kind) { continue; }
+    if (pointerType && item.kind === "Point") {
+      assertUuid(kind, item.uuid);
+      if (item.body.pointer_type !== pointerType) { continue; }
     }
-  });
+    results.push(item as T);
+  }
   return sortResourcesById(results);
 }

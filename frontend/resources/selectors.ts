@@ -11,16 +11,13 @@ import {
   TaggedWeedPointer,
 } from "farmbot";
 import {
-  isTaggedPlantPointer,
-  isTaggedGenericPointer,
   isTaggedRegimen,
   isTaggedSequence,
   isTaggedToolSlotPointer,
   sanityCheck,
-  isTaggedWeedPointer,
 } from "./tagged_resources";
 import { betterCompact, bail } from "../util";
-import { selectAllPoints, selectAllActivePoints } from "./selectors_by_kind";
+import { findAll } from "./find_all";
 import { assertUuid } from "./util";
 import { joinKindAndId } from "./join_kind_and_id";
 import { getWebAppConfig } from "./getters";
@@ -71,32 +68,17 @@ export function findPointerByTypeAndId(index: ResourceIndex,
   }
 }
 
-export function selectAllGenericPointers(index: ResourceIndex):
-  TaggedGenericPointer[] {
-  const genericPointers = selectAllPoints(index)
-    .map(p => isTaggedGenericPointer(p) ? p : undefined);
-  return betterCompact(genericPointers);
-}
+export const selectAllGenericPointers = (index: ResourceIndex) =>
+  findAll<TaggedGenericPointer>(index, "Point", "GenericPointer");
 
-export function selectAllWeedPointers(index: ResourceIndex):
-  TaggedWeedPointer[] {
-  const weedPointers = selectAllPoints(index)
-    .map(p => isTaggedWeedPointer(p) ? p : undefined);
-  return betterCompact(weedPointers);
-}
+export const selectAllWeedPointers = (index: ResourceIndex) =>
+  findAll<TaggedWeedPointer>(index, "Point", "Weed");
 
-export function selectAllPlantPointers(index: ResourceIndex): TaggedPlantPointer[] {
-  const plantPointers = selectAllActivePoints(index)
-    .map(p => isTaggedPlantPointer(p) ? p : undefined);
-  return betterCompact(plantPointers);
-}
+export const selectAllPlantPointers = (index: ResourceIndex) =>
+  findAll<TaggedPlantPointer>(index, "Point", "Plant");
 
-export function selectAllToolSlotPointers(index: ResourceIndex):
-  TaggedToolSlotPointer[] {
-  const toolSlotPointers = selectAllActivePoints(index)
-    .map(p => isTaggedToolSlotPointer(p) ? p : undefined);
-  return betterCompact(toolSlotPointers);
-}
+export const selectAllToolSlotPointers = (index: ResourceIndex) =>
+  findAll<TaggedToolSlotPointer>(index, "Point", "ToolSlot");
 
 export function selectCurrentToolSlot(index: ResourceIndex, uuid: string) {
   const x = index.references[uuid];

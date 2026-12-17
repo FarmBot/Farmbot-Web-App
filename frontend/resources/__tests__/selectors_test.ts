@@ -7,6 +7,7 @@ import { saveOK } from "../actions";
 import { hasId, arrayUnwrap } from "../util";
 import {
   fakeWebcamFeed, fakeSequence, fakeToolSlot, fakeUser, fakeWizardStepResult,
+  fakePlant, fakePoint, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { resourceReducer, emptyState } from "../reducer";
 import { resourceReady, newTaggedResource } from "../../sync/actions";
@@ -151,6 +152,28 @@ describe("findPointerByTypeAndId()", () => {
   it("throws error", () => {
     const find = () => Selector.findPointerByTypeAndId(fakeIndex, "Other", 0);
     expect(find).toThrow("Tried to fetch bad point Other 0");
+  });
+});
+
+describe("point selectors", () => {
+  it("selects each pointer type in ID order with unsaved points last", () => {
+    const first = fakePlant();
+    const second = fakePlant();
+    const unsaved = fakePlant();
+    unsaved.body.id = undefined;
+    const weed = fakeWeed();
+    const point = fakePoint();
+    const slot = fakeToolSlot();
+    const { index } = buildResourceIndex([
+      unsaved, weed, second, point, slot, first,
+    ]);
+    expect(Selector.selectAllPlantPointers(index)).toEqual([
+      first, second, unsaved,
+    ]);
+    expect(Selector.selectAllGenericPointers(index)).toEqual([point]);
+    expect(Selector.selectAllWeedPointers(index)).toEqual([weed]);
+    expect(Selector.selectAllToolSlotPointers(index)).toEqual([slot]);
+    expect(Selector.selectAllPoints(index)).toHaveLength(6);
   });
 });
 
