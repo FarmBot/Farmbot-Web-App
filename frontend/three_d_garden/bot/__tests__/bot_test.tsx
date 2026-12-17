@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { Extrude, Trail, Tube, useGLTF } from "@react-three/drei";
+import { Extrude, Tube, useGLTF } from "@react-three/drei";
+import { ToolTrail } from "../components/tool_trail";
 import {
   Bot, clearBotShapeCache, FarmbotModelProps,
   applyBotKinematicFrame,
@@ -785,6 +786,7 @@ describe("<Bot />", () => {
     p.config.trail = true;
     p.config.waterFlow = false;
     const wrapper = createRenderer(<Bot {...p} />);
+    const trail = wrapper.root.findByType(ToolTrail);
 
     actRenderer(() => {
       wrapper.update(<Bot
@@ -792,8 +794,7 @@ describe("<Bot />", () => {
         config={{ ...p.config, waterFlow: true }} />);
     });
 
-    expect(wrapper.root.findAll(node => node.props.className == "trail"))
-      .toHaveLength(1);
+    expect(wrapper.root.findByType(ToolTrail)).toBe(trail);
     unmountRenderer(wrapper);
   });
 
@@ -801,7 +802,7 @@ describe("<Bot />", () => {
     const p = fakeProps();
     p.config.trail = true;
     const wrapper = createRenderer(<Bot {...p} />);
-    const trail = wrapper.root.findByType(Trail);
+    const trail = wrapper.root.findByType(ToolTrail);
     const expectedPosition = getBotKinematics(
       p.config,
       p.configPosition,
@@ -822,7 +823,7 @@ describe("<Bot />", () => {
       scaled_encoders: { x: undefined, y: undefined, z: undefined },
     };
     const wrapper = createRenderer(<Bot {...p} />);
-    expect(wrapper.root.findByType(Trail).props.color).toEqual("yellow");
+    expect(wrapper.root.findByType(ToolTrail).props.color).toEqual("yellow");
     unmountRenderer(wrapper);
   });
 

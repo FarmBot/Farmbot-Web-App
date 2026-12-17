@@ -52,13 +52,13 @@ describe("<ZAxisAssembly />", () => {
     const findUtm = () => container.querySelector("[name='UTM']");
     const utm = findUtm();
     expect(utm).toBeTruthy();
-    expect(container.querySelector(".trail")).toBeNull();
+    expect(container.querySelector("[name=tool-trail]")).toBeNull();
     rerender(<ZAxisAssembly {...p} trailReady={true} />);
-    expect(container.querySelector(".trail")).toBeTruthy();
+    expect(container.querySelector("[name=tool-trail]")).toBeTruthy();
     expect(findUtm()).toBe(utm);
     rerender(<ZAxisAssembly {...p} trailReady={true}
       config={{ ...p.config, trail: false }} />);
-    expect(container.querySelector(".trail")).toBeNull();
+    expect(container.querySelector("[name=tool-trail]")).toBeNull();
     expect(findUtm()).toBe(utm);
   });
 

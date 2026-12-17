@@ -1,7 +1,7 @@
 import React from "react";
 import * as THREE from "three";
 import { ThreeEvent } from "@react-three/fiber";
-import { Cylinder, Extrude, Trail, useGLTF } from "@react-three/drei";
+import { Cylinder, Extrude, useGLTF } from "@react-three/drei";
 import { DoubleSide, RepeatWrapping, Shape } from "three";
 import type { GLTF } from "three-stdlib";
 import { Config, PositionConfig } from "../../config";
@@ -26,6 +26,7 @@ import { NativeJogEncoderData } from "../native_jog_controls";
 import { Mode } from "../../../farm_designer/map/interfaces";
 import { getMode } from "../../../farm_designer/map/util";
 import { EXTRUSION_WIDTH, UTM_RADIUS } from "./constants";
+import { ToolTrail } from "../components/tool_trail";
 import { Highlight } from "../../elements";
 import { useToolMaterials } from "../tool_hardware";
 import { letteredToolGeometry } from "../tool_lettering";
@@ -289,19 +290,10 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
       version={version}
       zGantryOffset={zGantryOffset} />}
     {utmComponent}
-    {/* Drei rebuilds the trail material when its children change.
-        The target already follows the tool mount. */}
     {props.trailReady && trail &&
-      <Trail
-        target={props.trailTarget}
-        width={perspective ? 500 : 0.1}
-        attenuation={t => Math.pow(t, 3)}
-        color={config.motorLoad ? indicatorColor(motorLoad) : "red"}
-        length={100}
-        decay={0.5}
-        local={false}
-        stride={0}
-        interval={1} />}
+      <ToolTrail target={props.trailTarget}
+        perspective={perspective}
+        color={config.motorLoad ? indicatorColor(motorLoad) : "red"} />}
   </Group>;
 };
 

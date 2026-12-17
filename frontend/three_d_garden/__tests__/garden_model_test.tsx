@@ -2268,7 +2268,8 @@ describe("<GardenModel />", () => {
       });
       try {
         const { container, unmount } = render(<GardenModel {...p} />);
-        await waitFor(() => expect(container.querySelector(".trail")).toBeTruthy());
+        await waitFor(() =>
+          expect(container.querySelector("[name=tool-trail]")).toBeTruthy());
         tick();
         expect(state.gl.compile).not.toHaveBeenCalled();
         if (unmountEarly) { unmount(); }
