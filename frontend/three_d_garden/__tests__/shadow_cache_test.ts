@@ -1,7 +1,7 @@
 import {
   BoxGeometry, DirectionalLight, Group, InstancedMesh, InterleavedBuffer,
   InterleavedBufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene,
-  SpotLight, WebGLRenderer, WebGLRenderTarget,
+  Plane, SpotLight, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from "three";
 import { setupGardenRenderer } from "../shadow_cache";
 
@@ -62,7 +62,7 @@ describe("setupGardenRenderer()", () => {
     check(() => mesh.visible = false);
   });
 
-  it("includes instanced casters, interleaved buffers and section cuts", () => {
+  it("includes instanced casters and interleaved buffers", () => {
     const { frame, scene, mesh } = setup();
     const caster = new InstancedMesh(mesh.geometry, [mesh.material], 2);
     caster.castShadow = true;
@@ -76,12 +76,33 @@ describe("setupGardenRenderer()", () => {
     expect(frame()).toEqual([true, true]);
     data.needsUpdate = true;
     expect(frame()).toEqual([true, true]);
+  });
+
+  it("updates clipped shadows when the cut or clipping mode changes", () => {
+    const { frame, mesh } = setup();
+    const refresh = () => {
+      expect(frame()).toEqual([true, true]);
+      expect(frame()).toEqual([false, false]);
+    };
     mesh.material.clipShadows = true;
-    expect(frame()).toEqual([true, true]);
-    expect(frame()).toEqual([true, true]);
-    mesh.material.clipShadows = false;
-    expect(frame()).toEqual([true, true]);
+    refresh();
+    const near = new Plane(new Vector3(1, 0, 0), 50);
+    mesh.material.clippingPlanes = [near];
+    refresh();
+    near.constant = 100;
+    refresh();
+    near.normal.set(0, 1, 0);
+    refresh();
+    mesh.material.clippingPlanes = [near.clone()];
     expect(frame()).toEqual([false, false]);
+    mesh.material.clippingPlanes.push(near.clone().negate());
+    refresh();
+    mesh.material.clippingPlanes[1].constant++;
+    refresh();
+    mesh.material.clipIntersection = true;
+    refresh();
+    mesh.material.clipShadows = false;
+    refresh();
   });
 
   it("respects preview passes and refreshes when shadows resume", () => {

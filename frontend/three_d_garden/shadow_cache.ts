@@ -1,7 +1,7 @@
 import type { RootState } from "@react-three/fiber";
 import {
   DirectionalLight, InstancedMesh, InterleavedBufferAttribute, Material, Mesh,
-  Object3D, SpotLight,
+  Object3D, Plane, SpotLight,
 } from "three";
 
 // Three has updated world matrices by the time onBeforeRender runs. Compare
@@ -18,6 +18,12 @@ export const setupGardenRenderer = (
     if (previous[index] !== value) { dirty = true; }
     previous[index++] = value;
   };
+  const trackPlane = (plane: Plane) => {
+    track(plane.normal.x);
+    track(plane.normal.y);
+    track(plane.normal.z);
+    track(plane.constant);
+  };
   const trackMaterial = (material: Material) => {
     track(material);
     track(material.version);
@@ -26,7 +32,11 @@ export const setupGardenRenderer = (
     track(material.shadowSide);
     track(material.clipShadows);
     // Section planes can move without changing the material version.
-    if (material.clipShadows) { dirty = true; }
+    if (material.clipShadows) {
+      track(material.clipIntersection);
+      track(material.clippingPlanes?.length);
+      material.clippingPlanes?.forEach(trackPlane);
+    }
   };
   const visit = (object: Object3D) => {
     // Variance shadow maps include receivers in the depth pass.
