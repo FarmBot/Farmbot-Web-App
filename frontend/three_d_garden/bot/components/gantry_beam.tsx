@@ -126,9 +126,14 @@ interface LightStripProps {
 
 const LightStrip = (props: LightStripProps) => {
   const SPACING = 300;
+  const offsets = range(0, props.width, SPACING);
+  // Each shadow map renders the garden again. Keep all LEDs lit and
+  // distribute up to four shadow maps along the beam.
+  const shadowStride = Math.ceil(offsets.length / 4);
   return <Group name={"gantry-beam-light-strip"} position={[10, 0, 0]}>
-    {range(0, props.width, SPACING).map(yOffset =>
-      <Light key={yOffset} yOffset={yOffset + SPACING / 2} debug={props.debug} />)}
+    {offsets.map((yOffset, index) =>
+      <Light key={yOffset} yOffset={yOffset + SPACING / 2}
+        debug={props.debug} castShadow={index % shadowStride == 0} />)}
     {props.ledsUnderBeam && <Cylinder
       args={[7, 7, props.width - 2]}
       position={[0, 0, props.width / 2 - 1]}
@@ -145,7 +150,11 @@ export const EMISSIVE_PROPS = {
   shininess: 200,
 };
 
-const Light = ({ yOffset, debug }: { yOffset: number, debug: boolean }) => {
+const Light = ({ yOffset, debug, castShadow }: {
+  yOffset: number;
+  debug: boolean;
+  castShadow: boolean;
+}) => {
   // eslint-disable-next-line no-null/no-null
   const lightRef = React.useRef<ThreeSpotLight>(null!);
   const helperRef = useHelper(
@@ -176,5 +185,5 @@ const Light = ({ yOffset, debug }: { yOffset: number, debug: boolean }) => {
     distance={10000}
     decay={0}
     angle={Math.PI / 6}
-    castShadow={true} />;
+    castShadow={castShadow} />;
 };
