@@ -2,19 +2,22 @@ import { SphereGeometry, TorusGeometry } from "three";
 import {
   MARKER_SPHERE_SEGMENTS,
   RADIUS_TORUS_SEGMENTS,
-  SPREAD_SPHERE_SEGMENTS,
+  SPREAD_LEVELS,
 } from "../geometry_detail";
 
 const triangleCount = (geometry: SphereGeometry | TorusGeometry) =>
   (geometry.index?.count || 0) / 3;
 
 describe("3D garden geometry detail", () => {
-  it("keeps the full spread diameter on each axis with 360 triangles", () => {
-    const spread = new SphereGeometry(1, ...SPREAD_SPHERE_SEGMENTS);
-    spread.computeBoundingBox();
-    expect(spread.boundingBox?.min.toArray()).toEqual([-1, -1, -1]);
-    expect(spread.boundingBox?.max.toArray()).toEqual([1, 1, 1]);
-    expect(triangleCount(spread)).toEqual(360);
+  it("keeps the full diameter at each spread detail level", () => {
+    const counts = SPREAD_LEVELS.map(({ segments }) => {
+      const spread = new SphereGeometry(1, ...segments);
+      spread.computeBoundingBox();
+      expect(spread.boundingBox?.min.toArray()).toEqual([-1, -1, -1]);
+      expect(spread.boundingBox?.max.toArray()).toEqual([1, 1, 1]);
+      return triangleCount(spread);
+    });
+    expect(counts).toEqual([48, 120, 360, 960]);
   });
 
   it("uses 224 triangles per marker", () => {

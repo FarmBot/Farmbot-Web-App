@@ -19,7 +19,7 @@ import { useFrame } from "@react-three/fiber";
 import * as reactSpring from "@react-spring/three";
 import {
   DoubleSide,
-  Quaternion,
+  Matrix4, PerspectiveCamera,
   WebGLProgramParametersWithUniforms,
 } from "three";
 import { Mode } from "../../../farm_designer/map/interfaces";
@@ -30,8 +30,17 @@ import {
   unmountRenderer,
 } from "../../../__test_support__/test_renderer";
 
+const farView = () => {
+  const camera = new PerspectiveCamera();
+  camera.position.z = 100000;
+  return { camera, size: { height: 600 } };
+};
+
 interface MockRef {
   current: {
+    count?: number;
+    matrixWorld?: Matrix4;
+    updateWorldMatrix?: Function;
     setMatrixAt?: Function;
     setColorAt?: Function;
     instanceMatrix?: { needsUpdate: boolean };
@@ -51,6 +60,8 @@ const actualUseRef = jest.requireActual("react")
 let getModeSpy: jest.SpyInstance;
 
 const buildMeshRef = (): MockRef["current"] => ({
+  matrixWorld: new Matrix4(),
+  updateWorldMatrix: jest.fn(),
   setMatrixAt: jest.fn(),
   setColorAt: jest.fn(),
   instanceMatrix: { needsUpdate: false },
@@ -177,16 +188,13 @@ describe("<ThreeDPlantLabel />", () => {
 });
 
 describe("<ThreeDPlantSpread />", () => {
+  let createRefSpy: jest.SpyInstance;
   beforeEach(() => {
-    reactUseRefSpy = jest.spyOn(React, "useRef")
-      .mockImplementation((initialValue?: unknown) => {
-        const nextRef = actualUseRef(initialValue);
-        const queuedRef = refQueue.shift();
-        if (queuedRef) {
-          (nextRef as MockRef).current = queuedRef.current;
-        }
-        allRefs.push(nextRef as MockRef);
-        return nextRef;
+    createRefSpy = jest.spyOn(React, "createRef")
+      .mockImplementation(() => {
+        const ref = refQueue.shift() || { current: undefined };
+        allRefs.push(ref);
+        return ref;
       });
     const actualUseImperativeHandle = jest.requireActual("react")
       .useImperativeHandle as typeof React.useImperativeHandle;
@@ -197,16 +205,15 @@ describe("<ThreeDPlantSpread />", () => {
           : undefined);
     location.pathname = Path.mock(Path.designer());
     (useFrame as jest.Mock).mockClear();
-    (useFrame as jest.Mock).mockImplementation((frameFn: Function) => frameFn({
-      camera: { quaternion: new Quaternion() },
-    }));
+    (useFrame as jest.Mock).mockImplementation(
+      (frameFn: Function) => frameFn(farView()));
     refQueue = [];
     allRefs = [];
     getModeSpy = jest.spyOn(mapUtil, "getMode").mockReturnValue(Mode.none);
   });
 
   afterEach(() => {
-    reactUseRefSpy.mockRestore();
+    createRefSpy.mockRestore();
     reactUseImperativeHandleSpy.mockRestore();
     getModeSpy?.mockRestore();
   });
@@ -255,12 +262,12 @@ describe("<ThreeDPlantSpread />", () => {
     const wrapper = createRenderer(<PlantSpreadInstances {...p} />);
     allRefs[0].current = buildMeshRef();
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn({ camera: { quaternion: new Quaternion() } });
+    frameFn(farView());
     const mesh = allRefs[0].current;
     const colors = (mesh?.setColorAt as jest.Mock).mock.calls
       .map(call => call[1]);
-    const material = wrapper.root.find(node =>
-      typeof node.props.onBeforeCompile == "function");
+    const material = wrapper.root.findAll(node =>
+      typeof node.props.onBeforeCompile == "function")[0];
     const shader = {
       vertexShader: [
         "#include <common>",
@@ -290,9 +297,13 @@ describe("<ThreeDPlantSpread />", () => {
     const p = fakeProps();
     p.instanceCapacity = 10;
     const { container } = render(<PlantSpreadInstances {...p} />);
-    const mesh = container.querySelector("instancedmesh");
-    expect(mesh?.getAttribute("args")).toContain("10");
-    expect(mesh?.getAttribute("count")).toEqual("2");
+    const meshes = container.querySelectorAll("instancedmesh");
+    expect(meshes).toHaveLength(4);
+    meshes.forEach(mesh => expect(mesh.getAttribute("args")).toContain("10"));
+    const mesh = buildMeshRef();
+    allRefs[0].current = mesh;
+    (useFrame as jest.Mock).mock.calls[0][0](farView());
+    expect(mesh?.count).toEqual(2);
   });
 
   it("doesn't build per-plant spread mesh keys while rendering", () => {
@@ -309,7 +320,7 @@ describe("<ThreeDPlantSpread />", () => {
     const p = fakeProps();
     p.spreadVisible = false;
     const { container } = render(<PlantSpreadInstances {...p} />);
-    expect(container.querySelectorAll("instancedmesh").length).toBe(1);
+    expect(container.querySelectorAll("instancedmesh").length).toBe(4);
   });
 
   it("finds the active plant directly", () => {
@@ -324,7 +335,7 @@ describe("<ThreeDPlantSpread />", () => {
     const p = fakeProps();
     p.spreadVisible = false;
     const { container } = render(<PlantSpreadInstances {...p} />);
-    expect(container.querySelectorAll("instancedmesh").length).toBe(1);
+    expect(container.querySelectorAll("instancedmesh").length).toBe(4);
   });
 
   it("keeps spread spheres inert", () => {
@@ -377,6 +388,7 @@ describe("<ThreeDPlantSpread />", () => {
     queueMeshRef();
     const p = fakeProps();
     p.visible = true;
+    p.spreadVisible = true;
     getModeSpy.mockReturnValue(Mode.none);
     render(<PlantSpreadInstances {...p} />);
     const mesh = getMeshRef()?.current as
@@ -389,7 +401,7 @@ describe("<ThreeDPlantSpread />", () => {
       };
     }
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn({ camera: { quaternion: new Quaternion() } });
+    frameFn(farView());
     expect(mesh).toBeDefined();
     expect(mesh?.setMatrixAt).toHaveBeenCalled();
     expect(mesh?.geometry?.setAttribute).toHaveBeenCalled();
@@ -447,7 +459,7 @@ describe("<ThreeDPlantSpread />", () => {
     p.visible = false;
     render(<PlantSpreadInstances {...p} />);
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn({ camera: { quaternion: new Quaternion() } });
+    frameFn(farView());
     const meshRef = getMeshRef();
     expect(meshRef?.current?.instanceMatrix?.needsUpdate).toBeFalsy();
   });
@@ -462,7 +474,7 @@ describe("<ThreeDPlantSpread />", () => {
     const mesh = meshRef.current;
     const setMatrixAt = mesh?.setMatrixAt as jest.Mock;
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    const state = { camera: { quaternion: new Quaternion() } };
+    const state = farView();
     frameFn(state);
     setMatrixAt.mockClear();
     frameFn(state);
@@ -479,7 +491,7 @@ describe("<ThreeDPlantSpread />", () => {
     const mesh = meshRef.current;
     const setMatrixAt = mesh?.setMatrixAt as jest.Mock;
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    const state = { camera: { quaternion: new Quaternion() } };
+    const state = farView();
     frameFn(state);
     setMatrixAt.mockClear();
     frameFn(state);
@@ -497,7 +509,7 @@ describe("<ThreeDPlantSpread />", () => {
     const mesh = meshRef.current;
     const setMatrixAt = mesh?.setMatrixAt as jest.Mock;
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    const state = { camera: { quaternion: new Quaternion() } };
+    const state = farView();
     frameFn(state);
     setMatrixAt.mockClear();
     p.activePositionRef.current = { x: 100, y: 100 };
@@ -520,7 +532,7 @@ describe("<ThreeDPlantSpread />", () => {
     const mesh = meshRef.current;
     const setMatrixAt = mesh?.setMatrixAt as jest.Mock;
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    const state = { camera: { quaternion: new Quaternion() } };
+    const state = farView();
     p.activePositionRef.current = { x: 100, y: 100 };
     frameFn(state);
     expect(setMatrixAt).toHaveBeenCalled();
@@ -580,21 +592,20 @@ describe("<ThreeDPlantSpread />", () => {
     expect(p.getZ).not.toHaveBeenCalled();
     const frameCalls = (useFrame as jest.Mock).mock.calls;
     const frameFn = frameCalls[frameCalls.length - 1][0];
-    const meshRefs = allRefs.filter(ref => !!ref.current?.setMatrixAt);
-    const mesh = meshRefs[meshRefs.length - 1].current;
+    const mesh = allRefs[0].current;
     const setMatrixAt = mesh?.setMatrixAt as jest.Mock;
     const setColorAt = mesh?.setColorAt as jest.Mock;
     setMatrixAt.mockClear();
     setColorAt.mockClear();
     p.activePositionRef.current = { x: 100, y: 100 };
-    frameFn({ camera: { quaternion: new Quaternion() } });
+    frameFn(farView());
     expect(setMatrixAt).toHaveBeenCalled();
     expect(setColorAt).toHaveBeenCalled();
   });
 
   it("handles missing mesh in layout effect", () => {
     reactUseImperativeHandleSpy.mockImplementation(() => undefined);
-    reactUseRefSpy.mockImplementation(() => ({ current: undefined }) as never);
+    createRefSpy.mockImplementation(() => ({ current: undefined }) as never);
     allowImperativeHandle = false;
     const p = fakeProps();
     render(<PlantSpreadInstances {...p} />);
@@ -619,7 +630,7 @@ describe("<ThreeDPlantSpread />", () => {
       mesh.material = { needsUpdate: false };
     }
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn({ camera: { quaternion: new Quaternion() } });
+    frameFn(farView());
     expect(mesh).toBeDefined();
     const material = mesh?.material as { needsUpdate: boolean };
     expect(material.needsUpdate).toBe(true);

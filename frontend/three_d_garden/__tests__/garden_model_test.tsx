@@ -2,6 +2,7 @@ let mockIsDesktop = false;
 let mockIsMobile = false;
 
 import React from "react";
+import { SPREAD_LEVELS } from "../garden/geometry_detail";
 import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
   OrbitControls, PerspectiveCamera, useGLTF, useTexture,
@@ -690,7 +691,7 @@ describe("<GardenModel />", () => {
       {...p}
       addPlantProps={nextAddPlantProps} />));
 
-    expect(findPlantInstanceNodes(wrapper).length).toEqual(2);
+    expect(findPlantInstanceNodes(wrapper)).toHaveLength(1 + SPREAD_LEVELS.length);
   });
 
   it("updates static layers when the route changes", () => {
@@ -707,7 +708,7 @@ describe("<GardenModel />", () => {
     location.pathname = Path.mock(Path.cropSearch("mint"));
     actRenderer(() => wrapper.update(<GardenModel {...p} />));
 
-    expect(findPlantInstanceNodes(wrapper).length).toEqual(2);
+    expect(findPlantInstanceNodes(wrapper)).toHaveLength(1 + SPREAD_LEVELS.length);
   });
 
   it("keeps the perspective camera unchanged in section view", async () => {
@@ -1816,7 +1817,7 @@ describe("<GardenModel />", () => {
 
     const { container } = render(<GardenModel {...p} />);
 
-    expect(plantInstanceCount(container)).toEqual(2);
+    expect(plantInstanceCount(container)).toEqual(1 + SPREAD_LEVELS.length);
   });
 
   it("mounts plant spread instances while adding a plant", () => {
@@ -1830,7 +1831,7 @@ describe("<GardenModel />", () => {
 
     const { container } = render(<GardenModel {...p} />);
 
-    expect(plantInstanceCount(container)).toEqual(2);
+    expect(plantInstanceCount(container)).toEqual(1 + SPREAD_LEVELS.length);
   });
 
   it("doesn't build plant label nodes when labels are disabled", () => {

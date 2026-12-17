@@ -11,7 +11,7 @@ import * as mapUtil from "../../../farm_designer/map/util";
 import { Mode } from "../../../farm_designer/map/interfaces";
 import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
-import { DoubleSide, Quaternion } from "three";
+import { DoubleSide, Matrix4, Quaternion } from "three";
 import {
   createRenderer,
   unmountRenderer,
@@ -149,13 +149,13 @@ describe("<Weed />", () => {
     mountedWrappers.push(wrapper);
     const meshes = wrapper.root.findAll(node =>
       (node.type as string) == "instancedMesh");
-    expect(meshes.length).toEqual(3);
+    expect(meshes.length).toEqual(9);
     expect(meshes[0].props.name).toEqual("weed-icons");
-    expect(meshes[1].props.name).toEqual("weed-radius");
-    expect(meshes[2].props.name).toEqual("weed-radius");
+    meshes.slice(1).forEach(mesh =>
+      expect(mesh.props.name).toEqual("weed-radius"));
     const radiusMaterials = meshes.slice(1).flatMap(mesh =>
       mesh.findAllByType(MeshPhongMaterial));
-    expect(radiusMaterials).toHaveLength(2);
+    expect(radiusMaterials).toHaveLength(8);
     radiusMaterials.map(material =>
       expect(material.props.side).toEqual(DoubleSide));
   });
@@ -169,8 +169,8 @@ describe("<Weed />", () => {
     const radiusMeshes = wrapper.root.findAll(node =>
       (node.type as string) == "instancedMesh" &&
       node.props.name == "weed-radius");
-    expect(radiusMeshes.length).toEqual(2);
-    expect(radiusMeshes.map(radius => radius.props.args[2])).toEqual([1, 1]);
+    expect(radiusMeshes.length).toEqual(8);
+    radiusMeshes.forEach(radius => expect(radius.props.args[2]).toEqual(1));
     const colors = radiusMeshes.flatMap(radius =>
       radius.findAll(node => node.props.color)
         .map(node => node.props.color));
@@ -203,7 +203,7 @@ describe("<Weed />", () => {
     p.weeds[1].body.meta.color = "blue";
     p.getZ = jest.fn(() => 0);
     const { container, rerender } = render(<WeedInstances {...p} />);
-    expect(container.querySelectorAll("instancedmesh").length).toBe(3);
+    expect(container.querySelectorAll("instancedmesh").length).toBe(9);
     expect(p.getZ).toHaveBeenCalledTimes(2);
 
     rerender(<WeedInstances {...p} config={{
@@ -211,7 +211,7 @@ describe("<Weed />", () => {
       heading: p.config.heading + 10,
       label: "unrelated config churn",
     }} />);
-    expect(container.querySelectorAll("instancedmesh").length).toBe(3);
+    expect(container.querySelectorAll("instancedmesh").length).toBe(9);
     expect(p.getZ).toHaveBeenCalledTimes(2);
 
     rerender(<WeedInstances {...p} config={{
@@ -324,6 +324,8 @@ describe("<Weed />", () => {
     };
     const radiusRef = {
       current: {
+        matrixWorld: new Matrix4(),
+        updateWorldMatrix: jest.fn(),
         setMatrixAt: jest.fn(),
         setColorAt: jest.fn(),
         instanceMatrix: { needsUpdate: false },

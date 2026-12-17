@@ -1,4 +1,5 @@
 import React from "react";
+import { SPREAD_LEVELS } from "../../../garden/geometry_detail";
 import { clone } from "lodash";
 import { Vector3 } from "three";
 import { ThreeEvent } from "@react-three/fiber";
@@ -328,15 +329,20 @@ describe("3D grid planting", () => {
     expect(screen.getByText("2 x 2")).toBeInTheDocument();
     expect(container.querySelector("[name='plant-icon-instances']"))
       .toHaveAttribute("count", "4");
-    expect(container.querySelector("[name='plant-spread-instances']"))
-      .toHaveAttribute("count", "4");
+    const expectSpreadCapacity = (capacity: number) => {
+      const batches =
+        container.querySelectorAll("[name='plant-spread-instances']");
+      expect(batches).toHaveLength(SPREAD_LEVELS.length);
+      batches.forEach(mesh => expect(mesh.getAttribute("args")?.split(",").pop())
+        .toEqual(String(capacity)));
+    };
+    expectSpreadCapacity(4);
 
     act(() =>
       ref.current?.onPointerMove(eventAt(props, { x: 400, y: 500 })));
     act(() =>
       ref.current?.onClick(eventAt(props, { x: 400, y: 500 })));
-    expect(container.querySelector("[name='plant-spread-instances']"))
-      .toHaveAttribute("count", "16");
+    expectSpreadCapacity(16);
     expect(container.querySelector("[name='grid-planting-popup']"))
       .not.toBeInTheDocument();
     expect(screen.queryByText("Add Grid or Row")).not.toBeInTheDocument();

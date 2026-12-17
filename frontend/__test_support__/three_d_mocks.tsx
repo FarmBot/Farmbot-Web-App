@@ -148,6 +148,8 @@ jest.mock("../three_d_garden/components", () => ({
       };
       React.useImperativeHandle(ref, () =>
         ({
+          matrixWorld: new THREE.Matrix4(),
+          updateWorldMatrix: jest.fn(),
           setMatrixAt: jest.fn(),
           setColorAt: jest.fn(),
           instanceMatrix: { needsUpdate: false },
