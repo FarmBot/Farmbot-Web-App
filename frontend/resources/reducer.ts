@@ -104,6 +104,27 @@ export const emptyState = (): RestResources => {
 };
 
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
+  if (action.type == Actions.SAVE_RESOURCE_OK
+    && (action.payload as TaggedResource).kind == "Point") {
+    // A point upsert replaces the point and recalculates group counts
+    // and curve usage. Leave unrelated resource bodies shared.
+    const { index } = state;
+    const references = { ...index.references };
+    Object.keys(index.byKind.PointGroup).forEach(uuid => {
+      references[uuid] = defensiveClone(index.references[uuid]);
+    });
+    return {
+      ...state,
+      index: {
+        ...index,
+        references,
+        all: { ...index.all },
+        byKind: { ...index.byKind, Point: { ...index.byKind.Point } },
+        byKindAndId: { ...index.byKindAndId },
+        inUse: { ...index.inUse },
+      },
+    };
+  }
   if (action.type != Actions.SAVE_RESOURCE_START) {
     return defensiveClone(state);
   }
@@ -123,8 +144,9 @@ export const resourceReducer =
     .beforeEach(beforeEach)
     .afterEach(afterEach)
     .add<TaggedResource>(Actions.SAVE_RESOURCE_OK, (s, { payload }) => {
-      indexUpsert(s.index, [payload], "ongoing");
-      mutateSpecialStatus(payload.uuid, s.index, SpecialStatus.SAVED);
+      indexUpsert(s.index, [
+        { ...payload, specialStatus: SpecialStatus.SAVED },
+      ], "ongoing");
       return s;
     })
     .add<EditResourceParams>(Actions.EDIT_RESOURCE, (s, { payload }) => {

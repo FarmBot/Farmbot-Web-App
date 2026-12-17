@@ -165,6 +165,39 @@ describe("resource reducer", () => {
       .toBe(findByUuid(state.index, plant.uuid));
   });
 
+  it("indexes a saved plant and updates group counts and curve usage", () => {
+    const curve = fakeCurve();
+    curve.body.id = 42;
+    const group = fakePointGroup();
+    group.body.criteria.number_eq.x = [250];
+    const plant = fakePlant();
+    plant.body.id = undefined;
+    plant.body.x = 100;
+    const state = buildResourceIndex([curve, plant, group]);
+    Object.freeze(state.index.all);
+    Object.freeze(state.index.byKind.Point);
+    const saved = {
+      ...plant,
+      body: { ...plant.body, id: 50, x: 250, water_curve_id: curve.body.id },
+      specialStatus: SpecialStatus.SAVING,
+    };
+    const { index } = resourceReducer(state, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: saved,
+    });
+    const key = joinKindAndId("Point", 50);
+    expect(index.byKindAndId[key]).toEqual(plant.uuid);
+    expect(index.references[plant.uuid]?.specialStatus).toBe(SpecialStatus.SAVED);
+    expect(selectAllPointGroups(index)[0].body.member_count).toEqual(1);
+    expect(index.inUse["Curve.Point"][curve.uuid]).toEqual({ [plant.uuid]: true });
+    expect(index.references[curve.uuid]).toBe(state.index.references[curve.uuid]);
+    expect(saved.specialStatus).toBe(SpecialStatus.SAVING);
+    expect(state.index.byKindAndId[key]).toBeUndefined();
+    expect(state.index.references[plant.uuid]?.body.id).toBeUndefined();
+    expect(selectAllPointGroups(state.index)[0].body.member_count).toEqual(0);
+    expect(state.index.inUse["Curve.Point"][curve.uuid]).toBeUndefined();
+  });
+
   const TEST_RESOURCE_NAMES: TaggedResource["kind"][] = ["Crop", "Device",
     "FarmEvent", "FarmwareInstallation", "FbosConfig",
     "FirmwareConfig", "Log", "Peripheral", "PinBinding", "PlantTemplate",
