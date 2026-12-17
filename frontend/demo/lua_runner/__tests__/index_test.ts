@@ -358,6 +358,34 @@ describe("runDemoSequence()", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("passes queued movement and pins to nested and inline Lua", () => {
+    const readState = {
+      kind: "lua" as const,
+      args: { lua: 'write_pin(9, "analog", get_position("x") + read_pin(8))' },
+    };
+    const child = fakeSequence({ id: 2, body: [
+      readState,
+      { kind: "write_pin", args: { pin_number: 8, pin_mode: 1, pin_value: 2 } },
+    ] });
+    const parent = fakeSequence({ id: 1, body: [
+      { kind: "move_relative", args: { x: 10, y: 0, z: 0, speed: 50 } },
+      { kind: "write_pin", args: { pin_number: 8, pin_mode: 0, pin_value: 1 } },
+      { kind: "execute", args: { sequence_id: 2 } },
+      readState,
+    ] });
+    mockResources = buildResourceIndex([
+      parent, child, fakeFirmwareConfig(), fakeWebAppConfig(),
+    ]);
+    const actions = collectDemoSequenceActions(
+      0, mockResources.index, 1, [], [], { x: 100, y: 0, z: 0 });
+    expect(actions.filter(action => action.type == "write_pin")).toEqual([
+      { type: "write_pin", args: [8, "digital", 1] },
+      { type: "write_pin", args: [9, "analog", 111] },
+      { type: "write_pin", args: [8, "analog", 2] },
+      { type: "write_pin", args: [9, "analog", 112] },
+    ]);
+  });
+
   it("runs non-lua sequence step", () => {
     const sequence = fakeSequence();
     sequence.body.body = [{

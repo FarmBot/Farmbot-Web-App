@@ -100,8 +100,15 @@ export const collectDemoSequenceActions = (
     sequenceStack.pop();
     return actions;
   }
-  (sequence.body.body as SequenceBodyItem[]).map(step => {
+  (sequence.body.body as SequenceBodyItem[]).forEach(step => {
+    // Built-in commands just queue actions. Only Lua and nested sequences
+    // need the predicted position and pins during collection.
+    if (step.kind != "execute" && step.kind != "lua") {
+      actions.push(...runLua(depth, csToLua(step), variables));
+      return;
+    }
     const position = getPositionAfterActions(actions, variables, currentPosition);
+    const pins = getPinValuesAfterActions(actions, currentPins);
     if (step.kind == "execute") {
       const seqActions = collectDemoSequenceActions(
         depth + 1,
@@ -110,13 +117,10 @@ export const collectDemoSequenceActions = (
         step.body,
         sequenceStack,
         position,
-        getPinValuesAfterActions(actions, currentPins));
+        pins);
       actions.push(...seqActions);
     } else {
-      const lua = step.kind === "lua" ? step.args.lua : csToLua(step);
-      const stepActions = runLua(depth, lua, variables, position,
-        getPinValuesAfterActions(actions, currentPins));
-      actions.push(...stepActions);
+      actions.push(...runLua(depth, step.args.lua, variables, position, pins));
     }
   });
   sequenceStack.pop();
