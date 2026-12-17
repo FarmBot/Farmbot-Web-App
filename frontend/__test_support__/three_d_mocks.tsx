@@ -264,6 +264,7 @@ jest.mock("@react-three/fiber", () => ({
   },
   createPortal: (children: ReactNode) => <>{children}</>,
   events: jest.fn(() => ({ enabled: true })),
+  useLoader: jest.fn(() => new THREE.Texture()),
   addEffect: jest.fn(),
   applyProps: jest.fn(),
   useFrame: jest.fn(x => x({

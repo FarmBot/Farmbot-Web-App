@@ -85,6 +85,7 @@ const mockInstancesRef: MockInstancesRef =
 
 import React from "react";
 import { useHelper, useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 import { INITIAL, SurfaceDebugOption } from "../../config";
 import {
   Bed, BedFrameMaterial, BedProps, getAxleGeometry, getBracketGeometry,
@@ -101,7 +102,7 @@ import {
   fakeImage, fakePoint, fakeSensorReading,
 } from "../../../__test_support__/fake_state/resources";
 import { SpecialStatus } from "farmbot";
-import { BufferGeometry, Float32BufferAttribute } from "three";
+import { BufferGeometry, Float32BufferAttribute, TextureLoader } from "three";
 import { Mode } from "../../../farm_designer/map/interfaces";
 import * as mapUtil from "../../../farm_designer/map/util";
 import * as plantActions from "../../plant_actions";
@@ -326,7 +327,7 @@ describe("<Bed />", () => {
     p.addPlantProps = fakeAddPlantProps();
     p.addPlantProps.getConfigValue = jest.fn(() => false);
     const { rerender } = render(<Bed {...p} />);
-    const textureCalls = (useTexture as unknown as jest.Mock).mock.calls.length;
+    const textureCalls = (useLoader as unknown as jest.Mock).mock.calls.length;
     const helperCalls = (useHelper as unknown as jest.Mock).mock.calls.length;
 
     rerender(<Bed {...p} config={{
@@ -337,7 +338,7 @@ describe("<Bed />", () => {
       viewpointHeading: p.config.viewpointHeading + 90,
     }} />);
 
-    expect(useTexture).toHaveBeenCalledTimes(textureCalls);
+    expect(useLoader).toHaveBeenCalledTimes(textureCalls);
     expect(useHelper).toHaveBeenCalledTimes(helperCalls);
   });
 
@@ -393,13 +394,13 @@ describe("<Bed />", () => {
       bedColor={"#abcdef"}
       lowDetail={true} />);
     expect(container).toContainHTML("#ad7039");
-    expect(useTexture).not.toHaveBeenCalled();
+    expect(useLoader).not.toHaveBeenCalled();
   });
 
   it("renders textured bed material", () => {
     render(<BedFrameMaterial bedColor={"#abcdef"} lowDetail={false} />);
 
-    expect(useTexture).toHaveBeenCalledWith(ASSETS.textures.wood);
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader, ASSETS.textures.wood);
   });
 
   it("renders height debug soil material", () => {

@@ -1,5 +1,5 @@
-import { useTexture } from "@react-three/drei";
-import { Texture, type Wrapping } from "three";
+import { useLoader } from "@react-three/fiber";
+import { Texture, TextureLoader, type Wrapping } from "three";
 
 export interface TextureVariantOptions {
   wrapS?: Wrapping;
@@ -46,6 +46,7 @@ export const useTextureVariant = (
   url: string,
   options: TextureVariantOptions,
 ): Texture => {
-  const baseTexture = useTexture(url);
+  // Let the renderer upload the variant on use and keep the base image on CPU.
+  const baseTexture = useLoader(TextureLoader, url);
   return getTextureVariant(baseTexture, options);
 };

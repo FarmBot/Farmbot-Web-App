@@ -1,6 +1,6 @@
 import React from "react";
 import { render } from "@testing-library/react";
-import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 import {
   Ground, groundPropsEqual, GroundProps, GroundTexturePreloader,
   GROUND_TEXTURE_URLS,
@@ -19,7 +19,7 @@ describe("<Ground />", () => {
   const mountedWrappers: ReturnType<typeof createRenderer>[] = [];
 
   beforeEach(() => {
-    (useTexture as unknown as jest.Mock).mockClear();
+    (useLoader as unknown as jest.Mock).mockClear();
   });
 
   afterEach(() => {
@@ -120,7 +120,7 @@ describe("<Ground />", () => {
 
     expect(material.props.color).toEqual("darkgreen");
     expect(material.props.side).toEqual(DoubleSide);
-    expect(useTexture).not.toHaveBeenCalled();
+    expect(useLoader).not.toHaveBeenCalled();
   });
 
   it("compares ground-relevant config fields", () => {
@@ -157,15 +157,15 @@ describe("<Ground />", () => {
       const p = fakeProps();
       p.config.groundTexture = groundTexture;
       render(<Ground {...p} />);
-      const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-        .map(([url]) => url);
+      const loadedTextures = (useLoader as unknown as jest.Mock).mock.calls
+        .map(([, url]) => url);
       expect(loadedTextures).toContain(expectedTexture);
     });
 
   it("preloads all selectable ground textures", () => {
     render(<GroundTexturePreloader config={fakeProps().config} />);
-    const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-      .map(([url]) => url);
+    const loadedTextures = (useLoader as unknown as jest.Mock).mock.calls
+      .map(([, url]) => url);
     expect(loadedTextures).toEqual(GROUND_TEXTURE_URLS);
     expect(new Set(GROUND_TEXTURE_URLS).size).toEqual(8);
   });

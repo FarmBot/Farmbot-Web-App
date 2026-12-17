@@ -34,7 +34,7 @@ const mockRotaryRef = () => {
 };
 
 import { fireEvent, render } from "@testing-library/react";
-import { useGLTF, useTexture } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import { INITIAL, INITIAL_POSITION } from "../../../config";
 import { ASSETS, LIB_DIR } from "../../../constants";
 import * as components from "../../../components";
@@ -502,7 +502,8 @@ describe("<Tools />", () => {
       expect(block.closest("[name=bay]")?.getAttribute("rotation"))
         .toEqual([0, 0, rotation * Math.PI / 2].join(","));
       expect(block.closest("[name=opacity-filter]")).toBeNull();
-      expect(useTexture).toHaveBeenCalledWith(ASSETS.textures.wood);
+      expect(threeFiber.useLoader)
+        .toHaveBeenCalledWith(THREE.TextureLoader, ASSETS.textures.wood);
     });
 
   it("matches the bed wood brightness and updates it with the bed", () => {

@@ -3716,19 +3716,19 @@ describe("<GardenModel />", () => {
   });
 
   it.each(["Genesis", "Genesis XL"])(
-    "preloads inactive environment scenes for %s", async sizePreset => {
+    "preloads the ground textures for %s", async sizePreset => {
       const p = fakeProps();
       p.config.sizePreset = sizePreset;
       p.preloadEnvironmentScenes = true;
       p.config.bot = false;
       p.config.zoomBeacons = false;
       p.onLoadComplete = jest.fn();
-      (useTexture as unknown as jest.Mock).mockClear();
+      (threeFiber.useLoader as unknown as jest.Mock).mockClear();
       render(<GardenModel {...p} />);
       await waitFor(() =>
         expect(p.onLoadComplete).toHaveBeenCalled());
-      const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-        .map(([url]) => url);
+      const loader = threeFiber.useLoader as unknown as jest.Mock;
+      const loadedTextures = loader.mock.calls.map(([, url]) => url);
       GROUND_TEXTURE_URLS.forEach(texture =>
         expect(loadedTextures).toContain(texture));
     });

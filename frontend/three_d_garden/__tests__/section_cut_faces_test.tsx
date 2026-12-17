@@ -13,7 +13,7 @@ import {
 } from "../../__test_support__/test_renderer";
 import { getColorFromBrightness, zZero } from "../helpers";
 import { ASSETS } from "../constants";
-import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 
 describe("section cut faces", () => {
   const config = () => {
@@ -252,8 +252,8 @@ describe("section cut faces", () => {
     const bedMaterial = wrapper.root.findAll(node =>
       node.props.color == getColorFromBrightness(c.bedBrightness))[0];
     expect(bedMaterial.props.map).toBeDefined();
-    const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-      .map(([url]) => url);
+    const loadedTextures = (useLoader as unknown as jest.Mock).mock.calls
+      .map(([, url]) => url);
     expect(loadedTextures).toContain(ASSETS.textures.wood);
     expect(loadedTextures).toContain(ASSETS.textures.soil + "?=soilT");
     ["section-soil-near-cut-line", "section-soil-far-cut-line"]

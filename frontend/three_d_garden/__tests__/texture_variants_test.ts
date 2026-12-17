@@ -1,6 +1,6 @@
-import { RepeatWrapping, Texture } from "three";
+import { RepeatWrapping, Texture, TextureLoader } from "three";
 import { renderHook } from "@testing-library/react";
-import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 import {
   getTextureVariant, textureVariantKey, useTextureVariant,
 } from "../texture_variants";
@@ -53,17 +53,19 @@ describe("texture variants", () => {
   });
 
   it("loads a base texture and returns a cached variant", () => {
-    (useTexture as unknown as jest.Mock).mockClear();
+    const base = new Texture();
+    (useLoader as unknown as jest.Mock).mockReturnValueOnce(base);
+    const options = {
+      wrapS: RepeatWrapping,
+      wrapT: RepeatWrapping,
+      repeat: [0.02, 0.05] as [number, number],
+    };
+    const url = "/3D/textures/wood.avif";
+    const { result } = renderHook(() => useTextureVariant(url, options));
 
-    const { result } = renderHook(() =>
-      useTextureVariant("/3D/textures/wood.avif", {
-        wrapS: RepeatWrapping,
-        wrapT: RepeatWrapping,
-        repeat: [0.02, 0.05],
-      }));
-
-    expect(useTexture).toHaveBeenCalledWith("/3D/textures/wood.avif");
-    expect(result.current.wrapS).toEqual(RepeatWrapping);
-    expect(result.current.wrapT).toEqual(RepeatWrapping);
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader, url);
+    expect(result.current).toBe(getTextureVariant(base, options));
+    expect(base.repeat.toArray()).toEqual([1, 1]);
+    expect(result.current.repeat.toArray()).toEqual([0.02, 0.05]);
   });
 });
