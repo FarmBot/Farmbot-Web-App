@@ -1,36 +1,67 @@
+import { waitFor } from "@testing-library/react";
 import axios from "axios";
 import { API } from "../../api";
 import { Actions } from "../../constants";
-import { fetchSyncData, syncFail } from "../actions";
+import { fetchSyncData, SyncResponse } from "../actions";
+import { TaggedResource } from "farmbot";
 import { Session } from "../../session";
 
-const flushPromises = async () => {
-  for (let index = 0; index < 20; index++) {
-    await Promise.resolve();
-  }
-};
+describe("fetchSyncData", () => {
+  beforeEach(() => {
+    API.setBaseUrl("http://localhost");
+  });
 
-describe("syncFail", () => {
-  it("tells you why you've been logged out", () => {
-    const e = new Error("Whatever");
-    console.error = jest.fn();
+  it("clears the session and reports a failed download", async () => {
+    const error = new Error("offline");
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
     jest.spyOn(Session, "clear")
       .mockImplementation((() => undefined) as typeof Session.clear);
-    expect(() => syncFail(e)).toThrow(e);
-    expect(console.error).toHaveBeenCalledWith("DATA SYNC ERROR!");
-    expect(Session.clear).toHaveBeenCalled();
+    jest.spyOn(axios, "get").mockImplementation(url =>
+      url == API.current.toolsPath
+        ? Promise.reject(error)
+        : Promise.resolve({ data: [] }));
+    await fetchSyncData(jest.fn());
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("DATA SYNC ERROR!", "Error: offline");
+    expect(Session.clear).toHaveBeenCalledTimes(1);
+    expect(axios.get).not.toHaveBeenCalledWith(API.current.regimensPath);
   });
-});
 
-describe("fetchSyncData", () => {
+  it("downloads related resources together and indexes dependencies first",
+    async () => {
+      let finishTools: () => void;
+      let finishRegimens: () => void;
+      const tools = new Promise<void>(resolve => { finishTools = resolve; });
+      const regimens = new Promise<void>(resolve => { finishRegimens = resolve; });
+      const api = API.current;
+      jest.spyOn(axios, "get").mockImplementation(async url => {
+        if (url == api.toolsPath) { await tools; }
+        if (url == api.regimensPath) { await regimens; }
+        return { data: [] };
+      });
+
+      const loaded: string[] = [];
+      const sync = fetchSyncData((action: SyncResponse<TaggedResource>) =>
+        loaded.push(action.payload.kind));
+      await waitFor(() =>
+        expect(axios.get).toHaveBeenCalledWith(api.sequencesPath));
+      expect(loaded).not.toContain("Sequence");
+      finishTools!();
+      await waitFor(() =>
+        expect(axios.get).toHaveBeenCalledWith(api.farmEventsPath));
+      expect(loaded).toContain("Sequence");
+      expect(loaded).not.toContain("FarmEvent");
+      finishRegimens!();
+      await sync;
+      expect(loaded).toContain("FarmEvent");
+    });
+
   it("fetches sync resources", async () => {
-    API.setBaseUrl("http://localhost");
     jest.spyOn(axios, "get")
       .mockImplementation(() => Promise.resolve({ data: { id: 1 } }));
     const dispatch = jest.fn();
 
     await fetchSyncData(dispatch);
-    await flushPromises();
 
     expect(axios.get).toHaveBeenCalledTimes(28);
     expect(axios.get).toHaveBeenCalledWith("http://localhost/api/users/");

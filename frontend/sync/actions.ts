@@ -36,33 +36,19 @@ export const newTaggedResource = <T extends TR>(kind: T["kind"],
   });
 };
 
-export function syncFail(e: Error) {
-  console.error("DATA SYNC ERROR!");
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-  Session.clear() as never;
-  throw e;
-}
-
-const download = (dispatch: Function) =>
-  <T extends TR>(kind: T["kind"], url: string) => axios
-    .get<T["body"] | T["body"][]>(url)
-    .then(({ data }) => {
-      dispatch(resourceReady(kind, newTaggedResource(kind, data)));
-    }, syncFail);
-
-// eslint-disable-next-line @typescript-eslint/require-await
 export async function fetchSyncData(dispatch: Function) {
-  const get = download(dispatch);
-  /** Resources are placed into groups based on their dependencies.
-   * For example, if:
-   *  * a Regimen relies on a Sequence
-   *  * a Sequence relies on a tool
-   *  * a tool has no deps.
-   * then they must be loaded in the order Regimen => Sequence => Tool to avoid
-   * conflicts.
-  */
-  const group = {
-    0: () => Promise.all<{}>([
+  // Overlap downloads, but index each resource after its dependencies.
+  const get = async <T extends TR>(
+    kind: T["kind"], url: string, ready?: Promise<unknown>,
+  ) => {
+    const [{ data }] = await Promise.all([
+      axios.get<T["body"] | T["body"][]>(url), ready,
+    ]);
+    dispatch(resourceReady(kind, newTaggedResource(kind, data)));
+  };
+
+  try {
+    await Promise.all([
       get("User", API.current.usersPath),
       get("Device", API.current.devicePath),
       get("FirmwareConfig", API.current.firmwareConfigPath),
@@ -71,8 +57,9 @@ export async function fetchSyncData(dispatch: Function) {
       get("WebAppConfig", API.current.webAppConfigPath),
       get("SavedGarden", API.current.savedGardensPath),
       get("Curve", API.current.curvesPath),
-    ]),
-    1: () => Promise.all<{}>([
+    ]);
+
+    const sequenceDependencies = Promise.all([
       get("PlantTemplate", API.current.plantTemplatePath),
       get("Peripheral", API.current.peripheralsPath),
       get("Point", API.current.allPointsPath),
@@ -80,27 +67,29 @@ export async function fetchSyncData(dispatch: Function) {
       get("Tool", API.current.toolsPath),
       get("Alert", API.current.alertPath),
       get("Folder", API.current.foldersPath),
-    ]),
-    2: () => Promise.all<{}>([
-      get("SensorReading", API.current.sensorReadingPath),
-      get("Sequence", API.current.sequencesPath),
-      get("PointGroup", API.current.pointGroupsPath),
-    ]),
-    3: () => Promise.all<{}>([
+    ]);
+    await Promise.all([
+      get("SensorReading", API.current.sensorReadingPath, sequenceDependencies),
+      get("Sequence", API.current.sequencesPath, sequenceDependencies),
+      get("PointGroup", API.current.pointGroupsPath, sequenceDependencies),
+    ]);
+
+    const eventDependencies = Promise.all([
       get("FbosConfig", API.current.fbosConfigPath),
       get("Regimen", API.current.regimensPath),
       get("PinBinding", API.current.pinBindingPath),
-    ]),
-    4: () => Promise.all<{}>([
-      get("FarmEvent", API.current.farmEventsPath),
-      get("Image", API.current.imagesPath),
-      get("Log", API.current.filteredLogsPath),
-      get("WebcamFeed", API.current.webcamFeedPath),
-      get("WizardStepResult", API.current.wizardStepResultsPath),
-      get("Telemetry", API.current.telemetryPath),
-      get("SceneObject", API.current.sceneObjectsPath),
-    ]),
-  };
-  const step = (num: keyof typeof group) => group[num];
-  step(0)().then(step(1)).then(step(2)).then(step(3)).then(step(4)).catch(syncFail);
+    ]);
+    await Promise.all([
+      get("FarmEvent", API.current.farmEventsPath, eventDependencies),
+      get("Image", API.current.imagesPath, eventDependencies),
+      get("Log", API.current.filteredLogsPath, eventDependencies),
+      get("WebcamFeed", API.current.webcamFeedPath, eventDependencies),
+      get("WizardStepResult", API.current.wizardStepResultsPath, eventDependencies),
+      get("Telemetry", API.current.telemetryPath, eventDependencies),
+      get("SceneObject", API.current.sceneObjectsPath, eventDependencies),
+    ]);
+  } catch (error) {
+    console.error("DATA SYNC ERROR!", String(error));
+    Session.clear();
+  }
 }
