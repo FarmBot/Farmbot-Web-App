@@ -22,6 +22,7 @@ export interface Action {
     | "measure_soil_height"
     | "update_device"
     | "create_point"
+    | "camera_points"
     | "print"
     | "wait_ms"
     | "write_pin"

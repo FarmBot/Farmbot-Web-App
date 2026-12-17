@@ -1143,7 +1143,8 @@ const StaticGardenLayersBase = (props: StaticGardenLayersProps) => {
   const visibleWeeds = React.useMemo(() => {
     if (showWeeds) { return weeds; }
     return weeds.filter(weed =>
-      weed.body.id == viewedWeedId || weed.uuid == hoveredPointUuid);
+      (viewedWeedId != undefined && weed.body.id == viewedWeedId) ||
+      weed.uuid == hoveredPointUuid);
   }, [hoveredPointUuid, showWeeds, viewedWeedId, weeds]);
   const viewedPointId = viewedSelection?.kind == "point"
     ? viewedSelection.id

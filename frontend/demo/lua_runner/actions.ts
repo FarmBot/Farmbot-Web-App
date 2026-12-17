@@ -124,12 +124,9 @@ const randomPointInCameraView = (
   };
 };
 
-const addPoint = (expanded: Action[], body: Point) => {
-  expanded.push({
-    type: "create_point",
-    args: [JSON.stringify(body)],
-  });
-};
+// Points::Create counts every point, including tools. Stress demos can
+// start over that limit. Still show the simulated camera results locally.
+const POINT_LIMIT = 1000;
 
 export const setCurrent = (position: XyzNumber) => {
   current.x = position.x;
@@ -291,6 +288,7 @@ export const expandActionsFromPosition = (
           });
           break;
         }
+        const points: Point[] = [];
         if (action.type === "measure_soil_height") {
           const body: Point = {
             name: "Soil Height",
@@ -302,7 +300,7 @@ export const expandActionsFromPosition = (
             meta: { at_soil_level: "true" },
             radius: 0,
           };
-          addPoint(expanded, body);
+          points.push(body);
         }
         if (action.type === "detect_weeds") {
           const useGardenBounds = weedDetectorUsesGardenBounds();
@@ -321,9 +319,13 @@ export const expandActionsFromPosition = (
               radius: random(10, 30),
               plant_stage: "pending",
             };
-            addPoint(expanded, body);
+            points.push(body);
           });
         }
+        expanded.push({
+          type: "camera_points",
+          args: points.map(p => JSON.stringify(p)),
+        });
         break;
       case "find_home":
       case "go_to_home":
@@ -411,7 +413,14 @@ export const getPositionAfterActions = (
     || store.getState().bot.hardware.location_data?.position;
   if (typeof position?.x != "number"
     || typeof position.y != "number"
-    || typeof position.z != "number") { return undefined; }
+    || typeof position.z != "number") {
+    // Homing all axes establishes a position even on a fresh demo.
+    const home = actions.findIndex(a =>
+      (a.type == "find_home" || a.type == "go_to_home") && a.args[0] == "all");
+    if (home < 0) { return undefined; }
+    return getPositionAfterActions(actions.slice(home + 1), variables,
+      { x: 0, y: 0, z: 0 });
+  }
   const movementActions = actions.filter(action => [
     "move_absolute", "move_relative", "_move", "find_home", "go_to_home",
     "animated_move_absolute",
@@ -628,6 +637,21 @@ export const runActions = (
               type: Actions.DEMO_SET_JOB_PROGRESS,
               payload: [job, progress],
             });
+          };
+        case "camera_points":
+          return () => {
+            const { byKind } = store.getState().resources.index;
+            const points = action.args.map(p => JSON.parse("" + p) as Point);
+            if (Object.keys(byKind.Point).length + points.length > POINT_LIMIT) {
+              info(t("Point limit reached. Camera results will last until reload."));
+              store.dispatch({
+                type: Actions.BATCH_INIT,
+                payload: points.map(p => crud.init("Point", p, true).payload),
+              });
+            } else {
+              points.forEach(p => store.dispatch(
+                crud.initSave("Point", p) as unknown as UnknownAction));
+            }
           };
         case "create_point":
           const point = JSON.parse("" + action.args[0]) as Point;

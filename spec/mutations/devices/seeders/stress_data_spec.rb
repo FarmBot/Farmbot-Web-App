@@ -15,7 +15,18 @@ describe Devices::Seeders::StressData do
     device.web_app_config.update!(map_size_x: 5_900, map_size_y: 2_730)
     curve = FactoryBot.create(:curve, device: device, name: "Spinach water curve")
 
+    seeder = Devices::Seeders::DemoAccountSeeder.new(device)
+    seeder.point_groups_all_plants
+    seeder.sequences_take_photo_of_plant
+
     described_class.new(device, 3).seed!
+
+    plants = device.point_groups.find_by!(name: "All plants")
+    photo = device.sequences.find_by!(name: "Take photo of plant")
+    sequence = device.sequences.find_by!(name: "Stress test").body_as_json
+    lua = sequence.dig(:body, 0, :args, :lua)
+    expect(lua).to include("local group_id = #{plants.id}", "sequence(#{photo.id},")
+    expect(sequence.dig(:args, :locals, :body, 0, :args, :data_value, :args, :number)).to eq(50)
 
     expect(device.plants.count).to eq(3)
     expect(device.plants.pluck(:water_curve_id)).to all(eq(curve.id))

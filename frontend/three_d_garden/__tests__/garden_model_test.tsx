@@ -2024,6 +2024,7 @@ describe("<GardenModel />", () => {
   it("shows only the hovered weed when the weed layer is hidden", () => {
     const hoveredWeed = fakeWeed();
     const hiddenWeed = fakeWeed();
+    hiddenWeed.body.id = undefined;
     const p = fakeProps();
     p.weeds = [hoveredWeed, hiddenWeed];
     p.addPlantProps = fakeAddPlantProps();

@@ -73,6 +73,10 @@ export const executeLua =
     const L = lauxlib.luaL_newstate(); // stack: []
     const resources = store.getState().resources.index;
     let allPointsCache: ReturnType<typeof selectAllPoints> | undefined;
+    // Lua plans the entire block before any queued device edits run.
+    let mountedToolId: number | undefined;
+    const mountedTool = () =>
+      mountedToolId ?? getDeviceAccountSettings(resources).body.mounted_tool_id;
     let allToolSlotsCache: ReturnType<typeof selectAllToolSlotPointers> | undefined;
     let allToolsCache: ReturnType<typeof selectAllTools> | undefined;
     let allSensorsCache: ReturnType<typeof selectAllSensors> | undefined;
@@ -595,8 +599,9 @@ export const executeLua =
 
     lua.lua_pushjsfunction(L, () => {
       const key = luaToJs(L, 1) as keyof DeviceAccountSettings;
-      const device = getDeviceAccountSettings(store.getState().resources.index);
-      const value = device.body[key];
+      const value = key == "mounted_tool_id"
+        ? mountedTool()
+        : getDeviceAccountSettings(resources).body[key];
       jsToLua(L, value || false);
       return 1;
     });
@@ -605,6 +610,7 @@ export const executeLua =
     lua.lua_pushjsfunction(L, () => {
       const params = luaToJs(L, 1) as object;
       const [key, value] = Object.entries(params)[0];
+      if (key == "mounted_tool_id") { mountedToolId = value; }
       actions.push({ type: "update_device", args: [key, value] });
       return 0;
     });
@@ -666,10 +672,7 @@ export const executeLua =
       const toolSensor = allSensors()
         .find(sensor => sensor.body.type == "tool_verification");
       if (pin == 63 || pin === toolSensor?.body.pin) {
-        const toolMounted =
-          !!getDeviceAccountSettings(store.getState().resources.index)
-            .body.mounted_tool_id;
-        const value = toolMounted ? 0 : 1;
+        const value = mountedTool() ? 0 : 1;
         actions.push({
           type: "write_pin",
           args: [pin, "digital", value],

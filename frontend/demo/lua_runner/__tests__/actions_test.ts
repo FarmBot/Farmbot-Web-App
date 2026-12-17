@@ -458,7 +458,7 @@ describe("expandActions()", () => {
   });
 
   it.each(["x", "y", "z"])(
-    "cannot predict position without a numeric %s coordinate", axis => {
+    "requires homing when %s is unknown", axis => {
       const position = { x: 0, y: 0, z: 0, [axis]: undefined };
       const state = mockGetState();
       (store as unknown as { getState: Function }).getState = () => ({
@@ -472,6 +472,11 @@ describe("expandActions()", () => {
         },
       });
       expect(getPositionAfterActions([], [])).toBeUndefined();
+      expect(getPositionAfterActions([
+        { type: "find_home", args: ["z"] },
+        { type: "find_home", args: ["all"] },
+        { type: "move_relative", args: [10, 20, 0] },
+      ], [])).toEqual({ x: 10, y: 20, z: 0 });
     });
 
   it.each(["move_absolute", "move_relative"] as const)(
@@ -766,7 +771,7 @@ describe("expandActions()", () => {
       },
       { type: "wait_ms", args: [3000] },
       {
-        type: "create_point",
+        type: "camera_points",
         args: [JSON.stringify({
           name: "Weed",
           pointer_type: "Weed",
@@ -776,11 +781,7 @@ describe("expandActions()", () => {
           meta: { color: "red", created_by: "plant-detection" },
           radius: 10,
           plant_stage: "pending",
-        })],
-      },
-      {
-        type: "create_point",
-        args: [JSON.stringify({
+        }), JSON.stringify({
           name: "Weed",
           pointer_type: "Weed",
           x: 240,
@@ -815,9 +816,9 @@ describe("expandActions()", () => {
       .mockReturnValue(10);
     const weeds = expandActions([
       { type: "detect_weeds", args: [] },
-    ], []).filter(action => action.type == "create_point");
+    ], []).find(a => a.type == "camera_points")?.args;
     expect(weeds).toHaveLength(2);
-    expect(weeds.map(weed => JSON.parse("" + weed.args[0]).z))
+    expect(weeds?.map(weed => JSON.parse("" + weed).z))
       .toEqual([expectedZ, expectedZ]);
   });
 
@@ -832,8 +833,8 @@ describe("expandActions()", () => {
       .mockReturnValueOnce(30);
     const weeds = expandActions([
       { type: "detect_weeds", args: [] },
-    ], []).filter(action => action.type == "create_point");
-    expect(weeds.map(weed => JSON.parse("" + weed.args[0])))
+    ], []).find(a => a.type == "camera_points")?.args;
+    expect(weeds?.map(weed => JSON.parse("" + weed)))
       .toEqual(expect.arrayContaining([
         expect.objectContaining({ x: 0, y: 0 }),
         expect.objectContaining({ x: 240, y: 320 }),
@@ -847,6 +848,35 @@ describe("expandActions()", () => {
       [0, 320],
       [10, 30],
     ]);
+  });
+
+  it("saves camera results in a garden with room", () => {
+    jest.useFakeTimers();
+    const actions = expandActions([{ type: "measure_soil_height", args: [] }], []);
+    runActions(actions.filter(a => a.type == "camera_points"));
+    jest.runAllTimers();
+    expect(mockDispatch).toHaveBeenCalledWith(expect.any(Function));
+  });
+
+  it("previews camera results when the garden fills before execution", () => {
+    jest.useFakeTimers();
+    const actions = expandActions([{ type: "measure_soil_height", args: [] }], []);
+    lodash.range(1000).forEach(i => {
+      mockResources.index.byKind.Point["point" + i] = "point" + i;
+    });
+    expect(actions.map(a => a.type)).toEqual([
+      "send_message", "wait_ms", "camera_points",
+    ]);
+    runActions(actions);
+    jest.runAllTimers();
+    expect(info).toHaveBeenCalledWith(
+      "Point limit reached. Camera results will last until reload.");
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: Actions.BATCH_INIT,
+      payload: [expect.objectContaining({
+        kind: "Point", body: expect.objectContaining({ name: "Soil Height" }),
+      })],
+    });
   });
 
   it("expands measure_soil_height", () => {
@@ -869,7 +899,7 @@ describe("expandActions()", () => {
       },
       { type: "wait_ms", args: [3000] },
       {
-        type: "create_point",
+        type: "camera_points",
         args: [JSON.stringify({
           name: "Soil Height",
           pointer_type: "GenericPointer",
@@ -888,7 +918,7 @@ describe("expandActions()", () => {
     randomSpy.mockReturnValue(0);
     const fallback = expandActions([
       { type: "measure_soil_height", args: [] },
-    ], []).find(action => action.type == "create_point");
+    ], []).find(action => action.type == "camera_points");
     expect(JSON.parse("" + fallback?.args[0]).z).toEqual(-500);
   });
 });

@@ -202,6 +202,31 @@ describe("Lua resource lookups", () => {
     });
   });
 
+  it("tracks planned tool changes in the device and verification pin", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    const device = fakeDevice();
+    device.body.mounted_tool_id = undefined;
+    device.body.timezone = "Etc/UTC";
+    const sensor = fakeSensor();
+    sensor.body.type = "tool_verification";
+    sensor.body.pin = 42;
+    state.resources = buildResourceIndex([device, tool, sensor]);
+    const result = executeLua(0, `
+      update_device{mounted_tool_id = 7}
+      local name, verified = get_mounted_tool().name, verify_tool{id = 7}
+      update_device{mounted_tool_id = 0}
+      return {name, verified, get_device("mounted_tool_id"), read_pin(42),
+        get_device("timezone")}
+    `, []);
+    expect(result.returnValue).toEqual([tool.body.name, true, false, 1, "Etc/UTC"]);
+    expect(result.actions.filter(a => a.type == "update_device")).toEqual([
+      { type: "update_device", args: ["mounted_tool_id", 7] },
+      { type: "update_device", args: ["mounted_tool_id", 0] },
+    ]);
+    expect(device.body.mounted_tool_id).toBeUndefined();
+  });
+
   describe("verify_tool", () => {
     it.each([false, true])("rejects missing sensor configuration: %s", exists => {
       const device = fakeDevice();

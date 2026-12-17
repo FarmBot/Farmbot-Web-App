@@ -41,6 +41,7 @@ module Devices
           attach_images(result.rows.flatten)
         end
         SensorReading.insert_all!(sensor_reading_rows)
+        add_stress_test
       end
 
       def update_demo_settings
@@ -57,6 +58,16 @@ module Devices
       end
 
       private
+
+      def add_stress_test
+        sequence = SequenceSeeds::ALL.fetch(:STRESS_TEST).deep_dup
+        lua = sequence.dig(:body, 0, :args, :lua)
+        plants = device.point_groups.find_by!(name: "All plants")
+        photo = device.sequences.find_by!(name: SequenceSeeds::TAKE_PHOTO_OF_PLANT.fetch(:name))
+        lua.sub!("ALL_PLANTS_ID", plants.id.to_s)
+        lua.sub!("PHOTO_SEQUENCE_ID", photo.id.to_s)
+        Sequences::Create.run!(sequence, device: device)
+      end
 
       def plant_rows
         water_curve_id = device.curves.find_by!(name: "Spinach water curve").id
