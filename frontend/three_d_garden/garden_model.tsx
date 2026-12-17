@@ -2536,6 +2536,15 @@ const useGardenSectionController = (
     planes,
     !!props.designer?.threeDSectionClipAll,
   );
+  const get = useThree(state => state.get);
+  React.useLayoutEffect(() => {
+    if (!animated.mounted || !props.modelRoot) { return; }
+    const { gl, scene, camera } = get();
+    // Compile clipped materials together. Three otherwise defers uniform
+    // lookups until each offscreen part first moves into view.
+    gl.compile(scene, camera);
+    gl.info.programs?.forEach(program => program.getUniforms());
+  }, [animated.mounted, get, props.modelRoot]);
   return {
     animated,
     center: renderedSection.center,
