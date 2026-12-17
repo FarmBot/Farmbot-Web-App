@@ -24,7 +24,7 @@ import {
 } from "farmbot";
 import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
 import { TaggedPlant } from "../farm_designer/map/interfaces";
-import { ThreeDGardenPlant } from "./garden";
+import { ThreeDGardenPlant, usePreloadGarden } from "./garden";
 import { perfMark, usePerfRenderCount } from "../performance/perf";
 import { BotPosition, BotState, UserEnv } from "../devices/interfaces";
 import { MovementState, TimeSettings } from "../interfaces";
@@ -136,6 +136,7 @@ const DesignerGardenModel = (props: GardenModelProps) => {
 };
 
 export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
+  usePreloadGarden(props.config);
   usePerfRenderCount("ThreeDGarden");
   const toolPreview = React.useContext(ToolScenePreviewContext);
   const viewPrismBridgeRef = React.useRef<ViewPrismBridge | null>({});

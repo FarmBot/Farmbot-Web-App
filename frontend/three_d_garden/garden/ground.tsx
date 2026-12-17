@@ -1,4 +1,5 @@
 import React from "react";
+import { useFont, useTexture } from "@react-three/drei";
 import { Config } from "../config";
 import { Mesh, MeshPhongMaterial } from "../components";
 import { ASSETS, BigDistance } from "../constants";
@@ -155,6 +156,19 @@ const getGroundProperties = (groundTexture: string) => {
         lowDetailColor: "darkgreen",
       };
   }
+};
+
+// Start the first two layers while Canvas initializes its WebGL context.
+export const usePreloadGarden = (
+  { lowDetail, groundTexture }: Config, enabled = true,
+) => {
+  React.useLayoutEffect(() => {
+    if (!enabled || lowDetail) { return; }
+    useTexture.preload(getGroundProperties(groundTexture).texture);
+    useTexture.preload(ASSETS.textures.wood);
+    useTexture.preload(ASSETS.textures.soil + "?=soilT");
+    useFont.preload(ASSETS.fonts.cabinBold);
+  }, [enabled, lowDetail, groundTexture]);
 };
 
 interface TexturedGroundMaterialProps {

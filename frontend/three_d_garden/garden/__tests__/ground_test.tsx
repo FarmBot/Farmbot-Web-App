@@ -1,9 +1,10 @@
 import React from "react";
-import { render } from "@testing-library/react";
+import { render, renderHook } from "@testing-library/react";
+import { useFont, useTexture } from "@react-three/drei";
 import { useLoader } from "@react-three/fiber";
 import {
   Ground, groundPropsEqual, GroundProps, GroundTexturePreloader,
-  GROUND_TEXTURE_URLS,
+  GROUND_TEXTURE_URLS, usePreloadGarden,
 } from "../ground";
 import { INITIAL } from "../../config";
 import { clone } from "lodash";
@@ -14,6 +15,28 @@ import {
 } from "../../../__test_support__/test_renderer";
 import { SECTION_CLIPPING_EXEMPT } from "../../section";
 import { DoubleSide } from "three";
+
+describe("usePreloadGarden", () => {
+  it("loads the selected ground, bed materials and font for a 3D view", () => {
+    (useFont.preload as jest.Mock).mockClear();
+    (useTexture.preload as jest.Mock).mockClear();
+    const config = { ...INITIAL, groundTexture: "bricks" };
+    const { rerender } = renderHook(
+      ({ enabled, lowDetail }) =>
+        usePreloadGarden({ ...config, lowDetail }, enabled),
+      { initialProps: { enabled: false, lowDetail: false } });
+    rerender({ enabled: true, lowDetail: true });
+    expect(useFont.preload).not.toHaveBeenCalled();
+    expect(useTexture.preload).not.toHaveBeenCalled();
+
+    rerender({ enabled: true, lowDetail: false });
+    expect(useFont.preload).toHaveBeenCalledWith(ASSETS.fonts.cabinBold);
+    expect(useTexture.preload).toHaveBeenCalledWith(ASSETS.textures.bricks);
+    expect(useTexture.preload).toHaveBeenCalledWith(ASSETS.textures.wood);
+    expect(useTexture.preload).toHaveBeenCalledWith(
+      ASSETS.textures.soil + "?=soilT");
+  });
+});
 
 describe("<Ground />", () => {
   const mountedWrappers: ReturnType<typeof createRenderer>[] = [];
