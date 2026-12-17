@@ -1,5 +1,5 @@
 import React from "react";
-import { Line } from "@react-three/drei";
+import { SectionLine } from "./section_line";
 import { range } from "lodash";
 import {
   BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Matrix4, Plane,
@@ -25,7 +25,6 @@ type SectionAxis = ThreeDSectionAxis;
 type Point = [number, number, number];
 
 const SECTION_SOIL_CUT_LINE_COLOR = "white";
-const SECTION_SOIL_CUT_LINE_WIDTH = 2;
 export const SECTION_SOIL_CUT_LINE_RENDER_ORDER = 1002;
 
 interface VerticalFacePoint {
@@ -525,8 +524,6 @@ interface SectionCutFacesProps extends SectionCutGeometryProps {
   opacity: number;
 }
 
-const sectionCutLineNoRaycast = () => undefined;
-
 export const SectionCutFaces = (props: SectionCutFacesProps) => {
   const { config, getZ, nearPlane, axis } = props;
   const geometries = React.useMemo(
@@ -573,6 +570,16 @@ export const SectionCutFaces = (props: SectionCutFacesProps) => {
   });
   const bedColor = getColorFromBrightness(config.bedBrightness);
   const soilColor = getColorFromBrightness(config.soilBrightness);
+  const cutLine = (side: "near" | "far", line: SectionBoundsCutLine) =>
+    <SectionLine key={`${side}-${line.name}`}
+      id={`section-${line.name}-${side}-cut-line`}
+      color={line.color} points={line.points} segments={line.segments}
+      renderOrder={SECTION_SOIL_CUT_LINE_RENDER_ORDER}
+      opacity={props.opacity} />;
+  const soilLine = (side: "near" | "far", points: Point[]) =>
+    points.length > 1 && cutLine(side, {
+      name: "soil", color: SECTION_SOIL_CUT_LINE_COLOR, points,
+    });
   return <Group name={"section-cut-faces"}
     userData={{ [SECTION_CLIPPING_EXEMPT]: true }}>
     {geometries.bed.map((geometry, index) =>
@@ -610,49 +617,9 @@ export const SectionCutFaces = (props: SectionCutFacesProps) => {
           side={DoubleSide}
           shininess={0} />
       </Mesh>}
-    {geometries.soilLine.length > 1 &&
-      <Line
-        name={"section-soil-near-cut-line"}
-        points={geometries.soilLine}
-        color={SECTION_SOIL_CUT_LINE_COLOR}
-        lineWidth={SECTION_SOIL_CUT_LINE_WIDTH}
-        transparent={true}
-        opacity={props.opacity}
-        renderOrder={SECTION_SOIL_CUT_LINE_RENDER_ORDER}
-        raycast={sectionCutLineNoRaycast} />}
-    {farSoilLine.length > 1 &&
-      <Line
-        name={"section-soil-far-cut-line"}
-        points={farSoilLine}
-        color={SECTION_SOIL_CUT_LINE_COLOR}
-        lineWidth={SECTION_SOIL_CUT_LINE_WIDTH}
-        transparent={true}
-        opacity={props.opacity}
-        renderOrder={SECTION_SOIL_CUT_LINE_RENDER_ORDER}
-        raycast={sectionCutLineNoRaycast} />}
-    {nearBoundsLines.map(line =>
-      <Line
-        key={`near-${line.name}`}
-        name={`section-${line.name}-near-cut-line`}
-        points={line.points}
-        segments={line.segments}
-        color={line.color}
-        lineWidth={2}
-        transparent={true}
-        opacity={props.opacity}
-        renderOrder={SECTION_SOIL_CUT_LINE_RENDER_ORDER}
-        raycast={sectionCutLineNoRaycast} />)}
-    {farBoundsLines.map(line =>
-      <Line
-        key={`far-${line.name}`}
-        name={`section-${line.name}-far-cut-line`}
-        points={line.points}
-        segments={line.segments}
-        color={line.color}
-        lineWidth={2}
-        transparent={true}
-        opacity={props.opacity}
-        renderOrder={SECTION_SOIL_CUT_LINE_RENDER_ORDER}
-        raycast={sectionCutLineNoRaycast} />)}
+    {soilLine("near", geometries.soilLine)}
+    {soilLine("far", farSoilLine)}
+    {nearBoundsLines.map(line => cutLine("near", line))}
+    {farBoundsLines.map(line => cutLine("far", line))}
   </Group>;
 };
