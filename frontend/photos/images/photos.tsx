@@ -10,13 +10,14 @@ import {
 } from "./interfaces";
 import { formatTime } from "../../util";
 import { destroy } from "../../api/crud";
-import { isNumber, isUndefined, round } from "lodash";
+import { isNumber, isUndefined, range, round } from "lodash";
 import { isBotOnline } from "../../devices/must_be_online";
 import { t } from "../../i18next_wrapper";
 import { ImageShowMenu, ImageShowMenuTarget } from "./image_show_menu";
 import { setShownMapImages } from "./actions";
 import { TaggedImage } from "farmbot";
-import { MarkedSlider, Popover, Overlay } from "../../ui";
+import { Classes, Slider } from "@blueprintjs/core";
+import { Popover, Overlay } from "../../ui";
 import {
   botPositionLabel,
 } from "../../farm_designer/map/layers/farmbot/bot_position_label";
@@ -111,6 +112,16 @@ export const MoveToLocation = (props: MoveToLocationProps) => {
     movementState={props.movementState}
     defaultAxes={props.defaultAxes} />;
 };
+
+// The marks are decorative. Match Blueprint's half-height offset for 6px ticks.
+const PhotoMarks = React.memo(({ max }: { max: number }) =>
+  <div aria-hidden={true}
+    className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider`}>
+    {range(max + 1).map(index =>
+      <span key={index}
+        className={`${Classes.SLIDER_HANDLE} ${Classes.START} slider-image`}
+        style={{ left: `calc(${(index / max * 100).toFixed(2)}% - 3px)` }} />)}
+  </div>);
 
 export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
   state: PhotosComponentState = {
@@ -234,15 +245,19 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
           canCrop={this.canCrop} />
       </PhotoFooter>
       {this.props.images.length > 1 &&
-        <MarkedSlider
-          min={0}
-          max={this.highestIndex}
-          labelStepSize={Math.max(this.props.images.length, 2) - 1}
-          labelRenderer={this.renderLabel}
-          value={this.getImageIndex(this.props.currentImage)}
-          onChange={this.onSliderChange}
-          items={this.props.images}
-          itemValue={this.getImageIndex} />}
+        <div className={"sliders"}>
+          <PhotoMarks max={this.highestIndex} />
+          <Slider
+            className={"input-slider"}
+            handleHtmlProps={{ "aria-label": t("Photos") }}
+            min={0}
+            max={this.highestIndex}
+            labelStepSize={this.highestIndex}
+            labelRenderer={this.renderLabel}
+            value={this.getImageIndex(this.props.currentImage)}
+            onChange={this.onSliderChange}
+            showTrackFill={false} />
+        </div>}
     </div>;
   }
 }

@@ -286,6 +286,29 @@ describe("<Photos />", () => {
     expect(setShownMapImagesSpy).not.toHaveBeenCalled();
   });
 
+  it("navigates photos with one keyboard slider and a mark per photo", () => {
+    const p = fakeProps();
+    p.images = [fakeImage(), fakeImage(), fakeImage()];
+    p.currentImage = p.images[1];
+    const { container, rerender } = render(<Photos {...p} />);
+    const marks = () => container.querySelectorAll<HTMLElement>(".slider-image");
+    expect(marks()).toHaveLength(3);
+    expect(marks()[1].style.left).toMatch(/50(\.0+)?%/);
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    const slider = screen.getByRole("slider", { name: "Photos" });
+    expect(slider.getAttribute("aria-valuenow")).toEqual("1");
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(selectNextImageSpy).toHaveBeenCalledWith(p.images, 2);
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(selectNextImageSpy).toHaveBeenCalledWith(p.images, 0);
+
+    rerender(<Photos {...p} images={p.images.slice(1)} />);
+    expect(marks()).toHaveLength(2);
+    expect(marks()[1].style.left).toMatch(/100(\.0+)?%/);
+    rerender(<Photos {...p} images={[p.currentImage]} />);
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
   it("returns slider label", () => {
     const p = fakeProps();
     p.images = [fakeImage(), fakeImage(), fakeImage()];
