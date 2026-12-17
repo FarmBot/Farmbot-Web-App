@@ -68,7 +68,7 @@ describe("<PlantInventory />", () => {
         <div>{target}{content}</div>);
     createGroupSpy = jest.spyOn(pointGroupActions, "createGroup")
       .mockImplementation(jest.fn());
-    deletePointsSpy = jest.spyOn(deletePointsApi, "deletePoints")
+    deletePointsSpy = jest.spyOn(deletePointsApi, "deletePointsByIds")
       .mockImplementation(jest.fn());
     setWebAppConfigValueSpy = jest.spyOn(configStorageActions,
       "setWebAppConfigValue").mockImplementation(jest.fn());
@@ -231,7 +231,7 @@ describe("<PlantInventory />", () => {
     expect(deleteAll).toBeInTheDocument();
     fireEvent.click(deleteAll);
     expect(deletePointsSpy)
-      .toHaveBeenCalledWith("plants", { pointer_type: "Plant" });
+      .toHaveBeenCalledWith("plants", [p.plants[0].body.id]);
   });
 
   it("doesn't show delete all button", () => {

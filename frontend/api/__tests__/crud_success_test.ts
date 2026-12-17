@@ -8,7 +8,9 @@ import { get } from "lodash";
 import {
   buildResourceIndex, fakeDevice,
 } from "../../__test_support__/resource_index_builder";
-import { fakePeripheral } from
+import { fakeState } from "../../__test_support__/fake_state";
+import { mockDispatch } from "../../__test_support__/fake_dispatch";
+import { fakePeripheral, fakePlant } from
   "../../__test_support__/fake_state/resources";
 import { SpecialStatus } from "farmbot";
 import * as dataConsistency from "../../connectivity/data_consistency";
@@ -61,6 +63,20 @@ describe("successful refresh()", () => {
   });
 });
 
+describe("initSave()", () => {
+  it("initializes a point and dispatches its save", () => {
+    const dispatch = jest.fn();
+    const plant = fakePlant();
+    plant.body.id = undefined;
+    crud.initSave("Point", plant.body)(dispatch);
+    expect(dispatch).toHaveBeenNthCalledWith(1, {
+      type: Actions.INIT_RESOURCE,
+      payload: expect.objectContaining({ kind: "Point", body: plant.body }),
+    });
+    expect(dispatch).toHaveBeenNthCalledWith(2, expect.any(Function));
+  });
+});
+
 describe("initSaveGetId()", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -104,6 +120,22 @@ describe("initSaveGetId()", () => {
 
 describe("updateViaAjax()", () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it.each([true, false])("applies save results to a live point: %s",
+    async present => {
+      jest.spyOn(dataConsistency, "startTracking").mockImplementation(jest.fn());
+      const plant = fakePlant();
+      const state = fakeState();
+      state.resources = buildResourceIndex([plant]);
+      const getState = () => state;
+      const dispatch = jest.fn();
+      jest.spyOn(axios, "put").mockResolvedValue({ data: plant.body });
+      const saving = crud.save(plant.uuid)(
+        mockDispatch(dispatch, getState), getState);
+      if (!present) { state.resources = buildResourceIndex([]); }
+      await saving;
+      expect(dispatch).toHaveBeenCalledTimes(present ? 1 : 0);
+    });
 
   it("creates a resource without an API id", async () => {
     const startTracking = jest.spyOn(dataConsistency, "startTracking")

@@ -24,6 +24,8 @@ export type UUIDSet = Record<UUID, true>;
 
 export interface ResourceIndex {
   all: UUIDSet;
+  /** Hide pending deletions from lists without discarding unsaved changes. */
+  deletingPoints?: UUIDSet;
   byKind: Record<ResourceName, Record<UUID, UUID>>;
   byKindAndId: Dictionary<UUID | undefined>;
   references: Dictionary<TaggedResource | undefined>;

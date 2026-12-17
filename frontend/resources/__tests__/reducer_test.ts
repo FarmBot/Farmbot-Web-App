@@ -14,7 +14,7 @@ import { Actions } from "../../constants";
 import { fakeResource } from "../../__test_support__/fake_resource";
 import { emptyState, resourceReducer } from "../reducer";
 import { findByUuid, joinKindAndId } from "../reducer_support";
-import { selectAllPointGroups } from "../selectors";
+import { selectAllPointGroups, selectAllPoints } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
 import {
   fakeCurve,
@@ -325,6 +325,58 @@ describe("resource reducer", () => {
       type: Actions.INIT_RESOURCE, payload: draft,
     });
     expect(index.references[draft.uuid]?.body).toMatchObject({ member_count: 0 });
+  });
+
+  it("keeps pending points available for rollback and cleans up confirmed ids",
+    () => {
+      const curve = fakeCurve();
+      const group = fakePointGroup();
+      group.body.point_ids = [11, 12];
+      const plant = fakePlant();
+      plant.body.id = 11;
+      plant.body.water_curve_id = curve.body.id;
+      const weed = fakeWeed();
+      weed.body.id = 12;
+      const state = buildResourceIndex([plant, weed, curve, group]);
+      const pending = [plant.uuid, weed.uuid];
+      const preview = resourceReducer(state, {
+        type: Actions.DELETE_POINT_START, payload: pending,
+      });
+      expect(selectAllPoints(preview.index)).toEqual([]);
+      expect(preview.index.references[weed.uuid]).toEqual(weed);
+      expect(selectAllPoints(state.index)).toHaveLength(2);
+      const { index } = resourceReducer(preview, {
+        type: Actions.DELETE_POINT_OK, payload: { pending, deleted: [11] },
+      });
+      expect(selectAllPoints(index)).toEqual([weed]);
+      expect(index.deletingPoints).toBeUndefined();
+      expect(index.references[plant.uuid]).toBeUndefined();
+      expect(index.byKindAndId["Point.11"]).toBeUndefined();
+      expect(index.inUse["Curve.Point"][curve.uuid]).toBeUndefined();
+      expect(selectAllPointGroups(index)[0].body)
+        .toMatchObject({ point_ids: [12], member_count: 1 });
+      expect(selectAllPointGroups(state.index)[0].body.point_ids)
+        .toEqual([11, 12]);
+      expect(state.index.byKindAndId["Point.11"]).toEqual(plant.uuid);
+    });
+
+  it("settles independent deletes without revealing other pending points", () => {
+    const plant = fakePlant();
+    const weed = fakeWeed();
+    const state = buildResourceIndex([plant, weed]);
+    const first = resourceReducer(state, {
+      type: Actions.DELETE_POINT_START, payload: [plant.uuid],
+    });
+    const both = resourceReducer(first, {
+      type: Actions.DELETE_POINT_START, payload: [weed.uuid],
+    });
+    const next = resourceReducer(both, {
+      type: Actions.DELETE_POINT_OK,
+      payload: { pending: [plant.uuid], deleted: [] },
+    });
+    expect(selectAllPoints(next.index)).toEqual([plant]);
+    expect(selectAllPoints(both.index)).toEqual([]);
+    expect(selectAllPoints(first.index)).toEqual([weed]);
   });
 
   it("updates group counts and curve usage for an entire grid", () => {

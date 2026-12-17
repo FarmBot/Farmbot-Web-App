@@ -68,7 +68,7 @@ export function requestFulfilled(auth: AuthState) {
     if (isAPIRequest) {
       config.headers = config.headers || {};
       const headers = config.headers;
-      headers["X-Farmbot-Rpc-Id"] = outstandingRequests.last;
+      headers["X-Farmbot-Rpc-Id"] ||= outstandingRequests.last;
       headers.Authorization = auth.token.encoded || "CANT_FIND_TOKEN";
     }
     return config;

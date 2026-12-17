@@ -15,7 +15,7 @@ import {
   fakePointGroup,
 } from "../../__test_support__/fake_state/resources";
 import { Actions, Content } from "../../constants";
-import * as crud from "../../api/crud";
+import * as deletes from "../../api/delete_points";
 import * as pointGroupActions from "../../point_groups/actions";
 import { fakeState } from "../../__test_support__/fake_state";
 import { error } from "../../toast/toast";
@@ -69,15 +69,16 @@ afterEach(() => {
 
 describe("<SelectPlants />", () => {
   let createGroupSpy: jest.SpyInstance;
-  let destroySpy: jest.SpyInstance;
+  const remove = jest.fn();
+  let deleteSelected: jest.SpyInstance;
   let savePointsSpy: jest.SpyInstance;
   let unselectPlantSpy: jest.SpyInstance;
 
   beforeEach(() => {
     createGroupSpy = jest.spyOn(pointGroupActions, "createGroup")
       .mockImplementation(jest.fn());
-    destroySpy = jest.spyOn(crud, "destroy")
-      .mockImplementation(() => Promise.resolve() as never);
+    deleteSelected = jest.spyOn(deletes, "deleteSelectedPoints")
+      .mockReturnValue(remove);
     savePointsSpy = jest.spyOn(plantActions, "savePoints")
       .mockImplementation(jest.fn());
     unselectPlantSpy = jest.spyOn(mapActions, "unselectPlant")
@@ -86,7 +87,7 @@ describe("<SelectPlants />", () => {
 
   afterEach(() => {
     createGroupSpy.mockRestore();
-    destroySpy.mockRestore();
+    deleteSelected.mockRestore();
     savePointsSpy.mockRestore();
     unselectPlantSpy.mockRestore();
   });
@@ -383,33 +384,20 @@ describe("<SelectPlants />", () => {
 
   it("deletes selected plants", () => {
     const p = fakeProps();
-    destroySpy.mockImplementation(() => Promise.resolve() as never);
     p.selected = ["plant.1", "plant.2"];
     render(<SelectPlants {...p} />);
     window.confirm = () => true;
     fireEvent.click(screen.getByTitle("Delete"));
-    expect(crud.destroy).toHaveBeenCalledWith("plant.1", true);
-    expect(crud.destroy).toHaveBeenCalledWith("plant.2", true);
+    expect(deleteSelected).toHaveBeenCalledWith(p.selected);
+    expect(p.dispatch).toHaveBeenCalledWith(remove);
   });
 
   it("does not delete if selection is empty", () => {
     const p = fakeProps();
-    destroySpy.mockImplementation(() => Promise.resolve() as never);
     p.selected = undefined;
     render(<SelectPlants {...p} />);
     fireEvent.click(screen.getByTitle("Delete"));
-    expect(crud.destroy).not.toHaveBeenCalled();
-  });
-
-  it("errors when deleting selected plants", async () => {
-    const p = fakeProps();
-    destroySpy.mockImplementation(() => Promise.reject() as never);
-    p.selected = ["plant.1", "plant.2"];
-    render(<SelectPlants {...p} />);
-    window.confirm = () => true;
-    fireEvent.click(screen.getByTitle("Delete"));
-    await expect(crud.destroy).toHaveBeenCalledWith("plant.1", true);
-    await expect(crud.destroy).toHaveBeenCalledWith("plant.2", true);
+    expect(deleteSelected).not.toHaveBeenCalled();
   });
 
   it("shows other buttons", () => {

@@ -10,7 +10,9 @@ export function findAll<T extends TaggedResource>(
   pointerType?: T extends TaggedPoint ? T["body"]["pointer_type"] : never,
 ): T[] {
   const results: T[] = [];
+  const hidden = kind == "Point" && index.deletingPoints;
   for (const uuid of Object.keys(index.byKind[kind])) {
+    if (hidden && hidden[uuid]) { continue; }
     const item = index.references[uuid];
     if (!item || !isTaggedResource(item) || item.kind !== kind) { continue; }
     if (pointerType && item.kind === "Point") {

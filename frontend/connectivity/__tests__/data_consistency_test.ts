@@ -2,7 +2,8 @@ const mockOn = jest.fn();
 
 const mockConsistency = { value: true };
 import * as device from "../../device";
-import { store } from "../../redux/store";
+import { configureStore, store } from "../../redux/store";
+import { Actions } from "../../constants";
 import {
   startTracking, outstandingRequests, stopTracking, cleanUUID, MAX_WAIT,
 } from "../data_consistency";
@@ -50,6 +51,19 @@ describe("startTracking", () => {
 });
 
 describe("stopTracking", () => {
+  it("marks the bot consistent after the final bulk request", () => {
+    jest.useFakeTimers();
+    const app = configureStore();
+    app.dispatch({ type: Actions.SET_CONSISTENCY, payload: true });
+    startTracking("batch-1");
+    startTracking("batch-2");
+    stopTracking("batch-1");
+    expect(app.getState().bot.consistent).toBe(false);
+    stopTracking("batch-2");
+    expect(app.getState().bot.consistent).toBe(true);
+    jest.useRealTimers();
+  });
+
   it("dispatches actions / event handlers", () => {
     startTracking(unprocessedUuid);
     const b4 = outstandingRequests.all.size;

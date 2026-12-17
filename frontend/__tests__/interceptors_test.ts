@@ -1,7 +1,9 @@
 import {
   responseFulfilled, isLocalRequest, requestFulfilled, responseRejected,
 } from "../interceptors";
-import { AxiosResponse, InternalAxiosRequestConfig, Method } from "axios";
+import {
+  AxiosHeaders, AxiosResponse, InternalAxiosRequestConfig, Method,
+} from "axios";
 import { uuid } from "farmbot";
 import * as consistency from "../connectivity/data_consistency";
 import { SafeError } from "../interceptor_support";
@@ -169,6 +171,15 @@ describe("requestFulfilled", () => {
       url: "other",
     } as InternalAxiosRequestConfig);
     expect(config).toEqual({ url: "other" });
+  });
+
+  it("keeps a request-specific sync label", () => {
+    API.setBaseUrl("http://localhost:3000");
+    const config = requestFulfilled(auth)({
+      url: "http://localhost:3000/api/points/1,2",
+      headers: new AxiosHeaders({ "X-Farmbot-Rpc-Id": "batch" }),
+    });
+    expect(config.headers["X-Farmbot-Rpc-Id"]).toEqual("batch");
   });
 
   it("returns config with headers", () => {

@@ -26,10 +26,9 @@ import {
 } from "lodash";
 import { Collapse } from "@blueprintjs/core";
 import { UUID } from "../resources/interfaces";
-import { deletePoints } from "../api/delete_points";
 import {
   EditSoilHeight,
-  getSoilHeightColor, soilHeightColorQuery, soilHeightPoint, soilHeightQuery,
+  getSoilHeightColor, soilHeightPoint,
 } from "./soil_height";
 import { SourceFbosConfig } from "../devices/interfaces";
 import { validFbosConfig } from "../util";
@@ -64,7 +63,6 @@ interface PointsSectionProps {
   layerDisabled: boolean;
   hoveredPoint: UUID | undefined;
   dispatch: Function;
-  metaQuery: Record<string, string>;
   getColorOverride?: GetColor;
   averageZ?: number;
   minZ?: number;
@@ -90,12 +88,7 @@ const PointsSection = (props: PointsSectionProps) => {
       </button>}
       {isOpen && <button className={"fb-button red delete"}
         title={t("delete all")}
-        onClick={e => {
-          e.stopPropagation();
-          confirm(t("Delete all {{ count }} points in section?",
-            { count: genericPoints.length })) &&
-            dispatch(deletePoints("points", { meta: props.metaQuery }));
-        }}>
+        onClick={deleteAllIds(dispatch, "points", genericPoints)}>
         {t("delete all")}
       </button>}
       {toggleAction && <VisibilityToggle
@@ -264,7 +257,7 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             standardPoints.length > 0 &&
             <button className={"fb-button red delete"}
               title={t("delete all")}
-              onClick={deleteAllIds("points", standardPoints)}>
+              onClick={deleteAllIds(dispatch, "points", standardPoints)}>
               {t("delete all")}
             </button>}
           title={t("Points")}>
@@ -301,7 +294,6 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             type: Actions.TOGGLE_SOIL_HEIGHT_LABELS, payload: undefined
           })}
           genericPoints={sortedSoilHeightPoints}
-          metaQuery={soilHeightQuery}
           getColorOverride={getSoilHeightColor(sortedSoilHeightPoints)}
           averageZ={round(mean(sortedSoilHeightPoints.map(p => p.body.z)))}
           minZ={Math.min(...sortedSoilHeightPoints.map(p => p.body.z))}
@@ -319,7 +311,6 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
               toggleOpen={this.toggleSoilHeightPointColor(color)}
               genericPoints={sortedSoilHeightPoints
                 .filter(p => p.body.meta.color == color)}
-              metaQuery={soilHeightColorQuery(color)}
               getColorOverride={getSoilHeightColor(sortedSoilHeightPoints)}
               averageZ={round(mean(sortedSoilHeightPoints
                 .filter(p => p.body.meta.color == color).map(p => p.body.z)))}
@@ -341,7 +332,6 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             })}
             genericPoints={gridPoints}
             layerDisabled={!showPoints}
-            metaQuery={{ gridId }}
             hoveredPoint={this.props.hoveredPoint}
             dispatch={dispatch} />;
         })}

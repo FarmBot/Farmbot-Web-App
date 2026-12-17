@@ -5,6 +5,8 @@ import {
   mutateSpecialStatus,
   findByUuid,
   indexRemove,
+  finishPointDeletion,
+  PointDeletion,
   initResourceReducer,
   afterEach,
   beforeEach,
@@ -104,10 +106,14 @@ export const emptyState = (): RestResources => {
 };
 
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
-  if (action.type == Actions.SAVE_RESOURCE_OK
-    && (action.payload as TaggedResource).kind == "Point") {
-    // A point upsert replaces the point and recalculates group counts
-    // and curve usage. Leave unrelated resource bodies shared.
+  const savePoint = action.type == Actions.SAVE_RESOURCE_OK
+    && (action.payload as TaggedResource).kind == "Point";
+  if (action.type == Actions.DELETE_POINT_START) {
+    return { ...state, index: { ...state.index } };
+  }
+  if (savePoint || action.type == Actions.DELETE_POINT_OK) {
+    // Point changes replace group counts and curve usage. Unrelated
+    // resource bodies can stay shared.
     const { index } = state;
     return {
       ...state,
@@ -187,6 +193,16 @@ export const resourceReducer =
     .add<TaggedResource>(Actions.REFRESH_RESOURCE_OK, (s, { payload }) => {
       indexUpsert(s.index, [payload], "ongoing");
       mutateSpecialStatus(payload.uuid, s.index);
+      return s;
+    })
+    .add<string[]>(Actions.DELETE_POINT_START, (s, { payload }) => {
+      const hidden = { ...s.index.deletingPoints };
+      payload.forEach(uuid => hidden[uuid] = true);
+      s.index.deletingPoints = hidden;
+      return s;
+    })
+    .add<PointDeletion>(Actions.DELETE_POINT_OK, (s, { payload }) => {
+      finishPointDeletion(s.index, payload);
       return s;
     })
     .add<TaggedResource>(Actions.DESTROY_RESOURCE_OK, (s, { payload }) => {

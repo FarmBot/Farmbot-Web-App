@@ -4,6 +4,7 @@ import { maybeDetermineUuid } from "../resources/selectors";
 import { destroyOK } from "../resources/actions";
 import { MqttDataResult } from "./interfaces";
 import { TaggedResource } from "farmbot";
+import { pendingPointDeletes } from "./data_consistency";
 
 export function handleInbound(dispatch: Function,
   getState: GetState,
@@ -15,6 +16,11 @@ export function handleInbound(dispatch: Function,
     case "UPDATE":
       return handleCreateOrUpdate(dispatch, getState, data);
     case "DELETE":
+      const batch = data.kind == "Point" && pendingPointDeletes.get(data.id);
+      if (batch) {
+        batch.add(data.id);
+        return;
+      }
       const i = getState().resources.index;
       const r = i.references[maybeDetermineUuid(i, data.kind, data.id) || "NO"];
       return r ? dispatch(destroyOK(r)) : undefined; // Dont delete untracked.

@@ -135,7 +135,7 @@ export const WeedsSection = (props: WeedsSectionProps) => {
               <i className={"fa fa-check"} />{t("all")}
             </button>
             <button className={"fb-button red"}
-              onClick={deleteAllIds("weeds", props.items)}>
+              onClick={deleteAllIds(props.dispatch, "weeds", props.items)}>
               <i className={"fa fa-times"} />{t("all")}
             </button>
           </div>}
@@ -216,7 +216,7 @@ export class RawWeeds extends React.Component<WeedsProps, WeedsState> {
         {items.length > 0 &&
           <button className={"fb-button red delete"}
             title={t("delete all")}
-            onClick={deleteAllIds("weeds", items)}>
+            onClick={deleteAllIds(this.props.dispatch, "weeds", items)}>
             {t("delete all")}
           </button>}
         <div
@@ -249,7 +249,7 @@ export class RawWeeds extends React.Component<WeedsProps, WeedsState> {
         {items.length > 0 &&
           <button className={"fb-button red delete"}
             title={t("delete all")}
-            onClick={deleteAllIds("weeds", items)}>
+            onClick={deleteAllIds(this.props.dispatch, "weeds", items)}>
             {t("delete all")}
           </button>}
       </div>

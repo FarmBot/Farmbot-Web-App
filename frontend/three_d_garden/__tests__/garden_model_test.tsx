@@ -115,7 +115,7 @@ import {
 import { SceneObjects, staticSceneObjects } from "../scene_objects";
 import * as sceneObjectActions from "../../scene_objects/actions";
 import * as pointGroupActions from "../../point_groups/actions";
-import * as crud from "../../api/crud";
+import * as deletes from "../../api/delete_points";
 import { bot as fakeBot } from "../../__test_support__/fake_state/bot";
 import { requestMapSelection } from "../location_selection";
 
@@ -3125,7 +3125,7 @@ describe("<GardenModel />", () => {
 
   it("deletes objects from the visible area selection popup", () => {
     const { dispatch, p, plant } = areaSelectionActionProps();
-    const destroySpy = jest.spyOn(crud, "destroy")
+    const destroySpy = jest.spyOn(deletes, "deleteSelectedPoints")
       .mockReturnValue("destroy point" as never);
     const confirmSpy = jest.spyOn(window, "confirm")
       .mockReturnValue(true);
@@ -3136,7 +3136,7 @@ describe("<GardenModel />", () => {
       title: "Delete",
     }).props.onClick());
 
-    expect(destroySpy).toHaveBeenCalledWith(plant.uuid, true);
+    expect(destroySpy).toHaveBeenCalledWith([plant.uuid]);
     expect(dispatch).toHaveBeenCalledWith("destroy point");
     expect(confirmSpy).toHaveBeenCalled();
     destroySpy.mockRestore();
@@ -3145,7 +3145,7 @@ describe("<GardenModel />", () => {
 
   it("doesn't delete objects when area selection deletion is cancelled", () => {
     const { dispatch, p } = areaSelectionActionProps();
-    const destroySpy = jest.spyOn(crud, "destroy");
+    const destroySpy = jest.spyOn(deletes, "deleteSelectedPoints");
     const confirmSpy = jest.spyOn(window, "confirm")
       .mockReturnValue(false);
     const { wrapper, overlay } = renderCompletedAreaSelection(p);

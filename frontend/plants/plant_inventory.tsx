@@ -30,7 +30,7 @@ import { pointGroupSubset, uncategorizedGroupSubset } from "./select_plants";
 import { Collapse, Position } from "@blueprintjs/core";
 import { createGroup } from "../point_groups/actions";
 import { DEFAULT_CRITERIA } from "../point_groups/criteria/interfaces";
-import { deletePoints } from "../api/delete_points";
+import { deleteAllIds } from "../api/delete_points_handler";
 import { Path } from "../internal_urls";
 import { WebAppNumberSetting } from "../settings/farm_designer_settings";
 import { NumericSetting, BooleanSetting } from "../session_keys";
@@ -218,13 +218,7 @@ export class RawPlants
             !this.props.openedSavedGarden && plantsPanelState.plants &&
             <button className={"fb-button red delete"}
               title={t("delete all plants in garden")}
-              onClick={e => {
-                e.stopPropagation();
-                confirm(t("Delete all {{ count }} plants in your main garden?",
-                  { count: plants.length })) &&
-                  dispatch(deletePoints("plants",
-                    { pointer_type: "Plant" }));
-              }}>
+              onClick={deleteAllIds(dispatch, "plants", plants)}>
               {t("delete all")}
             </button>}>
           <EmptyStateWrapper

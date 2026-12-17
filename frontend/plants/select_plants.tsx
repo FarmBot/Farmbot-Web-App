@@ -3,7 +3,7 @@ import { NavigateFunction, useNavigate } from "react-router";
 import { connect } from "react-redux";
 import { Everything, TimeSettings } from "../interfaces";
 import { PlantInventoryItem } from "./plant_inventory_item";
-import { destroy } from "../api/crud";
+import { deleteSelectedPoints } from "../api/delete_points";
 import {
   unselectPlant, selectPoint, setHoveredPlant,
 } from "../farm_designer/map/actions";
@@ -47,7 +47,7 @@ import {
 import { BooleanSetting, NumericSetting } from "../session_keys";
 import { isBotOriginQuadrant } from "../farm_designer/interfaces";
 import { isActive } from "../tools/edit_tool";
-import { noop, uniq } from "lodash";
+import { uniq } from "lodash";
 import { POINTER_TYPES } from "../point_groups/criteria/interfaces";
 import { WeedInventoryItem } from "../weeds/weed_inventory_item";
 import { pointsSelectedByGroup } from "../point_groups/criteria";
@@ -179,10 +179,8 @@ export class RawSelectPlants
     if (plantUUIDs && plantUUIDs.length > 0 &&
       confirm(t("Are you sure you want to delete {{length}} plants?",
         { length: plantUUIDs.length }))) {
-      plantUUIDs.map(uuid => {
-        this.props.dispatch(destroy(uuid, true))
-          .then(noop, noop);
-      });
+      this.props.dispatch(selectPoint(undefined));
+      this.props.dispatch(deleteSelectedPoints(plantUUIDs));
       this.navigate(Path.plants());
     }
   };

@@ -127,14 +127,14 @@ export const maybeFindSlotByToolId = (
 /** Unlike other findById methods, this one allows undefined (missed) values */
 export function maybeFindPointById(index: ResourceIndex, id: number) {
   const uuid = index.byKindAndId[joinKindAndId("Point", id)];
-  const resource = index.references[uuid || "nope"];
+  if (!uuid || index.deletingPoints?.[uuid]) { return; }
+  const resource = index.references[uuid];
   if (resource?.kind === "Point") { return resource; }
 }
 
 /** Unlike other findById methods, this one allows undefined (missed) values */
 export function maybeFindPlantById(index: ResourceIndex, id: number) {
-  const uuid = index.byKindAndId[joinKindAndId("Point", id)];
-  const resource = index.references[uuid || "nope"];
+  const resource = maybeFindPointById(index, id);
   if (resource && isTaggedPlantPointer(resource)) { return resource; }
 }
 
@@ -147,15 +147,13 @@ export function maybeFindPlantTemplateById(index: ResourceIndex, id: number) {
 
 /** Unlike other findById methods, this one allows undefined (missed) values */
 export function maybeFindGenericPointerById(index: ResourceIndex, id: number) {
-  const uuid = index.byKindAndId[joinKindAndId("Point", id)];
-  const resource = index.references[uuid || "nope"];
+  const resource = maybeFindPointById(index, id);
   if (resource && isTaggedGenericPointer(resource)) { return resource; }
 }
 
 /** Unlike other findById methods, this one allows undefined (missed) values */
 export function maybeFindWeedPointerById(index: ResourceIndex, id: number) {
-  const uuid = index.byKindAndId[joinKindAndId("Point", id)];
-  const resource = index.references[uuid || "nope"];
+  const resource = maybeFindPointById(index, id);
   if (resource && isTaggedWeedPointer(resource)) { return resource; }
 }
 

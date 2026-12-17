@@ -408,6 +408,33 @@ export function indexRemove(db: ResourceIndex, resource: TaggedResource) {
   after?.(db, "ongoing");
 }
 
+export interface PointDeletion {
+  pending: string[];
+  deleted: number[];
+}
+
+export function finishPointDeletion(db: ResourceIndex, batch: PointDeletion) {
+  const hidden = { ...db.deletingPoints };
+  batch.pending.forEach(uuid => delete hidden[uuid]);
+  db.deletingPoints = Object.keys(hidden).length ? hidden : undefined;
+
+  const deleted = new Set(batch.deleted);
+  deleted.forEach(id => {
+    const uuid = db.byKindAndId[joinKindAndId("Point", id)];
+    const point = uuid && db.references[uuid];
+    if (point) { downs.forEach(down => down(point, db)); }
+  });
+  // Mirror the server's manual group cleanup even if group sync is delayed.
+  selectAllPointGroups(db).forEach(group => {
+    const { body } = group;
+    const point_ids = body.point_ids.filter(id => !deleted.has(id));
+    if (point_ids.length != body.point_ids.length) {
+      db.references[group.uuid] = { ...group, body: { ...body, point_ids } };
+    }
+  });
+  reindexAllPoints(db);
+}
+
 export function beforeEach(state: RestResources,
   action: ReduxAction<unknown>,
   handler: ActionHandler<RestResources, unknown>) {

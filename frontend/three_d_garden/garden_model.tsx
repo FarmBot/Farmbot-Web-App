@@ -148,7 +148,7 @@ import {
   SceneObjects, staticSceneObjects, useSceneObjectPlacement,
 } from "./scene_objects";
 import { copySceneObject } from "../scene_objects/actions";
-import { destroy } from "../api/crud";
+import { deleteSelectedPoints } from "../api/delete_points";
 import { createGroup } from "../point_groups/actions";
 import { error, success } from "../toast/toast";
 import {
@@ -3842,9 +3842,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
       "Are you sure you want to delete {{count}} selected objects?",
       { count: areaSelectedUuids.length },
     ))) { return; }
-    areaSelectedUuids.forEach(uuid => {
-      void dispatch(destroy(uuid, true));
-    });
+    void dispatch(deleteSelectedPoints(areaSelectedUuids));
     closeAreaSelection();
   }, [areaSelectedUuids, closeAreaSelection, dispatch]);
   const createAreaSelectionGroup = React.useCallback(() => {

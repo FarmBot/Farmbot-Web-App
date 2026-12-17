@@ -3,6 +3,10 @@ import { store } from "../redux/store";
 import { Actions } from "../constants";
 import { set } from "lodash";
 
+// A point's MQTT delete can arrive before its bulk HTTP request finishes.
+// Collect both confirmations in the same set, then update the garden once.
+export const pendingPointDeletes = new Map<number, Set<number>>();
+
 interface NonSense {
   last: string;
   all: Set<string>;

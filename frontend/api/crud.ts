@@ -194,8 +194,16 @@ interface AjaxUpdatePayload {
 function update(uuid: string, statusBeforeError: SpecialStatus) {
   return function (dispatch: Function, getState: GetState) {
     const { index } = getState().resources;
-    const payl: AjaxUpdatePayload = { index, uuid, dispatch, statusBeforeError };
-    return updateViaAjax(payl);
+    // A point can be deleted while its save is in flight.
+    const dispatchResult = (action: ReduxAction<unknown>) => {
+      if (index.references[uuid]?.kind != "Point"
+        || getState().resources.index.references[uuid]) {
+        dispatch(action);
+      }
+    };
+    return updateViaAjax({
+      index, uuid, dispatch: dispatchResult, statusBeforeError,
+    });
   };
 }
 
