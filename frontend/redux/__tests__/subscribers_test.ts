@@ -7,7 +7,9 @@ import {
 } from "../../__test_support__/resource_index_builder";
 import { SpecialStatus, TaggedWebAppConfig } from "farmbot";
 import { fakeState } from "../../__test_support__/fake_state";
-import { fakeSequence } from "../../__test_support__/fake_state/resources";
+import {
+  fakePlant, fakeSequence,
+} from "../../__test_support__/fake_state/resources";
 import { betterCompact } from "../../util";
 import { WebAppConfig } from "farmbot/dist/resources/configs/web_app";
 
@@ -53,6 +55,15 @@ describe("unsavedCheck", () => {
       .specialStatus = sequenceStatus;
     return output;
   }
+
+  it("warns before leaving a grid save in progress", () => {
+    const state = setItUp({ seqDirty: false, otherDirty: false }, {});
+    const plant = fakePlant();
+    plant.specialStatus = SpecialStatus.SAVING;
+    state.resources.index.savingGrids = { grid: [plant] };
+    unsavedCheck(state);
+    expect(window.addEventListener).toHaveBeenCalledWith("beforeunload", stopThem);
+  });
 
   it("does nothing when logged out", () => {
     localStorage.removeItem("session");

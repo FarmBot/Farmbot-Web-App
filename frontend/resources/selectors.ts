@@ -74,6 +74,12 @@ export const selectAllGenericPointers = (index: ResourceIndex) =>
 export const selectAllWeedPointers = (index: ResourceIndex) =>
   findAll<TaggedWeedPointer>(index, "Point", "Weed");
 
+export const isSavingPlantGrid = (index: ResourceIndex, gardenId?: number) =>
+  Object.values(index.savingGrids || {}).some(([first]) =>
+    first.kind == "PlantTemplate"
+      ? first.body.saved_garden_id == gardenId
+      : !gardenId && first.body.pointer_type == "Plant");
+
 export const selectAllPlantPointers = (index: ResourceIndex) =>
   findAll<TaggedPlantPointer>(index, "Point", "Plant");
 

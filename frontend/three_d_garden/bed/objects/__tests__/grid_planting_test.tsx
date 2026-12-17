@@ -25,6 +25,8 @@ import {
 } from "@testing-library/react";
 import { get3DPositionFunc, zZero } from "../../../helpers";
 import { Actions } from "../../../../constants";
+import * as gridActions from "../../../../plants/grid/create_grid";
+import { initPlantGrid } from "../../../../plants/grid/generate_grid";
 import { PlantGridData } from "../../../../plants/grid/interfaces";
 import {
   ControlArrow, ControlDragEvent, ControlHandle, ControlSphere,
@@ -35,7 +37,6 @@ import {
 import { Path } from "../../../../internal_urls";
 
 describe("3D grid planting", () => {
-  let requestAnimationFrameSpy: jest.SpyInstance;
 
   const fakeProps = (): GridPlantingProps => {
     const addPlantProps = fakeAddPlantProps();
@@ -110,7 +111,7 @@ describe("3D grid planting", () => {
   };
 
   beforeEach(() => {
-    requestAnimationFrameSpy = jest.spyOn(window, "requestAnimationFrame")
+    jest.spyOn(window, "requestAnimationFrame")
       .mockImplementation(callback => {
         callback(0);
         return 1;
@@ -118,7 +119,7 @@ describe("3D grid planting", () => {
   });
 
   afterEach(() => {
-    requestAnimationFrameSpy.mockRestore();
+    jest.restoreAllMocks();
   });
 
   it("renders nothing without an active request", () => {
@@ -305,6 +306,7 @@ describe("3D grid planting", () => {
   });
 
   it("places, sizes, edits, and saves a native grid", async () => {
+    const create = jest.spyOn(gridActions, "createGrid");
     const props = fakeProps();
     const ref = React.createRef<GridPlantingController>();
     const { container, unmount } = render(
@@ -440,13 +442,9 @@ describe("3D grid planting", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const batchAction = (props.addPlantProps.dispatch as jest.Mock)
-      .mock.calls.map(call => call[0])
-      .find(action => action.type == Actions.BATCH_INIT);
-    expect(batchAction.payload).toHaveLength(16);
-    const plantPositions = batchAction.payload.map(
-      (plant: { body: { x: number, y: number } }) =>
-        [plant.body.x, plant.body.y]);
+    const items = initPlantGrid(create.mock.calls[0][0]);
+    expect(items).toHaveLength(16);
+    const plantPositions = items.map(plant => [plant.x, plant.y]);
     expect(plantPositions).toContainEqual([190, 250]);
     expect(plantPositions).not.toContainEqual([190, 200]);
     expect(props.addPlantProps.dispatch).toHaveBeenCalledWith({
@@ -470,6 +468,7 @@ describe("3D grid planting", () => {
   });
 
   it("places, sizes, colors, and saves a native point grid", async () => {
+    const create = jest.spyOn(gridActions, "createGrid");
     const props = fakePointProps();
     const ref = React.createRef<GridPlantingController>();
     const view = render(
@@ -547,23 +546,15 @@ describe("3D grid planting", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const batchAction = (props.addPlantProps.dispatch as jest.Mock)
-      .mock.calls.map(call => call[0])
-      .find(action => action.type == Actions.BATCH_INIT);
-    expect(batchAction.payload).toHaveLength(16);
-    expect(batchAction.payload[0]).toEqual(expect.objectContaining({
-      kind: "Point",
-      body: expect.objectContaining({
-        name: "Survey Point",
-        pointer_type: "GenericPointer",
-        radius: 0,
-        z: 5,
-        meta: expect.objectContaining({
-          color: "blue",
-          gridId: "point-grid-token",
-        }),
-      }),
-    }));
+    const items = initPlantGrid(create.mock.calls[0][0]);
+    expect(items).toHaveLength(16);
+    expect(items[0]).toMatchObject({
+      name: "Survey Point",
+      pointer_type: "GenericPointer",
+      radius: 0,
+      z: 5,
+      meta: { color: "blue", gridId: "point-grid-token" },
+    });
     expect(props.addPlantProps.dispatch).not.toHaveBeenCalledWith({
       type: Actions.SET_COMPANION_INDEX,
       payload: undefined,
@@ -932,12 +923,9 @@ describe("3D grid planting", () => {
     expect(props.addPlantProps.dispatch).not.toHaveBeenCalled();
   });
 
-  it("stashes the preview when saving fails", async () => {
+  it("keeps the grid editable when saving fails", async () => {
     const props = fakeProps();
-    const dispatch = jest.fn()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error("save failed"))
-      .mockResolvedValueOnce(undefined);
+    const dispatch = jest.fn().mockRejectedValueOnce(new Error("save failed"));
     props.addPlantProps.dispatch = dispatch;
     const ref = React.createRef<GridPlantingController>();
     const { container } = render(<GridPlanting ref={ref} {...props} />);
@@ -952,14 +940,13 @@ describe("3D grid planting", () => {
       await Promise.resolve();
     });
 
-    expect(dispatch).toHaveBeenCalledTimes(3);
-    expect(typeof dispatch.mock.calls[1][0]).toEqual("function");
-    expect(typeof dispatch.mock.calls[2][0]).toEqual("function");
+    expect(dispatch).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[name='grid-save-control']"))
-      .toBeInTheDocument();
+      .toBeEnabled();
   });
 
   it("saves grids in saved gardens as plant templates", async () => {
+    const create = jest.spyOn(gridActions, "createGrid");
     const props = fakeProps();
     props.addPlantProps.designer.openedSavedGarden = 42;
     const ref = React.createRef<GridPlantingController>();
@@ -974,19 +961,12 @@ describe("3D grid planting", () => {
       await Promise.resolve();
     });
 
-    const batchAction = (props.addPlantProps.dispatch as jest.Mock)
-      .mock.calls.map(call => call[0])
-      .find(action => action.type == Actions.BATCH_INIT);
-    expect(batchAction.payload).toHaveLength(1);
-    expect(batchAction.payload).toEqual(
-      expect.arrayContaining([expect.objectContaining({
-        kind: "PlantTemplate",
-        body: expect.objectContaining({
-          saved_garden_id: 42,
-          openfarm_slug: "mint",
-        }),
-      })]),
-    );
+    const items = initPlantGrid(create.mock.calls[0][0]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      saved_garden_id: 42,
+      openfarm_slug: "mint",
+    });
   });
 
   it("ignores dragged placement clicks and clicks after editing", () => {

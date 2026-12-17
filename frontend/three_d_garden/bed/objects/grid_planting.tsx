@@ -20,16 +20,13 @@ import {
   DEFAULT_POINT_GRID_SPACING,
   gridAxisFromDrag,
   gridFromExtent,
-  gridPlantCount,
   GRID_SPACING_STEP,
   initialPlantGrid,
   PlantGridValidation,
   quantizeGridInputValue,
   validatePlantGrid,
 } from "../../../plants/grid/grid_math";
-import {
-  gridResourceKind, initPlantGrid,
-} from "../../../plants/grid/generate_grid";
+import { initPlantGrid } from "../../../plants/grid/generate_grid";
 import {
   findCropIcon, findCropMetadata, DEFAULT_PLANT_RADIUS,
 } from "../../../crops/metadata";
@@ -41,13 +38,13 @@ import { INDIVIDUAL_ICONS } from "../../garden/plant_icon_atlas";
 import { clickWasDragged } from "../../click_event";
 import { t } from "../../../i18next_wrapper";
 import { batchInitDirty } from "../../../api/crud";
-import { saveGrid, stashGrid } from "../../../plants/grid/thunks";
+import { createGrid, gridError } from "../../../plants/grid/create_grid";
 import { Actions } from "../../../constants";
-import { error, success } from "../../../toast/toast";
+import { error } from "../../../toast/toast";
 import { Text } from "../../elements";
 import { GridPlantingRequest } from "../../../farm_designer/interfaces";
 import {
-  TaggedGenericPointer, TaggedResource, TaggedWeedPointer,
+  TaggedGenericPointer, TaggedWeedPointer,
   uuid,
 } from "farmbot";
 import { ResourceColor } from "../../../interfaces";
@@ -994,7 +991,6 @@ export const saveGridPlanting = async (props: SaveGridPlantingProps) => {
     return;
   }
   props.setSaving(true);
-  let resourceUuids: string[] = [];
   try {
     const initOptions = {
       grid: props.grid,
@@ -1010,19 +1006,9 @@ export const saveGridPlanting = async (props: SaveGridPlantingProps) => {
       },
       designer: props.addPlantProps.designer,
     };
-    const plants = initPlantGrid(initOptions);
-    const batchAction = batchInitDirty<TaggedResource>(
-      gridResourceKind(initOptions), plants);
-    resourceUuids =
-      batchAction.payload.map(resource => resource.uuid);
-    props.addPlantProps.dispatch(batchAction);
-    await props.addPlantProps.dispatch(saveGrid(
-      props.request.gridId, resourceUuids));
     const pointGrid = isPointGridRequest(props.request);
-    success(t("{{ count }} {{ itemType }} added.", {
-      count: gridPlantCount(props.grid),
-      itemType: pointGrid ? t("points") : t("plants"),
-    }));
+    await props.addPlantProps.dispatch(createGrid(
+      initOptions, pointGrid ? t("points") : t("plants")));
     props.addPlantProps.dispatch({
       type: Actions.SET_GRID_START,
       payload: { x: props.grid.startX, y: props.grid.startY },
@@ -1040,10 +1026,8 @@ export const saveGridPlanting = async (props: SaveGridPlantingProps) => {
           gridId: uuid(),
         },
     });
-  } catch {
-    await props.addPlantProps.dispatch(stashGrid(
-      props.request.gridId, resourceUuids));
-    error(t("Unable to save the grid."));
+  } catch (err) {
+    error(gridError(err));
     props.setSaving(false);
     return;
   }

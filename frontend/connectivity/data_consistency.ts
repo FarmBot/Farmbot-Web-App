@@ -1,3 +1,4 @@
+import type { GridItem } from "../resources/interfaces";
 import { getDevice } from "../device";
 import { store } from "../redux/store";
 import { Actions } from "../constants";
@@ -6,6 +7,14 @@ import { set } from "lodash";
 // A point's MQTT delete can arrive before its bulk HTTP request finishes.
 // Collect both confirmations in the same set, then update the garden once.
 export const pendingPointDeletes = new Map<number, Set<number>>();
+
+// Collect early grid creation echoes until the grid is indexed together.
+export interface GridWrite {
+  kind: GridItem["kind"];
+  body?: GridItem["body"];
+  deleted?: boolean;
+}
+export const pendingGridSaves = new Map<string, GridWrite>();
 
 interface NonSense {
   last: string;

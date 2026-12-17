@@ -1,5 +1,6 @@
 import { generateReducer } from "../redux/generate_reducer";
-import { RestResources } from "./interfaces";
+import { joinKindAndId } from "./join_kind_and_id";
+import { GridItem, RestResources } from "./interfaces";
 import {
   indexUpsert,
   mutateSpecialStatus,
@@ -108,7 +109,8 @@ export const emptyState = (): RestResources => {
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   const savePoint = action.type == Actions.SAVE_RESOURCE_OK
     && (action.payload as TaggedResource).kind == "Point";
-  if (action.type == Actions.DELETE_POINT_START) {
+  if (action.type == Actions.DELETE_POINT_START
+    || action.type == Actions.GRID_SAVE_START) {
     return { ...state, index: { ...state.index } };
   }
   if (savePoint || action.type == Actions.DELETE_POINT_OK) {
@@ -235,6 +237,21 @@ export const resourceReducer =
       mutateSpecialStatus(payload.uuid, s.index, SpecialStatus.SAVING);
       return s;
     })
+    .add<{ gridId: string, items: GridItem[] }>(
+      Actions.GRID_SAVE_START, (s, { payload }) => {
+        s.index.savingGrids = {
+          ...s.index.savingGrids, [payload.gridId]: payload.items,
+        };
+        return s;
+      })
+    .add<{ gridId: string, saved: GridItem[] }>(
+      Actions.GRID_SAVE_COMPLETE, (s, { payload }) => {
+        delete s.index.savingGrids?.[payload.gridId];
+        const additions = payload.saved.filter(item =>
+          !s.index.byKindAndId[joinKindAndId(item.kind, item.body.id)]);
+        indexUpsert(s.index, additions, "ongoing");
+        return s;
+      })
     .add<TaggedResource[]>(Actions.BATCH_INIT, (s, { payload }) => {
       // Rebuild point groups and curve usage once for the whole grid.
       if (payload.every(resource => resource.kind === "Point")) {

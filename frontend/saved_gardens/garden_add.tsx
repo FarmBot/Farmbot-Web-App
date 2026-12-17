@@ -4,7 +4,7 @@ import { connect } from "react-redux";
 import { Everything } from "../interfaces";
 import { GardenSnapshotProps, GardenSnapshot } from "./garden_snapshot";
 import {
-  selectAllPlantTemplates, maybeFindSavedGardenById,
+  selectAllPlantTemplates, maybeFindSavedGardenById, isSavingPlantGrid,
 } from "../resources/selectors";
 import {
   DesignerPanel, DesignerPanelHeader, DesignerPanelContent,
@@ -17,6 +17,7 @@ import { Path } from "../internal_urls";
 export const mapStateToProps = (props: Everything): GardenSnapshotProps => {
   const { openedSavedGarden } = props.resources.consumers.farm_designer;
   return {
+    savingGrid: isSavingPlantGrid(props.resources.index, openedSavedGarden),
     currentSavedGarden: openedSavedGarden
       ? maybeFindSavedGardenById(props.resources.index, openedSavedGarden)
       : undefined,
@@ -48,6 +49,7 @@ export class RawAddGarden extends React.Component<GardenSnapshotProps, {
           gardenName={this.state.gardenName}
           resetName={() =>
             this.setState({ gardenName: t("Untitled Garden") })}
+          savingGrid={this.props.savingGrid}
           currentSavedGarden={this.props.currentSavedGarden}
           plantTemplates={this.props.plantTemplates}
           dispatch={this.props.dispatch} />

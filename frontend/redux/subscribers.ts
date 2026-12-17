@@ -43,6 +43,7 @@ const areSomeDirty = (resources: TaggedResource[]) => {
 export function unsavedCheck(state: Everything) {
   const { index } = state.resources;
   const resources = all(index);
+  Object.values(index.savingGrids || {}).forEach(grid => resources.push(...grid));
   const conf = getWebAppConfig(index);
 
   shouldStop(resources, conf)

@@ -550,8 +550,24 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     stableGridSize.x,
     stableGridSize.y,
   ]);
-  const threeDPlants = React.useMemo(() =>
-    convertPlantResources(props.plants), [props.plants]);
+  const { savingGrids } = props.resources;
+  const { openedSavedGarden } = props.designer;
+  const pending = React.useMemo(() =>
+    Object.values(savingGrids || {}).flat(), [savingGrids]);
+  const threeDPlants = React.useMemo(() => {
+    const additions = pending.filter((item): item is TaggedPlant =>
+      item.kind == "PlantTemplate"
+        ? item.body.saved_garden_id == openedSavedGarden
+        : !openedSavedGarden && item.body.pointer_type == "Plant");
+    return convertPlantResources(additions.length
+      ? props.plants.concat(additions)
+      : props.plants);
+  }, [props.plants, pending, openedSavedGarden]);
+  const mapPoints = React.useMemo(() => {
+    const additions = pending.filter((item): item is TaggedGenericPointer =>
+      item.kind == "Point" && item.body.pointer_type == "GenericPointer");
+    return additions.length ? props.mapPoints.concat(additions) : props.mapPoints;
+  }, [props.mapPoints, pending]);
   const addPlantProps = React.useMemo(() => ({
     gridSize: stableGridSize,
     botPosition: botPositionStore.value,
@@ -577,7 +593,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     panelCameraStore={props.panelCameraStore}
     threeDPlants={threeDPlants}
     plants={props.plants}
-    mapPoints={props.mapPoints}
+    mapPoints={mapPoints}
     weeds={props.weeds}
     toolSlots={props.toolSlots}
     tools={props.tools}

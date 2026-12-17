@@ -6,7 +6,8 @@ import {
 import { fakeMapTransformProps } from "../../__test_support__/map_transform_props";
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import {
-  fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePoint,
+  fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePlantTemplate,
+  fakePoint,
 } from "../../__test_support__/fake_state/resources";
 import { render } from "@testing-library/react";
 import { clone, cloneDeep } from "lodash";
@@ -127,6 +128,31 @@ describe("<ThreeDGardenMap />", () => {
     env: {},
     farmwareEnvs: fake3DConfigValues(),
     logs: [],
+  });
+
+  it("previews pending grids in their gardens until saved", () => {
+    const p = fakeProps();
+    p.plants = [];
+    const plant = fakePlant();
+    const template = fakePlantTemplate();
+    template.body.saved_garden_id = 42;
+    template.body.name = "Mint template";
+    const point = fakePoint();
+    p.resources.savingGrids = {
+      plants: [plant], points: [point], templates: [template],
+    };
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const scene = lastThreeDGardenProps();
+    expect(scene.mapPoints).toEqual([point]);
+    expect(scene.plants).toEqual([]);
+    expect(scene.threeDPlants).toEqual([
+      expect.objectContaining({ label: plant.body.name }),
+    ]);
+    rerender(<ThreeDGardenMap {...p}
+      designer={{ ...p.designer, openedSavedGarden: 42 }} />);
+    expect(lastThreeDGardenProps().threeDPlants).toEqual([
+      expect.objectContaining({ label: "Mint template" }),
+    ]);
   });
 
   it("loads, updates, and clears the saved extrusion color string", () => {

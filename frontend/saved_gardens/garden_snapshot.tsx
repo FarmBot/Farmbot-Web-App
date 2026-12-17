@@ -5,6 +5,7 @@ import { t } from "../i18next_wrapper";
 import { useNavigate } from "react-router";
 
 export interface GardenSnapshotProps {
+  savingGrid: boolean;
   currentSavedGarden: TaggedSavedGarden | undefined;
   plantTemplates: TaggedPlantTemplate[];
   dispatch: Function;
@@ -56,6 +57,7 @@ export const GardenSnapshot = (props: GardenSnapshotFormProps) => {
       <button
         className={"fb-button gray"}
         title={t("Snapshot current garden")}
+        disabled={props.savingGrid}
         onClick={snapshot}>
         {t("Snapshot current garden")}
       </button>
