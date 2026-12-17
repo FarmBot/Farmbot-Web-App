@@ -74,6 +74,7 @@ describe("<PlantInstances />", () => {
     location.pathname = Path.mock(Path.designer());
     (useFrame as jest.Mock).mockClear();
     (useTexture as unknown as jest.Mock).mockClear();
+    (useTexture.preload as jest.Mock).mockClear();
     (useFrame as jest.Mock).mockImplementation((frameFn: Function) => frameFn({
       clock: { getElapsedTime: jest.fn(() => 0) },
       camera: { quaternion: new Quaternion() },
@@ -121,7 +122,23 @@ describe("<PlantInstances />", () => {
     const { container } = render(<PlantInstances {...p} />);
     expect(container.querySelectorAll("instancedmesh").length).toBe(0);
     expect(useTexture).not.toHaveBeenCalled();
+    expect(useTexture.preload).not.toHaveBeenCalled();
     expect(useFrame).not.toHaveBeenCalled();
+  });
+
+  it("preloads each distinct individual texture for visible plants", () => {
+    const p = fakeProps();
+    p.plantIconAtlas = {};
+    const [first, second] = p.plants;
+    p.plants.push({ ...first, id: 3 });
+    render(<PlantInstances {...p} />);
+    expect(useTexture.preload).toHaveBeenCalledTimes(2);
+    expect(useTexture.preload).toHaveBeenCalledWith(first.icon);
+    expect(useTexture.preload).toHaveBeenCalledWith(second.icon);
+    const preload = useTexture.preload as jest.Mock;
+    const texture = useTexture as unknown as jest.Mock;
+    expect(preload.mock.invocationCallOrder[1])
+      .toBeLessThan(texture.mock.invocationCallOrder[0]);
   });
 
   it("uses reserved icon capacity while rendering only active plants", () => {
@@ -197,6 +214,8 @@ describe("<PlantInstances />", () => {
     const meshes = container.querySelectorAll("instancedmesh");
     expect(meshes.length).toBe(1);
     expect(useTexture).not.toHaveBeenCalledWith(
+      "https://example.com/inactive-icon.avif");
+    expect(useTexture.preload).not.toHaveBeenCalledWith(
       "https://example.com/inactive-icon.avif");
   });
 
@@ -327,6 +346,9 @@ describe("<PlantInstances />", () => {
 
     expect(useTexture).toHaveBeenCalledWith("/crops/icons/atlas.avif");
     expect(useTexture).toHaveBeenCalledWith(
+      "https://example.com/non-atlas.avif");
+    expect(useTexture.preload).toHaveBeenCalledTimes(1);
+    expect(useTexture.preload).toHaveBeenCalledWith(
       "https://example.com/non-atlas.avif");
     expect(container.querySelectorAll("instancedmesh").length).toBe(2);
   });

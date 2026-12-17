@@ -117,12 +117,14 @@ export const PROMO_PLANT_ICON_ATLAS =
 // uses much less texture memory than either atlas, even for thousands of plants.
 export const INDIVIDUAL_ICONS: PlantIconAtlas = {};
 const MAX_INDIVIDUAL_ICONS = 4;
+// A few more draws are worth avoiding the 326 MiB full atlas with mipmaps.
+const MAX_EXTRA_ICONS = 16;
 
 export const gardenPlantIconAtlas = (plants: readonly { icon: string }[]) => {
   const icons = new Set(plants.map(plant => plant.icon));
   if (icons.size <= MAX_INDIVIDUAL_ICONS) { return INDIVIDUAL_ICONS; }
   const extraIcons = [...icons].filter(icon => !PROMO_PLANT_ICON_ATLAS[icon]);
-  return extraIcons.length <= MAX_INDIVIDUAL_ICONS
+  return extraIcons.length <= MAX_EXTRA_ICONS
     ? PROMO_PLANT_ICON_ATLAS
     : PLANT_ICON_ATLAS;
 };

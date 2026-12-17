@@ -975,7 +975,7 @@ jest.mock("@react-three/drei", () => {
     PerspectiveCamera: ({ name }: { name: string }) =>
       <div className={"perspective-camera"}>{name}</div>,
     useCursor: jest.fn(),
-    useTexture: jest.fn(url => {
+    useTexture: Object.assign(jest.fn(url => {
       const makeTexture = () => {
         const texture = {
           wrapS: "",
@@ -994,7 +994,7 @@ jest.mock("@react-three/drei", () => {
         return texture;
       };
       return makeTexture();
-    }),
+    }), { preload: jest.fn() }),
     RenderTexture: (
       props: { children: ReactNode, frames?: number },
     ) =>

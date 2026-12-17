@@ -557,6 +557,8 @@ const VisiblePlantInstances = (props: PlantInstancesProps) => {
     plantIconAtlas,
   ]);
 
+  // Start all individual icons before the first texture suspends this layer.
+  instances.forEach(instance => useTexture.preload(instance.icon));
   return <>
     {atlas &&
       <AtlasPlantIconInstances

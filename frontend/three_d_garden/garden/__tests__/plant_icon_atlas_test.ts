@@ -25,9 +25,13 @@ describe("gardenPlantIconAtlas()", () => {
       .toContain("/crops/icons/promo-atlas.avif");
   });
 
-  it("batches a diverse garden in the full atlas", () => {
-    const crops = plants("apple", "almond", "apricot", "artichoke", "asparagus");
-    expect(gardenPlantIconAtlas(crops)).toBe(PLANT_ICON_ATLAS);
+  it("uses the compact atlas with up to sixteen distinct extra icons", () => {
+    const extras = Object.keys(PLANT_ICON_ATLAS)
+      .filter(icon => !PROMO_PLANT_ICON_ATLAS[icon])
+      .map(icon => ({ icon }));
+    const crops = [...plants("spinach"), ...extras.slice(0, 16), extras[0]];
+    expect(gardenPlantIconAtlas(crops)).toBe(PROMO_PLANT_ICON_ATLAS);
+    expect(gardenPlantIconAtlas([...crops, extras[16]])).toBe(PLANT_ICON_ATLAS);
   });
 });
 
