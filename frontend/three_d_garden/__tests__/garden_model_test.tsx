@@ -79,6 +79,7 @@ import {
   FallInGroup, GridRevealGroup, LoadStepReady, PopInGroup,
 } from "../progressive_load";
 import { AxesHelper, Primitive } from "../components";
+import { noControlRaycast } from "../controls";
 import { Clouds } from "../garden/clouds";
 import { GROUND_TEXTURE_URLS, Ground } from "../garden/ground";
 import { NorthArrow } from "../garden/north_arrow";
@@ -3713,30 +3714,51 @@ describe("<GardenModel />", () => {
     const p = fakeProps();
     const wrapper = createWrapper(p);
     const hoverTarget = wrapper.root.findByProps({ name: "grid-hover-target" });
+    const crosshairs = wrapper.root.findByProps({
+      name: "grid-hover-crosshairs",
+    });
     const toScene = get3DPositionFunc(p.config);
     const move = (x: number, y: number) => {
       const point = toScene({ x, y });
       actRenderer(() => hoverTarget.props.onPointerMove({ point }));
-      const horizontal = wrapper.root.findByProps({
+      expect(crosshairs.props.visible).toBe(true);
+      const horizontal = crosshairs.findByProps({
         name: "grid-hover-x-crosshair",
       }).props;
-      const vertical = wrapper.root.findByProps({
+      const vertical = crosshairs.findByProps({
         name: "grid-hover-y-crosshair",
       }).props;
       const z = horizontal.position[2];
+      expect(horizontal.raycast).toBe(noControlRaycast);
+      expect(vertical.raycast).toBe(noControlRaycast);
       expect(z).toBeCloseTo(zZero(p.config) - p.config.soilHeight + 6);
       expect(horizontal.position.slice(0, 2)).toEqual([0, point.y]);
       expect(vertical.position).toEqual([point.x, 0, z]);
       return [horizontal.points, vertical.points];
     };
+    expect(crosshairs.props.visible).toBe(false);
     const first = move(100, 100);
     const start = toScene({ x: 0, y: 0 });
     const end = toScene({ x: p.config.botSizeX, y: p.config.botSizeY });
     expect(first[0]).toEqual([[start.x, 0, 0], [end.x, 0, 0]]);
     expect(first[1]).toEqual([[0, start.y, 0], [0, end.y, 0]]);
+    actRenderer(() => hoverTarget.props.onPointerOut());
+    expect(crosshairs.props.visible).toBe(false);
+    expect(React.Children.count(crosshairs.props.children)).toEqual(2);
     const next = move(300, 400);
     expect(next[0]).toBe(first[0]);
     expect(next[1]).toBe(first[1]);
+    actRenderer(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Shift",
+        shiftKey: true,
+      }));
+    });
+    expect(crosshairs.props.visible).toBe(false);
+    actRenderer(() => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift" }));
+    });
+    expect(crosshairs.props.visible).toBe(true);
   });
 
   it("smooths config changes", () => {

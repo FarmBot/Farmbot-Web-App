@@ -187,7 +187,7 @@ import { t } from "../i18next_wrapper";
 import { soilHeightPoint } from "../points/soil_height";
 import { STARGAZING_DEFAULT_FOV } from "./stargazing/stargazing_constants";
 import { markConstellationFound } from "./stargazing/stargazing_progress";
-import { ControlCursorProvider } from "./controls";
+import { ControlCursorProvider, noControlRaycast } from "./controls";
 import { CameraFollowController } from "./camera_follow";
 import { UtmFollowController } from "./utm_follow";
 
@@ -1840,7 +1840,7 @@ const GridHoverTarget = (props: GridHoverTargetProps) => {
 interface GridHoverCrosshairsProps {
   config: Config;
   getZ(x: number, y: number): number;
-  position: GridHoverPosition;
+  position?: GridHoverPosition;
 }
 
 const GridHoverCrosshairs = (props: GridHoverCrosshairsProps) => {
@@ -1849,21 +1849,24 @@ const GridHoverCrosshairs = (props: GridHoverCrosshairsProps) => {
     get3DPositionFunc(config), [config]);
   const zero = get3DPosition({ x: 0, y: 0 });
   const extents = get3DPosition({ x: config.botSizeX, y: config.botSizeY });
-  const hover = get3DPosition(position);
+  const hover = position ? get3DPosition(position) : zero;
   const minX = Math.min(zero.x, extents.x);
   const maxX = Math.max(zero.x, extents.x);
   const minY = Math.min(zero.y, extents.y);
   const maxY = Math.max(zero.y, extents.y);
-  const z = zeroFunc(config).z + props.getZ(position.x, position.y) + 6;
+  const z = position
+    ? zeroFunc(config).z + props.getZ(position.x, position.y) + 6
+    : 0;
   // Drei disposes the line material when the points change. Move the lines
-  // with the cursor and rebuild their geometry only when the bed changes.
+  // with the cursor and hide them between hovers to reuse the shader.
   const xPoints = React.useMemo<[number, number, number][]>(() =>
     [[minX, 0, 0], [maxX, 0, 0]], [minX, maxX]);
   const yPoints = React.useMemo<[number, number, number][]>(() =>
     [[0, minY, 0], [0, maxY, 0]], [minY, maxY]);
-  return <Group name={"grid-hover-crosshairs"}>
+  return <Group name={"grid-hover-crosshairs"} visible={!!position}>
     <Line
       name={"grid-hover-x-crosshair"}
+      raycast={noControlRaycast}
       points={xPoints}
       position={[0, hover.y, z]}
       color={"white"}
@@ -1872,6 +1875,7 @@ const GridHoverCrosshairs = (props: GridHoverCrosshairsProps) => {
       lineWidth={1.5} />
     <Line
       name={"grid-hover-y-crosshair"}
+      raycast={noControlRaycast}
       points={yPoints}
       position={[hover.x, 0, z]}
       color={"white"}
@@ -3901,13 +3905,12 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const activeGridHoverPosition = gridHoverEnabled
     ? gridHoverPosition
     : undefined;
-  const showGridHoverCrosshairs =
-    gridLoaded
-    && !!activeGridHoverPosition
-    && !cameraDragging
+  const crosshairPosition = !cameraDragging
     && !selectableObjectHovered
     && !areaSelectionModifierPressed
-    && !areaSelection;
+    && !areaSelection
+    ? activeGridHoverPosition
+    : undefined;
   let sceneCursor: SceneCursorValue = "grab";
   if (activeGridHoverPosition) {
     sceneCursor = "crosshair";
@@ -4381,11 +4384,11 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
             onAreaSelect={selectAreaCorner}
             onLocationSelect={onSelectLocation}
             onHoverPositionChange={updateGridHoverPosition} />}
-        {showGridHoverCrosshairs && activeGridHoverPosition &&
+        {gridLoaded && gridHoverEnabled &&
           <GridHoverCrosshairs
             config={config}
             getZ={getZ}
-            position={activeGridHoverPosition} />}
+            position={crosshairPosition} />}
         <GardenAreaSelectionOverlay
           config={config}
           getZ={getZ}
