@@ -59,6 +59,7 @@ module Devices
       private
 
       def plant_rows
+        water_curve_id = device.curves.find_by!(name: "Spinach water curve").id
         count.times.map do |i|
           crop_name, slug = CROP_DATA[i % CROP_DATA.length]
           x, y = coordinate(i)
@@ -72,6 +73,7 @@ module Devices
             openfarm_slug: slug,
             plant_stage: i.even? ? "planted" : "planned",
             planted_at: timestamp,
+            water_curve_id: water_curve_id,
             radius: 25,
             depth: 5,
             x: x,

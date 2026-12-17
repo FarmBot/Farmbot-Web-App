@@ -13,10 +13,12 @@ describe Devices::Seeders::StressData do
 
   it "adds stress resources", :slow do
     device.web_app_config.update!(map_size_x: 5_900, map_size_y: 2_730)
+    curve = FactoryBot.create(:curve, device: device, name: "Spinach water curve")
 
     described_class.new(device, 3).seed!
 
     expect(device.plants.count).to eq(3)
+    expect(device.plants.pluck(:water_curve_id)).to all(eq(curve.id))
     soil_height_points = device.generic_pointers.where(name: "Soil Height")
     expect(soil_height_points.count).to eq(3)
     expect(soil_height_points.pluck(:x, :y).flatten)
