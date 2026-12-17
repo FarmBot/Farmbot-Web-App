@@ -33,6 +33,11 @@ describe("development mutation checks", () => {
   it("leaves the resource index for the next ordinary dispatch", () => {
     const { store, read } = setup();
     store.dispatch(tick);
+    store.dispatch({ type: Actions.DEMO_SET_QUEUE_LENGTH });
+    store.dispatch({ type: Actions.DEMO_SET_JOB_PROGRESS });
+    store.dispatch({ type: Actions.DEMO_SET_BUSY });
+    store.dispatch({ type: Actions.DEMO_TOGGLE_PIN });
+    store.dispatch({ type: Actions.DEMO_WRITE_PIN });
     store.dispatch({ type: Actions.TOGGLE_HOVERED_PLANT });
     store.dispatch({ type: Actions.TOGGLE_HOVERED_POINT });
     expect(read).not.toHaveBeenCalled();

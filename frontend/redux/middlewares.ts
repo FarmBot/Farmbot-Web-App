@@ -12,10 +12,15 @@ import { refilterLogsMiddleware } from "./refilter_logs_middleware";
 
 export interface MiddlewareConfig { fn: Middleware; env: EnvName; }
 
-// Motion and hover update the bot or designer, never the resource index.
+// Demo activity and hover update the bot or designer, never the resource index.
 // Keep checking other state and check the index on the next ordinary action.
 const transientActions = new Set<string>([
   Actions.DEMO_SET_POSITION,
+  Actions.DEMO_SET_QUEUE_LENGTH,
+  Actions.DEMO_SET_JOB_PROGRESS,
+  Actions.DEMO_SET_BUSY,
+  Actions.DEMO_TOGGLE_PIN,
+  Actions.DEMO_WRITE_PIN,
   Actions.TOGGLE_HOVERED_PLANT,
   Actions.TOGGLE_HOVERED_POINT,
 ]);
