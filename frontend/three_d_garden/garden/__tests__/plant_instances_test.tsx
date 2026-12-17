@@ -219,6 +219,7 @@ describe("<PlantInstances />", () => {
       (node.type as string) == "instancedMesh");
     expect(meshes.length).toEqual(2);
     expect(meshes[0].props.args[0]).toBe(meshes[1].props.args[0]);
+    meshes.forEach(mesh => expect(mesh.props.dispose).toBeUndefined());
     unmountRenderer(wrapper);
   });
 

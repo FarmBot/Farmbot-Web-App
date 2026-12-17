@@ -54,6 +54,7 @@ describe("<Weed />", () => {
     const material = wrapper.root.findByType(MeshPhongMaterial);
 
     expect(weed).toBeDefined();
+    expect(useTexture).toHaveBeenCalledWith("/crops/icons/generic-weed.avif");
     expect(material.props.side).toEqual(DoubleSide);
   });
 

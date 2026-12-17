@@ -113,6 +113,20 @@ export const PLANT_ICON_ATLAS = buildPlantIconAtlas(fullPlantIconAtlas);
 export const PROMO_PLANT_ICON_ATLAS =
   buildPlantIconAtlas(promoPlantIconAtlas);
 
+// Each unbatched species costs one draw call. A handful of 500px icons
+// uses much less texture memory than either atlas, even for thousands of plants.
+export const INDIVIDUAL_ICONS: PlantIconAtlas = {};
+const MAX_INDIVIDUAL_ICONS = 4;
+
+export const gardenPlantIconAtlas = (plants: readonly { icon: string }[]) => {
+  const icons = new Set(plants.map(plant => plant.icon));
+  if (icons.size <= MAX_INDIVIDUAL_ICONS) { return INDIVIDUAL_ICONS; }
+  const extraIcons = [...icons].filter(icon => !PROMO_PLANT_ICON_ATLAS[icon]);
+  return extraIcons.length <= MAX_INDIVIDUAL_ICONS
+    ? PROMO_PLANT_ICON_ATLAS
+    : PLANT_ICON_ATLAS;
+};
+
 export const getPlantIconTextureUrl = (
   icon: string,
   atlas: PlantIconAtlas = PLANT_ICON_ATLAS,

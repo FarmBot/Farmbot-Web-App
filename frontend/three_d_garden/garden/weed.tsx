@@ -122,7 +122,7 @@ export const WeedBase = (props: WeedBaseProps) => {
   const getWorldPosition = getWorldPositionFunc(config);
   const weedSize = radius == 0 ? DEFAULT_WEED_RADIUS : radius;
   const iconSize = weedSize * WEED_IMG_SIZE_FRACTION;
-  const texture = useWeedIconTexture();
+  const texture = useTexture(GENERIC_WEED_ICON);
   return <Group
     name={"weed-" + pointName}
     position={position

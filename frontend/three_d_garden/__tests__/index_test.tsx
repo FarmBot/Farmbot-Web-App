@@ -4,6 +4,9 @@ import {
   applyViewRequest, consumeViewRequest, ThreeDGardenProps, ThreeDGarden,
 } from "../index";
 import { VIEW_PRISM_VIEWPORT_SIZE } from "../garden_model";
+import * as garden from "../garden_model";
+import { fakePlant } from "../../__test_support__/fake_state/resources";
+import { convertPlants } from "../../farm_designer/three_d_garden_map";
 import * as reactThreeFiber from "@react-three/fiber";
 import { INITIAL, INITIAL_POSITION } from "../config";
 import { clone } from "lodash";
@@ -152,6 +155,33 @@ describe("<ThreeDGarden />", () => {
     render(<ThreeDGarden {...fakeProps()} />);
     expect(window.__fbPerf?.counts["render.ThreeDGarden"]).toEqual(1);
     expect(window.__fbPerf?.marks.three_d_garden_mounted.length).toEqual(1);
+  });
+
+  it("keeps plants visible until the next crop texture is ready", async () => {
+    const p = fakeProps();
+    const plants = convertPlants(p.config, [fakePlant(), fakePlant()]);
+    let finish: () => void;
+    const loading = new Promise<void>(resolve => { finish = resolve; });
+    let ready = false;
+    jest.spyOn(garden, "GardenModel").mockImplementation(({ threeDPlants }) => {
+      if (threeDPlants.length == 2 && !ready) {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw loading;
+      }
+      return <span>Plants ({threeDPlants.length})</span>;
+    });
+    const view = (count: number) => <React.Suspense fallback={"loading"}>
+      <ThreeDGarden {...p} threeDPlants={plants.slice(0, count)} />
+    </React.Suspense>;
+    const { getByText, rerender } = render(view(1));
+    rerender(view(2));
+    expect(getByText("Plants (1)")).toBeVisible();
+    await act(async () => {
+      ready = true;
+      finish();
+      await loading;
+    });
+    expect(getByText("Plants (2)")).toBeVisible();
   });
 
   it("skips rerenders when canvas props are unchanged", () => {

@@ -431,8 +431,6 @@ const PlantIconInstances = (props: PlantIconInstancesProps) => {
     name={"plant-icon-instances"}
     ref={instancedRef}
     args={[getPlantIconGeometry(), undefined, props.capacity]}
-    // eslint-disable-next-line no-null/no-null
-    dispose={null}
     count={plants.length}
     frustumCulled={false}
     userData={{ plantIndexes }}

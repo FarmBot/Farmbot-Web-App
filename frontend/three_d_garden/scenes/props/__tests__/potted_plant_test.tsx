@@ -1,4 +1,5 @@
 import React from "react";
+import { useTexture } from "@react-three/drei";
 import { render } from "@testing-library/react";
 import { PottedPlant, pottedPlantPropsEqual } from "../potted_plant";
 
@@ -6,6 +7,7 @@ describe("<PottedPlant />", () => {
   it("renders", () => {
     const { container } = render(<PottedPlant size={[500, 500, 900]} />);
     expect(container).toContainHTML("pot-with-plant");
+    expect(useTexture).toHaveBeenCalledWith("/crops/icons/lavender.avif");
   });
 
   it("centers the sized scene object", () => {

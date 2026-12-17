@@ -5,7 +5,7 @@ import { ToolType } from "farmbot/dist/resources/api_resources";
 import { Config, PositionConfig } from "./config";
 import {
   FarmDesignerViewPrism, GardenModel, getViewPrismCameraProjection,
-  ViewPrismBridge, VIEW_PRISM_VIEWPORT_SIZE,
+  GardenModelProps, ViewPrismBridge, VIEW_PRISM_VIEWPORT_SIZE,
 } from "./garden_model";
 import { NORMAL_CAMERA_FOV } from "./camera";
 import { noop } from "lodash";
@@ -44,6 +44,7 @@ import { ModelEdges } from "./model_edges";
 import {
   ToolScenePreviewContext, ToolScenePreviewRenderer,
 } from "./tool_scene_preview";
+import { gardenPlantIconAtlas } from "./garden/plant_icon_atlas";
 
 const sectionAwareEvents: typeof ReactThreeFiber.events = store => ({
   ...safePointerEvents(store),
@@ -119,6 +120,16 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
   </div>;
 };
 
+// Keep the current plants visible while a new crop texture loads in the canvas.
+const DesignerGardenModel = (props: GardenModelProps) => {
+  const threeDPlants = React.useDeferredValue(props.threeDPlants);
+  const plantIconAtlas = React.useMemo(() =>
+    gardenPlantIconAtlas(threeDPlants), [threeDPlants]);
+  return <GardenModel {...props}
+    threeDPlants={threeDPlants}
+    plantIconAtlas={plantIconAtlas} />;
+};
+
 export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
   usePerfRenderCount("ThreeDGarden");
   const toolPreview = React.useContext(ToolScenePreviewContext);
@@ -144,7 +155,7 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
         }}>
         <HighlightProvider highlighted3DObject={
           props.addPlantProps.designer.highlighted3DObject}>
-          <GardenModel
+          <DesignerGardenModel
             config={props.config}
             resources={props.resources}
             configPosition={props.configPosition}

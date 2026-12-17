@@ -37,6 +37,7 @@ import {
   PlantInstances, PlantSpreadInstances, PointInstances,
   POINT_PIN_HEIGHT, ThreeDGardenPlant,
 } from "../../garden";
+import { INDIVIDUAL_ICONS } from "../../garden/plant_icon_atlas";
 import { clickWasDragged } from "../../click_event";
 import { t } from "../../../i18next_wrapper";
 import { batchInitDirty } from "../../../api/crud";
@@ -1428,12 +1429,14 @@ export const GridPlanting = React.forwardRef<
         getZ={props.getZ}
         visible={true} />
       : <PlantInstances
+        plantIconAtlas={INDIVIDUAL_ICONS}
         plants={primaryPreviewPlants}
         config={props.config}
         getZ={props.getZ}
         visible={true} />}
     {!pointGrid && extraPreviewPlants.length > 0 &&
       <PlantInstances
+        plantIconAtlas={INDIVIDUAL_ICONS}
         plants={extraPreviewPlants}
         config={props.config}
         getZ={props.getZ}

@@ -1,10 +1,35 @@
 import {
-  PLANT_ICON_ATLAS,
+  gardenPlantIconAtlas, PLANT_ICON_ATLAS, PROMO_PLANT_ICON_ATLAS,
   getPlantIconTexture,
   getPlantIconTextureTransform,
   getPlantIconTextureUrl,
 } from "../plant_icon_atlas";
 import { Texture } from "three";
+
+describe("gardenPlantIconAtlas()", () => {
+  const plants = (...slugs: string[]) =>
+    slugs.map(slug => ({ icon: `/crops/icons/${slug}.avif` }));
+
+  it("uses individual textures for repeated crops", () => {
+    const crops = plants("beet", "spinach", "beet", "carrot", "basil");
+    const atlas = gardenPlantIconAtlas(crops);
+    expect(getPlantIconTextureUrl(crops[0].icon, atlas)).toEqual(crops[0].icon);
+  });
+
+  it("batches common crops with a separate texture for an extra crop", () => {
+    const crops = plants("apple", "spinach", "almond", "artichoke", "apricot");
+    const atlas = gardenPlantIconAtlas(crops);
+    expect(atlas).toBe(PROMO_PLANT_ICON_ATLAS);
+    expect(getPlantIconTextureUrl(crops[0].icon, atlas)).toEqual(crops[0].icon);
+    expect(getPlantIconTextureUrl(crops[1].icon, atlas))
+      .toContain("/crops/icons/promo-atlas.avif");
+  });
+
+  it("batches a diverse garden in the full atlas", () => {
+    const crops = plants("apple", "almond", "apricot", "artichoke", "asparagus");
+    expect(gardenPlantIconAtlas(crops)).toBe(PLANT_ICON_ATLAS);
+  });
+});
 
 describe("plant icon atlas helpers", () => {
   const icon = "/crops/icons/mint.avif";
