@@ -234,6 +234,7 @@ const defaultThreeFiberState = () => ({
   camera: new THREE.PerspectiveCamera(),
   invalidate: jest.fn(),
   gl: {
+    compile: jest.fn(),
     info: {
       render: { calls: 0, triangles: 0, points: 0, lines: 0 },
       memory: { geometries: 0, textures: 0 },
@@ -261,7 +262,7 @@ const asMockLike =
       : undefined;
 
 const resetThreeFiberHookMocks = () => {
-  const state = defaultThreeFiberState();
+  const state = { ...defaultThreeFiberState(), get: () => state };
 
   asMockLike<
     Parameters<typeof threeFiber.useFrame>,

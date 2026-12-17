@@ -286,8 +286,10 @@ jest.mock("@react-three/fiber", () => ({
   })),
   useThree: jest.fn((selector?: (state: unknown) => unknown) => {
     const state = {
+      get: () => state,
       invalidate: jest.fn(),
       gl: {
+        compile: jest.fn(),
         info: {
           render: { calls: 0, triangles: 0, points: 0, lines: 0 },
           memory: { geometries: 0, textures: 0 },

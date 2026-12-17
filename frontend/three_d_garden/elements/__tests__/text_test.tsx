@@ -1,7 +1,8 @@
 import React from "react";
 import { render } from "@testing-library/react";
 import * as drei from "@react-three/drei";
-import { MeshBasicMaterial } from "three";
+import { Mesh, MeshBasicMaterial } from "three";
+import * as threeFiber from "@react-three/fiber";
 import { SharedLabelMaterial, Text, textPropsEqual, TextProps } from "../text";
 import {
   createRenderer, unmountRenderer,
@@ -35,6 +36,38 @@ describe("<Text />", () => {
     expect(material.props.depthWrite).toEqual(false);
     expect(text.props.raycast).toBe(noControlRaycast);
     unmountRenderer(foreground);
+  });
+
+  it("prepares the text shader once when the layer is ready", () => {
+    const state = (threeFiber.useThree as jest.Mock)();
+    const three = jest.spyOn(threeFiber, "useThree")
+      .mockImplementation(selector => selector
+        ? selector(state as threeFiber.RootState)
+        : state);
+    const getUniforms = jest.fn();
+    const dispose = jest.fn();
+    state.gl.compile.mockImplementation((mesh: Mesh) => {
+      mesh.geometry.addEventListener("dispose", dispose);
+      state.gl.info.programs = [{ getUniforms }];
+    });
+    const label = (preload: boolean, children?: string) =>
+      <SharedLabelMaterial preload={preload}>
+        {children}
+      </SharedLabelMaterial>;
+    const { rerender } = render(label(false));
+    expect(state.gl.compile).not.toHaveBeenCalled();
+    rerender(label(true));
+    const [mesh, camera, scene] = state.gl.compile.mock.calls[0];
+    expect(mesh.material).toBeInstanceOf(MeshBasicMaterial);
+    expect(mesh.geometry.attributes.position).toBeDefined();
+    expect(mesh.geometry.attributes.normal).toBeDefined();
+    expect(camera).toBe(state.camera);
+    expect(scene).toBe(state.scene);
+    rerender(label(true, "Spinach"));
+    expect(state.gl.compile).toHaveBeenCalledTimes(1);
+    expect(getUniforms).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    three.mockRestore();
   });
 
   it("keeps a white label material between hovers until its layer unmounts", () => {

@@ -4395,7 +4395,9 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           sceneObjectPreview={addingSceneObject
             ? sceneObjectPlacement.preview
             : undefined} />
-        <SharedLabelMaterial>{objectHoverLabelNode}</SharedLabelMaterial>
+        <SharedLabelMaterial preload={gridReveal && config.labelsOnHover}>
+          {objectHoverLabelNode}
+        </SharedLabelMaterial>
         {gridHoverEnabled &&
           <GridHoverTarget
             areaSelectionMode={areaSelectionMode}

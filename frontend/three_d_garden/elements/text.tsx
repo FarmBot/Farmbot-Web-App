@@ -1,7 +1,9 @@
 import React from "react";
 import { Center, Text3D } from "@react-three/drei";
-import { MeshBasicMaterial as ThreeMeshBasicMaterial } from "three";
-import { ThreeElements } from "@react-three/fiber";
+import {
+  Mesh, MeshBasicMaterial as ThreeMeshBasicMaterial, PlaneGeometry,
+} from "three";
+import { ThreeElements, useThree } from "@react-three/fiber";
 import { ASSETS, RenderOrder } from "../constants";
 import { MeshBasicMaterial } from "../components";
 
@@ -49,10 +51,26 @@ export const textPropsEqual = (prev: TextProps, next: TextProps) =>
 const LabelMaterialContext =
   React.createContext<ThreeMeshBasicMaterial | undefined>(undefined);
 
+interface SharedLabelMaterialProps {
+  children: React.ReactNode;
+  preload?: boolean;
+}
+
 // Keep the shader alive while the pointer moves between labels.
-export const SharedLabelMaterial = (props: { children: React.ReactNode }) => {
+export const SharedLabelMaterial = (props: SharedLabelMaterialProps) => {
   const [material] = React.useState(() => new ThreeMeshBasicMaterial());
   React.useEffect(() => () => material.dispose(), [material]);
+  const get = useThree(state => state.get);
+  React.useLayoutEffect(() => {
+    if (!props.preload) { return; }
+    const { camera, gl, scene } = get();
+    // Match the position and normal attributes of Text3D without building
+    // glyphs. Otherwise the first hover can stall waiting on the GPU.
+    const geometry = new PlaneGeometry();
+    gl.compile(new Mesh(geometry, material), camera, scene);
+    gl.info.programs?.forEach(program => program.getUniforms());
+    geometry.dispose();
+  }, [get, material, props.preload]);
   return <LabelMaterialContext.Provider value={material}>
     {props.children}
   </LabelMaterialContext.Provider>;

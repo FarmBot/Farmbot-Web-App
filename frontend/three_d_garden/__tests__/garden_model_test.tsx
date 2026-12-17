@@ -633,6 +633,23 @@ describe("<GardenModel />", () => {
     expect(geometry()).not.toBe(before);
   });
 
+  it("prepares one shared shader when hover labels are enabled", async () => {
+    const p = fakeProps();
+    p.config.labelsOnHover = false;
+    p.threeDPlants = convertPlants(p.config, [fakePlant()]);
+    const state = (threeFiber.useThree as jest.Mock)();
+    const three = jest.spyOn(threeFiber, "useThree")
+      .mockImplementation(selector => selector
+        ? selector(state as threeFiber.RootState)
+        : state);
+    const { rerender } = render(<GardenModel {...p} />);
+    expect(state.gl.compile).not.toHaveBeenCalled();
+    rerender(<GardenModel {...p}
+      config={{ ...p.config, labelsOnHover: true }} />);
+    await waitFor(() => expect(state.gl.compile).toHaveBeenCalledTimes(1));
+    three.mockRestore();
+  });
+
   it("reuses plant label nodes across unrelated config updates", () => {
     const p = fakeProps();
     p.config.labels = true;
@@ -3616,7 +3633,9 @@ describe("<GardenModel />", () => {
     model.className = "garden-bed-3d-model";
     model.appendChild(canvas);
     const state = {
+      get: () => state,
       gl: {
+        compile: jest.fn(),
         domElement: canvas,
         info: {
           render: { calls: 0, triangles: 0, points: 0, lines: 0 },
@@ -3651,7 +3670,9 @@ describe("<GardenModel />", () => {
     model.className = "garden-bed-3d-model";
     model.appendChild(canvas);
     const state = {
+      get: () => state,
       gl: {
+        compile: jest.fn(),
         domElement: canvas,
         info: {
           render: { calls: 0, triangles: 0, points: 0, lines: 0 },
