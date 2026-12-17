@@ -19,7 +19,7 @@ import { useFrame } from "@react-three/fiber";
 import * as reactSpring from "@react-spring/three";
 import {
   DoubleSide,
-  Matrix4, PerspectiveCamera,
+  Matrix4, PerspectiveCamera, ShaderLib,
   WebGLProgramParametersWithUniforms,
 } from "three";
 import { Mode } from "../../../farm_designer/map/interfaces";
@@ -249,12 +249,12 @@ describe("<ThreeDPlantSpread />", () => {
     const material = wrapper.root.findAll(node =>
       node.props.color == "white")[0];
 
-    expect(mesh).toBeDefined();
+    expect(mesh.props.receiveShadow).toBeFalsy();
     expect(material.props.side).toEqual(DoubleSide);
     unmountRenderer(wrapper);
   });
 
-  it("forces preview spread spheres to remain white", () => {
+  it("lights white spread previews with visible lights", () => {
     location.pathname = Path.mock(Path.cropSearch("mint"));
     const p = fakeProps();
     p.spreadVisible = true;
@@ -269,20 +269,16 @@ describe("<ThreeDPlantSpread />", () => {
     const material = wrapper.root.findAll(node =>
       typeof node.props.onBeforeCompile == "function")[0];
     const shader = {
-      vertexShader: [
-        "#include <common>",
-        "#include <color_vertex>",
-        "#include <worldpos_vertex>",
-      ].join("\n"),
-      fragmentShader: [
-        "#include <common>",
-        "#include <color_fragment>",
-      ].join("\n"),
+      ...ShaderLib.phong,
       uniforms: {},
-    } as unknown as WebGLProgramParametersWithUniforms;
+    } as WebGLProgramParametersWithUniforms;
 
     material.props.onBeforeCompile(shader);
 
+    expect(shader.fragmentShader).toContain("#undef USE_SHADOWMAP");
+    const [lighting] = shader.fragmentShader
+      .split("#include <lights_fragment_begin>");
+    expect(lighting).toContain("if (directLight.visible) RE_Direct_BlinnPhong");
     expect(colors).toHaveLength(2);
     colors.forEach(color =>
       expect(color.getHexString()).toEqual("ffffff"));

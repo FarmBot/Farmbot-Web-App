@@ -464,6 +464,16 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
             };
             shader.uniforms.uMirrorX = { value: config.mirrorX ? -1 : 1 };
             shader.uniforms.uMirrorY = { value: config.mirrorY ? -1 : 1 };
+            // Spread spheres don't receive shadows. Outside a spotlight's
+            // beam, skip the Phong calculation for its zero contribution.
+            shader.fragmentShader = "#undef USE_SHADOWMAP\n" +
+              shader.fragmentShader.replace(
+                "#include <lights_phong_pars_fragment>",
+                `#include <lights_phong_pars_fragment>
+                 #if NUM_SPOT_LIGHTS > 0
+                   #undef RE_Direct
+                   #define RE_Direct if (directLight.visible) RE_Direct_BlinnPhong
+                 #endif`);
             outOfBoundsShaderModification(shader, true);
           }}
           depthWrite={false} />
