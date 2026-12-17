@@ -134,7 +134,7 @@ import type {
 } from "./bot/native_jog_controls";
 import {
   get3DPositionFunc, getGardenPositionFunc, getWorldPositionFunc, threeSpace,
-  zero as zeroFunc, zZero as zZeroFunc,
+  prepareSceneMaterials, zero as zeroFunc, zZero as zZeroFunc,
 } from "./helpers";
 import { clickWasDragged } from "./click_event";
 import { clickMapPlant, selectPoint } from "../farm_designer/map/actions";
@@ -2553,11 +2553,7 @@ const useGardenSectionController = (
   const get = useThree(state => state.get);
   React.useLayoutEffect(() => {
     if (!animated.mounted || !props.modelRoot) { return; }
-    const { gl, scene, camera } = get();
-    // Compile clipped materials together. Three otherwise defers uniform
-    // lookups until each offscreen part first moves into view.
-    gl.compile(scene, camera);
-    gl.info.programs?.forEach(program => program.getUniforms());
+    prepareSceneMaterials(get());
   }, [animated.mounted, get, props.modelRoot]);
   return {
     animated,

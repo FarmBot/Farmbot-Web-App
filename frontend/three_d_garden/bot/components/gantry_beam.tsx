@@ -1,7 +1,7 @@
 import { Cylinder, Extrude, useHelper } from "@react-three/drei";
-import { ThreeEvent, useFrame } from "@react-three/fiber";
+import { ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import React from "react";
-import { get3DPositionNoMirrorFunc } from "../../helpers";
+import { get3DPositionNoMirrorFunc, prepareSceneMaterials } from "../../helpers";
 import { Group, MeshPhongMaterial, SpotLight } from "../../components";
 import { Config, PositionConfig } from "../../config";
 import {
@@ -125,6 +125,8 @@ interface LightStripProps {
 }
 
 const LightStrip = (props: LightStripProps) => {
+  const get = useThree(state => state.get);
+  React.useLayoutEffect(() => prepareSceneMaterials(get()), [get]);
   const SPACING = 300;
   const offsets = range(0, props.width, SPACING);
   // Each shadow map renders the garden again. Keep all LEDs lit and

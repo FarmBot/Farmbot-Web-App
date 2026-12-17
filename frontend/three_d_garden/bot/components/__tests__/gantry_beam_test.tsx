@@ -128,6 +128,27 @@ describe("<GantryBeam />", () => {
     expect(lightStrip(container)).toBeTruthy();
   });
 
+  it("prepares scene materials once when the lights turn on", () => {
+    const state = (threeFiber.useThree as jest.Mock)();
+    const getUniforms = jest.fn();
+    state.gl.info.programs = [{ getUniforms }];
+    const three = jest.spyOn(threeFiber, "useThree")
+      .mockImplementation(selector => selector
+        ? selector(state as threeFiber.RootState)
+        : state);
+    const p = fakeProps();
+    const { rerender } = render(<GantryBeam {...p} />);
+    expect(state.gl.compile).not.toHaveBeenCalled();
+    const config = { ...p.config, light: true };
+    rerender(<GantryBeam {...p} config={config} />);
+    expect(state.gl.compile).toHaveBeenCalledWith(state.scene, state.camera);
+    rerender(<GantryBeam {...p} config={config}
+      configPosition={{ ...p.configPosition, x: 200 }} />);
+    expect(state.gl.compile).toHaveBeenCalledTimes(1);
+    expect(getUniforms).toHaveBeenCalledTimes(1);
+    three.mockRestore();
+  });
+
   it("renders alternative lights", () => {
     const p = fakeProps();
     p.config.light = true;
