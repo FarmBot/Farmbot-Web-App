@@ -272,8 +272,9 @@ const EnabledBot = (props: FarmbotModelProps) => {
   React.useLayoutEffect(() => {
     applyPosition(currentPosition.current);
   }, [applyPosition, config.animate, currentPosition, springResetKey]);
+  const [, refreshTarget] = React.useReducer(count => count + 1, 0);
   React.useEffect(() => config.animate
-    ? registerDemoMovementDriver()
+    ? registerDemoMovementDriver(refreshTarget)
     : undefined, [config.animate]);
   React.useEffect(() => {
     if (!perfEnabled()) { return; }

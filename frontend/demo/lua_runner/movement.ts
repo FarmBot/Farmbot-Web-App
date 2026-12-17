@@ -16,7 +16,7 @@ interface ActiveMovement {
 }
 
 let activeMovement: ActiveMovement | undefined;
-let driverCount = 0;
+const drivers = new Set<() => void>();
 let movementId = 0;
 let stopVersion = 0;
 let renderedPosition: XyzNumber | undefined;
@@ -67,13 +67,15 @@ const finishMovementSoon = (movement: ActiveMovement) => {
     finishMovement(movement.id), 0);
 };
 
-export const registerDemoMovementDriver = () => {
-  driverCount++;
+export const registerDemoMovementDriver = (
+  onStart: () => void = () => undefined,
+) => {
+  drivers.add(onStart);
   return () => {
-    driverCount = Math.max(driverCount - 1, 0);
-    if (driverCount === 0 && activeMovement) {
+    if (!drivers.delete(onStart) || drivers.size) { return; }
+    if (activeMovement) {
       finishMovementSoon(activeMovement);
-    } else if (driverCount === 0) {
+    } else {
       renderedPosition = undefined;
     }
   };
@@ -111,9 +113,13 @@ export const startDemoMovement = (
   };
   activeMovement = movement;
   publishPosition(startingPosition || target);
-  if (driverCount === 0 ||
+  if (!drivers.size ||
     !!startingPosition && positionsMatch(startingPosition, target)) {
     finishMovementSoon(movement);
+  } else {
+    // The published starting position can be unchanged. Wake the animation
+    // drivers directly so they see the target without another UI update.
+    drivers.forEach(onStart => onStart());
   }
   return () => {
     if (activeMovement?.id != movement.id) { return; }

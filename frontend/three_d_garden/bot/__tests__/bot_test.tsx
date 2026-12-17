@@ -31,6 +31,7 @@ import {
 import { Bounds } from "../components/bounds";
 import { WaterFlowTextureProvider } from "../components/water_stream";
 import * as demoMovement from "../../../demo/lua_runner/movement";
+import * as positionSpring from "../position_spring";
 import { getBotKinematics } from "../kinematics";
 import { HighlightProvider } from "../../elements";
 import { bot as fakeBot } from
@@ -182,6 +183,21 @@ describe("<Bot />", () => {
     registerSpy.mockRestore();
   });
 
+  it("starts the spring at the requested demo target with fixed props", () => {
+    const spring = jest.spyOn(positionSpring, "useBotPositionSpring");
+    const p = fakeProps();
+    p.config.animate = true;
+    p.config.mirrorX = true;
+    p.config.mirrorY = false;
+    render(<Bot {...p} />);
+    const target = { x: 120, y: 200, z: -40 };
+    act(() => { demoMovement.startDemoMovement(target, jest.fn()); });
+    expect(spring.mock.calls.slice(-1)[0][0]).toEqual({
+      ...target, x: p.config.botSizeX - target.x,
+    });
+    spring.mockRestore();
+  });
+
   it("exposes movement controls only for performance benchmarks", async () => {
     localStorage.setItem("FB_PERF_BENCHMARK", "true");
     const p = fakeProps();
@@ -201,7 +217,8 @@ describe("<Bot />", () => {
     });
 
     const target = { x: 100, y: 200, z: -300 };
-    const movement = benchmark?.moveTo(target);
+    let movement: Promise<void> | undefined;
+    act(() => { movement = benchmark?.moveTo(target); });
     expect(benchmark?.active()).toBeTruthy();
     demoMovement.reportDemoMovementComplete(target);
     await movement;

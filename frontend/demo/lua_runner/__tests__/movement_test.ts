@@ -129,6 +129,27 @@ describe("demo movement coordinator", () => {
     expect(onTargetReached).toHaveBeenCalledTimes(1);
   });
 
+  it("notifies mounted drivers when a move needs animation", () => {
+    const first = jest.fn();
+    const second = jest.fn();
+    const detach = registerDemoMovementDriver(first);
+    unregisterMovementDriver = registerDemoMovementDriver(second);
+    const target = { x: 100, y: 20, z: -10 };
+    const reached = jest.fn();
+    startDemoMovement(target, reached);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+    detach();
+    detach();
+    jest.runAllTimers();
+    expect(reached).not.toHaveBeenCalled();
+    reportDemoMovementComplete(target);
+    expect(reached).toHaveBeenCalledTimes(1);
+    startDemoMovement({ ...target, x: 200 }, jest.fn());
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
   it("publishes progress without replacing the commanded target", () => {
     unregisterMovementDriver = registerDemoMovementDriver();
     const onTargetReached = jest.fn();
@@ -177,11 +198,13 @@ describe("demo movement coordinator", () => {
   });
 
   it("completes a zero-distance movement without waiting for a rerender", () => {
-    unregisterMovementDriver = registerDemoMovementDriver();
+    const onStart = jest.fn();
+    unregisterMovementDriver = registerDemoMovementDriver(onStart);
     const onTargetReached = jest.fn();
     reportDemoMovementPosition({ x: 100, y: 0, z: 0 });
     startDemoMovement({ x: 100, y: 0, z: 0 }, onTargetReached);
 
+    expect(onStart).not.toHaveBeenCalled();
     jest.runAllTimers();
     expect(onTargetReached).toHaveBeenCalledTimes(1);
   });
