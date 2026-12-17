@@ -138,20 +138,36 @@ const IMAGE_TEXTURE_SETTING_FIELDS = [
 const imageTextureConfigFieldsEqual = (prev: Config, next: Config) =>
   IMAGE_TEXTURE_CONFIG_FIELDS.every(field => prev[field] === next[field]);
 
+const photoLayerKey = (props: ImageTextureProps) => {
+  const designer = props.addPlantProps?.designer;
+  return [
+    designer?.hiddenImages.join(","),
+    designer?.shownImages.join(","),
+    designer?.hideUnShownImages,
+    designer?.alwaysHighlightImage,
+    designer?.showPhotoImages,
+    designer?.showCalibrationImages,
+    designer?.showDetectionImages,
+    designer?.showHeightImages,
+    designer?.hoveredMapImage,
+  ].join(":");
+};
+
 const imageTextureSettingFieldsEqual = (
   prev: ImageTextureProps,
   next: ImageTextureProps,
 ) =>
-  IMAGE_TEXTURE_SETTING_FIELDS.every(field =>
-    prev.addPlantProps?.getConfigValue(field)
-    === next.addPlantProps?.getConfigValue(field));
+  prev.addPlantProps === next.addPlantProps
+  || (photoLayerKey(prev) === photoLayerKey(next)
+    && IMAGE_TEXTURE_SETTING_FIELDS.every(field =>
+      prev.addPlantProps?.getConfigValue(field)
+      === next.addPlantProps?.getConfigValue(field)));
 
 const imageTexturePropsEqual = (
   prev: Readonly<ImageTextureProps>,
   next: Readonly<ImageTextureProps>,
 ) =>
   prev.images === next.images
-  && prev.addPlantProps === next.addPlantProps
   && prev.sensors === next.sensors
   && prev.sensorReadings === next.sensorReadings
   && prev.showMoistureReadings === next.showMoistureReadings
@@ -183,28 +199,8 @@ const getSensorReadingKey = (readings: TaggedSensorReading[]) => {
   return key;
 };
 
-const getPhotoFilterKey = (props: ImageTextureProps) => {
-  const designer = props.addPlantProps?.designer;
-  const getConfigValue = props.addPlantProps?.getConfigValue;
-  return [
-    props.images
-      ?.map(image => `${image.uuid},${image.body.attachment_url}`)
-      .join(","),
-    designer?.hiddenImages.join(","),
-    designer?.shownImages.join(","),
-    designer?.hideUnShownImages,
-    designer?.alwaysHighlightImage,
-    designer?.showPhotoImages,
-    designer?.showCalibrationImages,
-    designer?.showDetectionImages,
-    designer?.showHeightImages,
-    designer?.hoveredMapImage,
-    props.env?.["CAMERA_CALIBRATION_camera_z"],
-    IMAGE_TEXTURE_SETTING_FIELDS.map(field => getConfigValue?.(field)).join(","),
-  ].join(":");
-};
-
 export const getImageTextureKey = (props: ImageTextureProps) => {
+  const getConfigValue = props.addPlantProps?.getConfigValue;
   const extents = soilSurfaceExtents(props.config);
   const moistureVisible = props.showMoistureMap || props.showMoistureReadings;
   return [
@@ -215,7 +211,12 @@ export const getImageTextureKey = (props: ImageTextureProps) => {
     props.showMoistureReadings,
     moistureVisible && getSensorKey(props.sensors),
     moistureVisible && getSensorReadingKey(props.sensorReadings),
-    getPhotoFilterKey(props),
+    props.images
+      ?.map(image => `${image.uuid},${image.body.attachment_url}`)
+      .join(","),
+    photoLayerKey(props),
+    props.env?.["CAMERA_CALIBRATION_camera_z"],
+    IMAGE_TEXTURE_SETTING_FIELDS.map(field => getConfigValue?.(field)).join(","),
   ].join(":");
 };
 
@@ -230,6 +231,17 @@ export const splitFilteredImages = (filteredImages: TaggedImagePlus[]) => {
     }
   }
   return { imageArray, lastImageArray };
+};
+
+// A photo can finish loading after RenderTexture's two frames. Redraw just
+// the texture on arrival, keeping the filtered photo list intact.
+const PhotoReady = React.createContext<(() => void) | undefined>(undefined);
+
+const SoilTexture = (props: React.ComponentProps<typeof RenderTexture>) => {
+  const [, redraw] = React.useReducer(count => count + 1, 0);
+  return <PhotoReady.Provider value={redraw}>
+    <RenderTexture {...props} />
+  </PhotoReady.Provider>;
 };
 
 const ImageTextureBase = (props: ImageTextureProps) => {
@@ -266,7 +278,7 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const highlightActive = lastImageArray[0]?.highlighted;
   const commonProps = { width, height, bedWallThickness };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
-  return <RenderTexture
+  return <SoilTexture
     key={textureKey}
     attach={"map"}
     frames={2}
@@ -309,7 +321,7 @@ const ImageTextureBase = (props: ImageTextureProps) => {
         zZero(props.config),
       ]}
       readingZOverride={2000} />
-  </RenderTexture>;
+  </SoilTexture>;
 };
 
 export const ImageTexture = React.memo(ImageTextureBase, imageTexturePropsEqual);
@@ -451,7 +463,8 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
   const url = (forceOnline() && rawUrl.endsWith("/soil.png"))
     ? "/soil.png"
     : rawUrl;
-  const texture = useTexture(url);
+  const redraw = React.useContext(PhotoReady);
+  const texture = useTexture(url, redraw);
   const i = (texture.source?.data ?? texture.image) as HTMLImageElement | undefined;
   const crop = React.useMemo(() => i
     ? get3DImageCrop({

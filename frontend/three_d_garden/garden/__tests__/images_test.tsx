@@ -2,7 +2,7 @@ let mockDemo = false;
 import React from "react";
 import { useTexture } from "@react-three/drei";
 import * as drei from "@react-three/drei";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import TestRenderer from "react-test-renderer";
 import {
   createCircleCropMask,
@@ -333,8 +333,50 @@ describe("<ImageTexture />", () => {
     config.body.photo_filter_end = "";
     apProps.getConfigValue = x => config.body[x];
     p.addPlantProps = apProps;
+    const renderTexture = jest.spyOn(drei, "RenderTexture");
+    const texture = useTexture as unknown as jest.Mock;
+    texture.mockClear();
     render(<ImageTexture {...p} />);
-    expect(screen.queryAllByText("image").length).toEqual(1);
+    const image = screen.getByText("image");
+    const ready = texture.mock.calls.find(([url]) => url == "/soil.png")?.[1];
+    renderTexture.mockClear();
+    texture.mockClear();
+    act(() => { ready(); });
+    expect(renderTexture).toHaveBeenCalledTimes(1);
+    expect(texture).not.toHaveBeenCalled();
+    expect(screen.getByText("image")).toBe(image);
+    renderTexture.mockRestore();
+  });
+
+  it("reuses the photo layer on point hover and applies photo visibility", () => {
+    const p = fakeProps();
+    p.config.imgCenterX = 0;
+    p.config.imgCenterY = 0;
+    const image = fakeImage();
+    image.body.id = 42;
+    image.body.meta.x = 1;
+    image.body.meta.y = 1;
+    p.images = [image];
+    const addPlantProps = fakeAddPlantProps();
+    const config = fakeWebAppConfig();
+    config.body.show_images = true;
+    config.body.photo_filter_begin = "";
+    config.body.photo_filter_end = "";
+    addPlantProps.getConfigValue = key => config.body[key];
+    const { rerender } = render(
+      <ImageTexture {...p} addPlantProps={addPlantProps} />);
+    expect(screen.getByText("image")).toBeInTheDocument();
+
+    const designer = { ...addPlantProps.designer, hoveredPoint: "weed" };
+    const texture = useTexture as unknown as jest.Mock;
+    texture.mockClear();
+    rerender(<ImageTexture {...p} addPlantProps={{ ...addPlantProps, designer }} />);
+    expect(texture).not.toHaveBeenCalled();
+
+    rerender(<ImageTexture {...p} addPlantProps={{
+      ...addPlantProps, designer: { ...designer, hiddenImages: [42] },
+    }} />);
+    expect(screen.queryByText("image")).toBeNull();
   });
 
   it("changes texture key when moisture visibility changes", () => {
