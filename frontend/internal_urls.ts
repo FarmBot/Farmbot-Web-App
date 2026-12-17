@@ -103,7 +103,7 @@ export namespace FilePath {
   const images = (path: string) => resource("img") + "/" + path;
   export const image = (img: string, ext = "svg") => `${images(img)}.${ext}`;
   export const setupWizardImage = (img: string) => images(`setup_wizard/${img}`);
-  export const icon = (icon: Icon) => `${images("icons")}/${icon}.svg`;
+  export const icon = (icon: Icon) => `${images("icons")}/sprite.svg#${icon}`;
   export const bug = (bug?: Bug) =>
     bug ? `${images("bugs")}/${bug}.svg` : images("bugs");
   export const bug3d = (bug: Bug) => `/3D/icons/${bug}.avif`;
