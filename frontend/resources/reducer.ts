@@ -109,15 +109,11 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
     // A point upsert replaces the point and recalculates group counts
     // and curve usage. Leave unrelated resource bodies shared.
     const { index } = state;
-    const references = { ...index.references };
-    Object.keys(index.byKind.PointGroup).forEach(uuid => {
-      references[uuid] = defensiveClone(index.references[uuid]);
-    });
     return {
       ...state,
       index: {
         ...index,
-        references,
+        references: { ...index.references },
         all: { ...index.all },
         byKind: { ...index.byKind, Point: { ...index.byKind.Point } },
         byKindAndId: { ...index.byKindAndId },

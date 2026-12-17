@@ -254,7 +254,7 @@ describe("<WeedsSection />", () => {
     expect(container.innerHTML).toContain("fa-caret-down");
   });
 
-  const approve = (p: WeedsSectionProps, records: TaggedResource[]) => {
+  const approve = async (p: WeedsSectionProps, records: TaggedResource[]) => {
     const state = fakeState();
     state.resources = buildResourceIndex(records);
     const dispatch = jest.fn();
@@ -262,7 +262,9 @@ describe("<WeedsSection />", () => {
       dispatch={dispatch} />);
     fireEvent.click(container.querySelector(".fb-button.green") as Element);
     const thunk = dispatch.mock.calls[0][0];
-    thunk((action: { type: Actions; payload: TaggedResource[] }) => {
+    type Batch = { type: Actions; payload: TaggedResource[] };
+    await thunk((action: Batch | Function) => {
+      if (typeof action == "function") { return action(state); }
       if (action?.type == Actions.BATCH_INIT) {
         state.resources = resourceReducer(state.resources, action);
       }
@@ -270,14 +272,20 @@ describe("<WeedsSection />", () => {
     return state.resources.index.references;
   };
 
-  it("approves visible pending weeds with their current data", () => {
+  it("approves visible pending weeds with their current data", async () => {
     const p = fakeProps();
     const [first, second, active] = p.items;
+    const saving = fakeWeed();
+    saving.specialStatus = SpecialStatus.SAVING;
+    saving.body.plant_stage = "pending";
+    saving.body.id = undefined;
+    p.items.push(saving);
     const hidden = fakeWeed();
     first.body.plant_stage = second.body.plant_stage = "pending";
     hidden.body.plant_stage = "pending";
     const current = { ...first, body: { ...first.body, radius: 85 } };
-    const records = approve(p, [current, second, active, hidden]);
+    const records = await approve(p, [current, second, active, hidden, saving]);
+    expect(records[saving.uuid]).toEqual(saving);
     expect(records[first.uuid]?.body)
       .toEqual({ ...current.body, plant_stage: "active" });
     expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.DIRTY);
@@ -287,18 +295,40 @@ describe("<WeedsSection />", () => {
     expect(crud.save).toHaveBeenCalledWith(second.uuid);
   });
 
-  it("skips missing weeds", () => {
-    approve(fakeProps(), []);
+  it("returns only unchanged failed approvals to Pending", async () => {
+    const p = fakeProps();
+    const [saved, retry, edited] = p.items;
+    p.items.forEach(weed => { weed.body.plant_stage = "pending"; });
+    (crud.save as jest.Mock).mockImplementation((uuid: string) =>
+      (state: ReturnType<typeof fakeState>) => {
+        if (uuid == saved.uuid) { return Promise.resolve(); }
+        if (uuid == edited.uuid) {
+          state.resources = resourceReducer(state.resources, {
+            type: Actions.EDIT_RESOURCE, payload: { uuid, update: { radius: 81 } },
+          });
+        }
+        return Promise.reject(new Error("Approval failed"));
+      });
+    const records = await approve(p, p.items);
+    expect(records[saved.uuid]?.body).toMatchObject({ plant_stage: "active" });
+    expect(records[retry.uuid]).toEqual(retry);
+    expect(records[edited.uuid]?.body).toMatchObject({
+      plant_stage: "active", radius: 81,
+    });
+  });
+
+  it("skips missing weeds", async () => {
+    await approve(fakeProps(), []);
     expect(crud.save).not.toHaveBeenCalled();
   });
 
-  it("leaves pending weeds untouched in read-only mode", () => {
+  it("leaves pending weeds untouched in read-only mode", async () => {
     const p = fakeProps();
     const weed = p.items[0];
     weed.body.plant_stage = "pending";
     const config = fakeWebAppConfig();
     config.body.user_interface_read_only_mode = true;
-    const records = approve(p, [weed, config]);
+    const records = await approve(p, [weed, config]);
     expect(records[weed.uuid]?.body).toEqual(weed.body);
     expect(crud.save).not.toHaveBeenCalled();
   });

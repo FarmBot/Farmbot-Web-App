@@ -222,7 +222,11 @@ const reindexAllPointGroups = (i: ResourceIndex) => {
   if (!groups.length) { return; }
   const points = selectAllActivePoints(i);
   groups.forEach(group => {
-    group.body.member_count = pointsSelectedByGroup(group, points).length;
+    const count = pointsSelectedByGroup(group, points).length;
+    if (group.body.member_count != count) {
+      const body = { ...group.body, member_count: count };
+      i.references[group.uuid] = { ...group, body };
+    }
   });
 };
 

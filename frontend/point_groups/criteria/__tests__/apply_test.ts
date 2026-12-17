@@ -15,6 +15,10 @@ describe("selectPointsByCriteria()", () => {
     string_eq: {},
   });
 
+  it("selects no automatic members for a manual group", () => {
+    expect(selectPointsByCriteria(undefined, [fakePlant()])).toEqual([]);
+  });
+
   it("requires all populated criteria and respects strict boundaries", () => {
     const criteria = fakeCriteria();
     criteria.day = { days_ago: 1, op: ">" };

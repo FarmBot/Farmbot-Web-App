@@ -51,7 +51,7 @@ const criteriaChecks = (
 
 /** Check if a point matches all criteria provided. */
 export const selectPointsByCriteria = (
-  criteria: PointGroupCriteria,
+  criteria: PointGroupCriteria = DEFAULT_CRITERIA,
   allPoints: TaggedPoint[],
   now = moment(),
 ): TaggedPoint[] => {

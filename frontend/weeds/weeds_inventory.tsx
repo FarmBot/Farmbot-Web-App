@@ -30,6 +30,7 @@ import { BooleanSetting } from "../session_keys";
 import { UUID } from "../resources/interfaces";
 import { BooleanConfigKey } from "farmbot/dist/resources/configs/web_app";
 import { save } from "../api/crud";
+import { equals } from "../util/util";
 import type { GetState } from "../redux/interfaces";
 import { Collapse } from "@blueprintjs/core";
 import { PanelSection } from "../plants/plant_inventory";
@@ -83,10 +84,11 @@ export interface WeedsSectionProps {
 }
 
 const approveWeeds = (items: TaggedWeedPointer[]) =>
-  (dispatch: Function, getState: GetState) => {
+  async (dispatch: Function, getState: GetState) => {
     const { references } = getState().resources.index;
     const pending = items.map(item => references[item.uuid])
       .filter((weed): weed is TaggedWeedPointer => weed?.kind == "Point"
+        && weed.specialStatus != SpecialStatus.SAVING
         && weed.body.pointer_type == "Weed"
         && weed.body.plant_stage == "pending");
     if (!pending.length) { return; }
@@ -98,9 +100,20 @@ const approveWeeds = (items: TaggedWeedPointer[]) =>
     }));
     dispatch({ type: Actions.BATCH_INIT, payload });
     const accepted = getState().resources.index.references;
-    return Promise.allSettled(payload
-      .filter(weed => accepted[weed.uuid] === weed)
-      .map(weed => dispatch(save(weed.uuid))));
+    const results = await Promise.allSettled(payload.map(weed =>
+      accepted[weed.uuid] === weed && dispatch(save(weed.uuid))));
+
+    // Return failed approvals to Pending without overwriting later edits.
+    const current = getState().resources.index.references;
+    const failed = pending.filter(({ uuid }, i) => {
+      const weed = current[uuid];
+      return results[i].status == "rejected"
+        && weed?.specialStatus == SpecialStatus.DIRTY
+        && equals(weed.body, payload[i].body);
+    });
+    if (failed.length) {
+      dispatch({ type: Actions.BATCH_INIT, payload: failed });
+    }
   };
 
 export const WeedsSection = (props: WeedsSectionProps) => {

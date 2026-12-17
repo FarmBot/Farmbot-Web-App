@@ -173,7 +173,8 @@ describe("resource reducer", () => {
     const plant = fakePlant();
     plant.body.id = undefined;
     plant.body.x = 100;
-    const state = buildResourceIndex([curve, plant, group]);
+    const manual = fakePointGroup();
+    const state = buildResourceIndex([curve, plant, group, manual]);
     Object.freeze(state.index.all);
     Object.freeze(state.index.byKind.Point);
     const saved = {
@@ -188,13 +189,15 @@ describe("resource reducer", () => {
     const key = joinKindAndId("Point", 50);
     expect(index.byKindAndId[key]).toEqual(plant.uuid);
     expect(index.references[plant.uuid]?.specialStatus).toBe(SpecialStatus.SAVED);
-    expect(selectAllPointGroups(index)[0].body.member_count).toEqual(1);
+    expect(index.references[manual.uuid]).toBe(state.index.references[manual.uuid]);
+    expect(index.references[group.uuid]?.body).toMatchObject({ member_count: 1 });
     expect(index.inUse["Curve.Point"][curve.uuid]).toEqual({ [plant.uuid]: true });
     expect(index.references[curve.uuid]).toBe(state.index.references[curve.uuid]);
     expect(saved.specialStatus).toBe(SpecialStatus.SAVING);
     expect(state.index.byKindAndId[key]).toBeUndefined();
     expect(state.index.references[plant.uuid]?.body.id).toBeUndefined();
-    expect(selectAllPointGroups(state.index)[0].body.member_count).toEqual(0);
+    expect(state.index.references[group.uuid]?.body)
+      .toMatchObject({ member_count: 0 });
     expect(state.index.inUse["Curve.Point"][curve.uuid]).toBeUndefined();
   });
 
@@ -313,6 +316,15 @@ describe("resource reducer", () => {
     TEST_RESOURCE_NAMES
       .concat(["Image", "SensorReading"])
       .map((kind: ResourceName) => testResourceDestroy(kind));
+  });
+
+  it("indexes a draft zone with no criteria or members", () => {
+    const draft = fakeResource("PointGroup", { name: "Zone", point_ids: [] });
+    Object.freeze(draft.body);
+    const { index } = resourceReducer(emptyState(), {
+      type: Actions.INIT_RESOURCE, payload: draft,
+    });
+    expect(index.references[draft.uuid]?.body).toMatchObject({ member_count: 0 });
   });
 
   it("updates group counts and curve usage for an entire grid", () => {
