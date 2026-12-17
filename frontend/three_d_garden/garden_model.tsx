@@ -12,7 +12,7 @@ import {
   Stats,
   Line,
   StatsGl,
-  Billboard,
+  Billboard, useGLTF,
 } from "@react-three/drei";
 import {
   Color,
@@ -78,7 +78,9 @@ import {
   ViewPrismKeyboardPreset,
 } from "./camera";
 import { filterSoilPoints, getSurface } from "./triangles";
-import { BigDistance, HOVER_OBJECT_MODES, RenderOrder } from "./constants";
+import {
+  ASSETS, BigDistance, HOVER_OBJECT_MODES, LIB_DIR, RenderOrder,
+} from "./constants";
 import { getZFunc, serializeTriangles } from "./triangle_functions";
 import { GroupOrderVisual } from "./group_order_visual";
 import { MoistureReadings } from "./garden/moisture_texture";
@@ -174,6 +176,7 @@ import {
 import { SectionCutFaces } from "./section_cut_faces";
 import { SectionGroundOverlays } from "./section_overlays";
 import { SectionControls } from "./section_controls";
+import { getBotVersion } from "./bot/bot_versions";
 import { getBotKinematics } from "./bot/kinematics";
 import {
   BotPositionSnapshotStore, createBotPositionSnapshotStore,
@@ -1542,6 +1545,20 @@ interface FarmbotLayerProps
 }
 
 const FarmbotLayer = (props: FarmbotLayerProps) => {
+  const bedReveal = props.loadProgress.isStepAllowed("bed");
+  const v19 = getBotVersion(props.config.kitVersion).number == "v1.9";
+  React.useLayoutEffect(() => {
+    // Fetch these assemblies in parallel while the bed appears. Starting
+    // earlier competes with the ground textures on slower connections.
+    if (!bedReveal) { return; }
+    const { models } = ASSETS;
+    useGLTF.preload(v19 ? models.crossSlideV19 : models.crossSlide, LIB_DIR);
+    useGLTF.preload(v19
+      ? models.gantryWheelPlateV19
+      : models.gantryWheelPlate, LIB_DIR);
+    useGLTF.preload(models.utm, LIB_DIR);
+  }, [bedReveal, v19]);
+
   const { markStep, onExitRest } = props;
   const [loadInComplete, setLoadInComplete] = React.useState(false);
   const markFarmbotLoaded = React.useCallback(() => {

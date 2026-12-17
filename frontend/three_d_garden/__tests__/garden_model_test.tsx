@@ -69,7 +69,7 @@ import {
   getSphereCameraFit,
 } from "../camera";
 import * as cameraModule from "../camera";
-import { BigDistance } from "../constants";
+import { ASSETS, BigDistance, LIB_DIR } from "../constants";
 import { getCamera } from "../zoom_beacons_constants";
 import { BooleanSetting } from "../../session_keys";
 import { Mode } from "../../farm_designer/map/interfaces";
@@ -2159,13 +2159,32 @@ describe("<GardenModel />", () => {
     expect(container.innerHTML).not.toContain('name="bot"');
   });
 
+  it.each([
+    ["v1.8", ASSETS.models.crossSlide, ASSETS.models.gantryWheelPlate],
+    ["v1.9", ASSETS.models.crossSlideV19, ASSETS.models.gantryWheelPlateV19],
+  ])("preloads the slide, wheel plate and UTM for %s", async (
+    kitVersion, slide, plate,
+  ) => {
+    const p = fakeProps();
+    p.config.kitVersion = kitVersion;
+    const preload = useGLTF.preload as unknown as jest.Mock;
+    preload.mockClear();
+    render(<GardenModel {...p} />);
+    await waitFor(() => expect(preload).toHaveBeenCalledTimes(3));
+    [slide, plate, ASSETS.models.utm].forEach(url =>
+      expect(preload).toHaveBeenCalledWith(url, LIB_DIR));
+  });
+
   it("completes the progressive reveal without FarmBot", async () => {
     const p = fakeProps();
     p.addPlantProps = fakeAddPlantProps();
     p.addPlantProps.getConfigValue = () => false;
     p.onLoadComplete = jest.fn();
+    const preload = useGLTF.preload as unknown as jest.Mock;
+    preload.mockClear();
     render(<GardenModel {...p} />);
     await waitFor(() => expect(p.onLoadComplete).toHaveBeenCalled());
+    expect(preload).not.toHaveBeenCalled();
   });
 
   it("doesn't mount FarmBot while Planter bed focus hides it", async () => {
