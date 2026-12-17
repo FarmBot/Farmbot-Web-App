@@ -1,9 +1,10 @@
 import React from "react";
 import { act, render } from "@testing-library/react";
-import * as threeFiber from "@react-three/fiber";
 import { BufferAttribute, Texture, TextureLoader } from "three";
+import * as components from "../../../components";
 import { mergedTubeParts } from "../../../tube_silhouette";
 import { WaterSprayGeometry } from "../water_spray_geometry";
+import { WaterFlowTextureProvider } from "../water_stream";
 import {
   WateringAnimations, wateringAnimationsPropsEqual,
   WateringAnimationsProps,
@@ -21,33 +22,62 @@ describe("<WateringAnimations />", () => {
     nozzleRadius: 9,
   });
 
-  it("renders", () => {
+  it("reuses the mist and restarts the spray delay at each plant", () => {
     jest.useFakeTimers();
+    // A hidden Three.js group keeps its children mounted.
+    const group = jest.spyOn(components, "Group").mockImplementation(
+      ({ visible, children }) => <div hidden={!visible}>{children}</div>);
     const p = fakeProps();
-    const { container } = render(<WateringAnimations {...p} />);
-    act(() => { jest.advanceTimersByTime(60); });
-    const spray = container.querySelectorAll("[name='water-spray']");
-    expect(spray).toHaveLength(1);
-    const mist = container.querySelector("[name='water-mist']");
-    expect(mist).toHaveAttribute("limit", "55");
-    expect(mist?.querySelector("[name='waterfall-mist-cloud']")).toBeTruthy();
-    expect(mist?.querySelector("[name='water-spot-mist-cloud']")).toBeTruthy();
+    const dry = <WateringAnimations {...p} waterFlow={false} />;
+    const wet = (distance: number) =>
+      <WateringAnimations {...p} nozzleToSoil={distance} />;
+    const { container, rerender } = render(dry);
+    const spray = () => container.querySelector("[name='water-spray']");
+    const mist = () => container.querySelector("[name='water-mist']");
+    const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+    expect(mist()).toBeFalsy();
+    rerender(wet(-200));
+    advance(50);
+    expect(spray()).toBeVisible();
+    const clouds = mist();
+    expect(clouds).toHaveAttribute("limit", "55");
+    const spot = () => clouds?.querySelector("[name='water-spot-mist-cloud']");
+    expect(spot()).toHaveAttribute("position", "0,0,-200");
+    rerender(dry);
+    expect(mist()).toBe(clouds);
+    expect(clouds).not.toBeVisible();
+    expect(clouds?.childElementCount).toEqual(0);
+    expect(spray()).toBeFalsy();
+    rerender(wet(-150));
+    advance(20);
+    rerender(dry);
+    rerender(wet(-100));
+    advance(49);
+    expect(spray()).not.toBeVisible();
+    advance(1);
+    expect(spray()).toBeVisible();
+    expect(mist()).toBe(clouds);
+    expect(spot()).toHaveAttribute("position", "0,0,-100");
+    expect(clouds?.querySelector("[name='waterfall-mist-cloud']")).toBeVisible();
+    group.mockRestore();
   });
 
   it("shares one animated texture across water streams", () => {
     jest.useFakeTimers();
+    const texture = new Texture<HTMLImageElement>();
     const loadTextureSpy = jest.spyOn(TextureLoader.prototype, "load")
-      .mockImplementation(() => new Texture());
-    const useFrameSpy = jest.spyOn(threeFiber, "useFrame")
-      .mockImplementation(() => undefined as never);
+      .mockReturnValue(texture);
+    const material = jest.spyOn(components, "MeshPhongMaterial");
     const p = fakeProps();
-    const { container } = render(<WateringAnimations {...p} />);
+    const { container } = render(<WaterFlowTextureProvider waterFlow={true}>
+      <WateringAnimations {...p} />
+    </WaterFlowTextureProvider>);
     act(() => { jest.advanceTimersByTime(60); });
     expect(container.querySelectorAll("[name='water-spray']")).toHaveLength(1);
     expect(loadTextureSpy).toHaveBeenCalledTimes(1);
-    expect(useFrameSpy.mock.calls.length).toBeLessThan(16);
+    expect(material.mock.calls[0][0].map).toBe(texture);
     loadTextureSpy.mockRestore();
-    useFrameSpy.mockRestore();
+    material.mockRestore();
   });
 
   it("updates when the nozzle moves or the soil distance changes", () => {

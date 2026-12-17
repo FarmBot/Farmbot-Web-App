@@ -1141,17 +1141,16 @@ describe("<Tools />", () => {
     })).toBeFalsy();
   });
 
-  it("doesn't render watering animations when water not flowing", () => {
+  it("keeps the dry nozzle ready without sampling the soil", () => {
     const p = fakeProps();
     p.config.waterFlow = false;
-    const tool = fakeTool();
-    tool.body.name = "watering nozzle";
-    tool.body.type = "watering_nozzle";
     p.toolSlots = [];
     p.mountedToolId = 1;
     p.mountedToolType = "watering_nozzle";
     render(<Tools {...p} />);
-    expect(wateringAnimationsSpy).not.toHaveBeenCalled();
+    expect(wateringAnimationsSpy).toHaveBeenCalledTimes(1);
+    expect(wateringAnimationsSpy.mock.calls[0][0].waterFlow).toBe(false);
+    expect(p.getZ).not.toHaveBeenCalled();
   });
 
   it("keeps the fallback when a UTM nozzle is stored in the toolbay", () => {

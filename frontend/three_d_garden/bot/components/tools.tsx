@@ -968,7 +968,6 @@ const ToolBase = (props: ToolProps) => {
     toolName={props.toolName}
     utmMountable={props.utmMountable}
     firstTrough={props.firstTrough} />;
-  const watering = config.waterFlow && props.wateringSource;
   const nozzleWorld = props.defaultWateringPosition
     ? kinematics.anchors.wateringNozzle.worldPosition
     : [
@@ -983,18 +982,20 @@ const ToolBase = (props: ToolProps) => {
   }
   const model = <>
     {toolModel}
-    {watering && <React.Suspense fallback={undefined}>
+    {props.wateringSource && <React.Suspense fallback={undefined}>
       <WateringAnimations
-        waterFlow={true}
+        waterFlow={config.waterFlow}
         nozzlePosition={[
           nozzleWorld[0] - frameOrigin[0],
           nozzleWorld[1] - frameOrigin[1],
           nozzleWorld[2] - frameOrigin[2],
         ]}
-        nozzleToSoil={zZero(config) + props.getZ(
-          nozzleWorld[0] - kinematics.machineOrigin[0],
-          nozzleWorld[1] - kinematics.machineOrigin[1],
-        ) - nozzleWorld[2]}
+        nozzleToSoil={config.waterFlow
+          ? zZero(config) + props.getZ(
+            nozzleWorld[0] - kinematics.machineOrigin[0],
+            nozzleWorld[1] - kinematics.machineOrigin[1],
+          ) - nozzleWorld[2]
+          : 0}
         nozzleRadius={nozzleRadius} />
     </React.Suspense>}
   </>;
