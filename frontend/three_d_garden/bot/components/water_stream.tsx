@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { Tube } from "@react-three/drei";
 import { Mesh, MeshPhongMaterial } from "../../components";
 import {
@@ -15,27 +15,28 @@ export interface WaterStreamProps extends React.ComponentProps<typeof Tube> {
 
 const WaterFlowTextureContext = React.createContext<Texture | undefined>(undefined);
 
+const loadWaterTexture = () => {
+  const texture = new TextureLoader().load(ASSETS.textures.water);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  return texture;
+};
+
 export const useWaterFlowTexture = (waterFlow: boolean): Texture | undefined => {
-  const texture = useMemo(() => {
-    if (!waterFlow) { return undefined; }
-    const waterTexture = new TextureLoader().load(ASSETS.textures.water);
-    waterTexture.wrapS = waterTexture.wrapT = RepeatWrapping;
-    return waterTexture;
-  }, [waterFlow]);
-  const animatedTextureRef = React.useRef<Texture | undefined>(undefined);
+  // Keep one texture from the first dispense until this bot unmounts.
+  const [texture, setTexture] = React.useState(() =>
+    waterFlow ? loadWaterTexture() : undefined);
+  if (waterFlow && !texture) { setTexture(loadWaterTexture()); }
+  // Retry an unsuccessful load on the next dispense.
+  if (!waterFlow && texture && !texture.image) { setTexture(undefined); }
+  React.useEffect(() => () => texture?.dispose(), [texture]);
 
-  React.useEffect(() => {
-    animatedTextureRef.current = texture;
-  }, [texture]);
-
+  const active = waterFlow ? texture : undefined;
+  React.useLayoutEffect(() => { active?.offset.setX(0); }, [active]);
   threeFiber.useFrame((_, delta) => {
-    const animatedTexture = animatedTextureRef.current;
-    if (animatedTexture) {
-      animatedTexture.offset.x -= delta * 0.05;
-    }
+    if (active) { active.offset.setX(active.offset.x - delta * 0.05); }
   });
 
-  return texture;
+  return active;
 };
 
 interface WaterFlowTextureProviderProps {
