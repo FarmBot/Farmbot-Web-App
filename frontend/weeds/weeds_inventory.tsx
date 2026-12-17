@@ -12,7 +12,9 @@ import {
   VisibilityToggle,
 } from "../farm_designer/designer_panel";
 import { t } from "../i18next_wrapper";
-import { TaggedPoint, TaggedPointGroup, TaggedWeedPointer } from "farmbot";
+import {
+  SpecialStatus, TaggedPoint, TaggedPointGroup, TaggedWeedPointer,
+} from "farmbot";
 import {
   selectAllActivePoints, selectAllPointGroups, selectAllWeedPointers,
 } from "../resources/selectors";
@@ -27,7 +29,8 @@ import {
 import { BooleanSetting } from "../session_keys";
 import { UUID } from "../resources/interfaces";
 import { BooleanConfigKey } from "farmbot/dist/resources/configs/web_app";
-import { edit, save } from "../api/crud";
+import { save } from "../api/crud";
+import type { GetState } from "../redux/interfaces";
 import { Collapse } from "@blueprintjs/core";
 import { PanelSection } from "../plants/plant_inventory";
 import { pointGroupSubset } from "../plants/select_plants";
@@ -79,6 +82,27 @@ export interface WeedsSectionProps {
   allWeeds?: TaggedWeedPointer[];
 }
 
+const approveWeeds = (items: TaggedWeedPointer[]) =>
+  (dispatch: Function, getState: GetState) => {
+    const { references } = getState().resources.index;
+    const pending = items.map(item => references[item.uuid])
+      .filter((weed): weed is TaggedWeedPointer => weed?.kind == "Point"
+        && weed.body.pointer_type == "Weed"
+        && weed.body.plant_stage == "pending");
+    if (!pending.length) { return; }
+    // Reindex the selected weeds together, then save only accepted changes.
+    const payload: TaggedWeedPointer[] = pending.map(weed => ({
+      ...weed,
+      body: { ...weed.body, plant_stage: "active" },
+      specialStatus: SpecialStatus.DIRTY,
+    }));
+    dispatch({ type: Actions.BATCH_INIT, payload });
+    const accepted = getState().resources.index.references;
+    return Promise.allSettled(payload
+      .filter(weed => accepted[weed.uuid] === weed)
+      .map(weed => dispatch(save(weed.uuid))));
+  };
+
 export const WeedsSection = (props: WeedsSectionProps) => {
   const { layerSetting } = props;
   const rawMaxSize = Math.max(...props.items.map(item => item.body.radius));
@@ -93,10 +117,7 @@ export const WeedsSection = (props: WeedsSectionProps) => {
           <div className={"approval-buttons row"}>
             <button className={"fb-button green"} onClick={e => {
               e.stopPropagation();
-              props.items.map(weed => {
-                props.dispatch(edit(weed, { plant_stage: "active" }));
-                props.dispatch(save(weed.uuid));
-              });
+              props.dispatch(approveWeeds(props.items));
             }}>
               <i className={"fa fa-check"} />{t("all")}
             </button>

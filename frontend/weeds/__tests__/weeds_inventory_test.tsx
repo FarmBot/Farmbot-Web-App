@@ -8,6 +8,8 @@ import {
   WeedsSectionProps,
 } from "../weeds_inventory";
 import { fakeState } from "../../__test_support__/fake_state";
+import { resourceReducer } from "../../resources/reducer";
+import { SpecialStatus, TaggedResource } from "farmbot";
 import {
   fakeWeed,
   fakeWebAppConfig,
@@ -53,7 +55,6 @@ beforeEach(() => {
   jest.useRealTimers();
   window.confirm = originalConfirm;
   API.setBaseUrl("");
-  jest.spyOn(crud, "edit").mockImplementation(jest.fn());
   jest.spyOn(crud, "save").mockImplementation(jest.fn());
   jest.spyOn(deletePoints, "deletePointsByIds")
     .mockImplementation(jest.fn());
@@ -253,14 +254,53 @@ describe("<WeedsSection />", () => {
     expect(container.innerHTML).toContain("fa-caret-down");
   });
 
-  it("approves all", () => {
-    const p = fakeProps();
-    p.open = true;
-    const { container } = render(<WeedsSection {...p} />);
+  const approve = (p: WeedsSectionProps, records: TaggedResource[]) => {
+    const state = fakeState();
+    state.resources = buildResourceIndex(records);
+    const dispatch = jest.fn();
+    const { container } = render(<WeedsSection {...p} open={true}
+      dispatch={dispatch} />);
     fireEvent.click(container.querySelector(".fb-button.green") as Element);
-    expect(crud.edit).toHaveBeenCalledTimes(3);
-    expect(crud.edit).toHaveBeenCalledWith(p.items[0], { plant_stage: "active" });
-    expect(crud.save).toHaveBeenCalledTimes(3);
+    const thunk = dispatch.mock.calls[0][0];
+    thunk((action: { type: Actions; payload: TaggedResource[] }) => {
+      if (action?.type == Actions.BATCH_INIT) {
+        state.resources = resourceReducer(state.resources, action);
+      }
+    }, () => state);
+    return state.resources.index.references;
+  };
+
+  it("approves visible pending weeds with their current data", () => {
+    const p = fakeProps();
+    const [first, second, active] = p.items;
+    const hidden = fakeWeed();
+    first.body.plant_stage = second.body.plant_stage = "pending";
+    hidden.body.plant_stage = "pending";
+    const current = { ...first, body: { ...first.body, radius: 85 } };
+    const records = approve(p, [current, second, active, hidden]);
+    expect(records[first.uuid]?.body)
+      .toEqual({ ...current.body, plant_stage: "active" });
+    expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.DIRTY);
+    expect(records[hidden.uuid]?.body).toEqual(hidden.body);
+    expect(crud.save).toHaveBeenCalledTimes(2);
+    expect(crud.save).toHaveBeenCalledWith(first.uuid);
+    expect(crud.save).toHaveBeenCalledWith(second.uuid);
+  });
+
+  it("skips missing weeds", () => {
+    approve(fakeProps(), []);
+    expect(crud.save).not.toHaveBeenCalled();
+  });
+
+  it("leaves pending weeds untouched in read-only mode", () => {
+    const p = fakeProps();
+    const weed = p.items[0];
+    weed.body.plant_stage = "pending";
+    const config = fakeWebAppConfig();
+    config.body.user_interface_read_only_mode = true;
+    const records = approve(p, [weed, config]);
+    expect(records[weed.uuid]?.body).toEqual(weed.body);
+    expect(crud.save).not.toHaveBeenCalled();
   });
 
   it("rejects all", () => {
