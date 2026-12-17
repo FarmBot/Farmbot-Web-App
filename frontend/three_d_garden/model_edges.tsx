@@ -363,11 +363,14 @@ const bindEdgeRendering = (
   batchScene: boolean,
   takeUpdate: () => boolean,
 ) => {
-  const binding = createModelEdges(scene, batchScene);
+  let binding: ReturnType<typeof createModelEdges> | undefined =
+    createModelEdges(scene, batchScene);
   let override = false;
   const original = scene.onBeforeRender;
   const beforeRender: Scene["onBeforeRender"] = (...args) => {
     original.apply(scene, args);
+    // Another render hook may still wrap this one after Suspense hides it.
+    if (!binding) { return; }
     const overrideMaterial = !!scene.overrideMaterial;
     if (override != overrideMaterial) {
       // The selection passes only need the solid geometry's depth and mask.
@@ -379,7 +382,8 @@ const bindEdgeRendering = (
   scene.onBeforeRender = beforeRender;
   return () => {
     if (scene.onBeforeRender == beforeRender) { scene.onBeforeRender = original; }
-    binding.dispose();
+    binding?.dispose();
+    binding = undefined;
   };
 };
 

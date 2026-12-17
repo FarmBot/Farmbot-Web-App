@@ -1,7 +1,7 @@
 import type { RootState } from "@react-three/fiber";
 import {
-  DirectionalLight, InstancedMesh, InterleavedBufferAttribute, Material, Mesh,
-  Object3D, Plane, SpotLight,
+  DirectionalLight, DoubleSide, InstancedMesh, InterleavedBufferAttribute,
+  Material, Mesh, Object3D, Plane, SpotLight,
 } from "three";
 
 // Three has updated world matrices by the time onBeforeRender runs. Compare
@@ -26,7 +26,11 @@ export const setupGardenRenderer = (
   };
   const trackMaterial = (material: Material) => {
     track(material);
-    track(material.version);
+    // Three increments version for each side of a transparent two-pass draw.
+    const twoPass = material.transparent && material.side == DoubleSide
+      && !material.forceSinglePass;
+    track(twoPass ? undefined : material.version);
+    track(material.alphaTest);
     track(material.visible);
     track(material.side);
     track(material.shadowSide);
@@ -87,6 +91,12 @@ export const setupGardenRenderer = (
     if (!gl.shadowMap.enabled) { previous.length = 0; return; }
     // The tool preview explicitly opts out of shadow updates.
     if (!gl.shadowMap.autoUpdate) { return; }
+    // Outline depth and mask passes temporarily hide parts of the garden.
+    // Keep the shadow maps and inputs from the complete scene.
+    if (scene.overrideMaterial) {
+      lights.forEach(({ shadow }) => { shadow.autoUpdate = false; });
+      return;
+    }
     index = 0;
     lights.length = 0;
     dirty = gl.shadowMap.needsUpdate;

@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, DirectionalLight, Group, InstancedMesh, InterleavedBuffer,
+  BoxGeometry, DirectionalLight, DoubleSide, Group, InstancedMesh, InterleavedBuffer,
   InterleavedBufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene,
   Plane, SpotLight, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from "three";
@@ -60,6 +60,31 @@ describe("setupGardenRenderer()", () => {
     check(() => mesh.geometry.attributes.position.needsUpdate = true);
     check(() => mesh.material.visible = false);
     check(() => mesh.visible = false);
+  });
+
+  it("reuses shadows for two-pass glazing until its cutout changes", () => {
+    const { frame, mesh } = setup();
+    mesh.material.transparent = true;
+    mesh.material.side = DoubleSide;
+    expect(frame()).toEqual([true, true]);
+    mesh.material.needsUpdate = true;
+    mesh.material.needsUpdate = true;
+    expect(frame()).toEqual([false, false]);
+    mesh.material.alphaTest = 0.5;
+    expect(frame()).toEqual([true, true]);
+  });
+
+  it("uses the complete scene for shadows during outlines", () => {
+    const { scene, mesh, frame } = setup();
+    const original = scene.overrideMaterial;
+    scene.overrideMaterial = new MeshBasicMaterial();
+    mesh.visible = false;
+    expect(frame()).toEqual([false, false]);
+    mesh.visible = true;
+    scene.overrideMaterial = original;
+    expect(frame()).toEqual([false, false]);
+    mesh.position.z++;
+    expect(frame()).toEqual([true, true]);
   });
 
   it("includes instanced casters and interleaved buffers", () => {

@@ -10,6 +10,7 @@ import {
   SphereGeometry, TetrahedronGeometry, TubeGeometry, Vector3, WebGLRenderer,
 } from "three";
 import { createModelEdges, ModelEdges } from "../model_edges";
+import { setupGardenRenderer } from "../shadow_cache";
 import { updateBufferGeometry } from "../bot/components/owned_extrude_geometry";
 import { buildXAxisBeltPath } from "../bot/belts";
 import { buildCableCarrierShape } from "../bot/components/cable_carriers";
@@ -308,7 +309,7 @@ describe("model edges", () => {
       (selector = value => value) => selector(state));
     const useFrame = jest.spyOn(fiber, "useFrame").mockImplementation(jest.fn());
     try {
-      const { unmount } = render(<ModelEdges />);
+      const { unmount, rerender } = render(<ModelEdges />);
       const [draw, priority] = useFrame.mock.calls[0];
       expect(priority).toBe(-1);
       const camera = new PerspectiveCamera();
@@ -325,7 +326,13 @@ describe("model edges", () => {
       scene.overrideMaterial = null;
       renderScene();
       expect(lines.material.visible).toBe(true);
+      const gl = { shadowMap: { enabled: false } } as WebGLRenderer;
+      setupGardenRenderer({ gl, scene });
+      rerender(<ModelEdges batchScene={false} />);
+      renderScene();
+      expect(modelLines(mesh).material.visible).toBe(true);
       unmount();
+      expect(mesh.children).toHaveLength(0);
       expect(scene.children).toEqual([mesh]);
     } finally {
       useFrame.mockRestore();
