@@ -105,6 +105,7 @@ describe("<ThreeDGarden />", () => {
     }));
     expect(canvasSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        frameloop: "demand",
         gl: { alpha: true },
         camera: expect.objectContaining({
           position: [0, 0, expect.any(Number)],

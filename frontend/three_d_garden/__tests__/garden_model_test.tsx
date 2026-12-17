@@ -1448,6 +1448,41 @@ describe("<GardenModel />", () => {
     element.remove();
   });
 
+  it("requests prism frames for rotation and perspective changes", () => {
+    const camera = new ThreePerspectiveCamera(40);
+    const bridgeRef: React.RefObject<ViewPrismBridge> = { current: {} };
+    const invalidate = jest.fn();
+    const useThreeMock = threeFiber.useThree as jest.Mock;
+    useThreeMock.mockReturnValueOnce({ ...useThreeMock(), invalidate });
+    const addEffect = threeFiber.addEffect as jest.Mock;
+    const unsubscribe = jest.fn();
+    addEffect.mockReturnValueOnce(unsubscribe);
+    const { unmount } = render(<FarmDesignerViewPrism bridgeRef={bridgeRef} />);
+    const [[tick]] = addEffect.mock.calls.slice(-1);
+    tick();
+    expect(invalidate).not.toHaveBeenCalled();
+    bridgeRef.current = { camera };
+    tick();
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    camera.position.x = 100;
+    camera.rotation.z = 1e-7;
+    tick();
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    camera.rotation.z = 0.5;
+    tick();
+    tick();
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    camera.fov = 1;
+    tick();
+    tick();
+    expect(invalidate).toHaveBeenCalledTimes(3);
+    bridgeRef.current = {};
+    tick();
+    expect(invalidate).toHaveBeenCalledTimes(4);
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves gizmo scale throughout perspective transitions", () => {
     const normalFov = 40;
     const narrowFov = 1;
@@ -3067,6 +3102,7 @@ describe("<GardenModel />", () => {
     const p = fakeProps();
     const plant = fakePlant();
     plant.body.id = 1;
+    plant.body.z = -57;
     p.plants = [plant];
     const wrapper = createWrapper(p);
     const staticLayers = wrapper.root.findAll(node =>
@@ -3108,10 +3144,7 @@ describe("<GardenModel />", () => {
     expect(objectSelected).toBeTruthy();
     expect(onMapSelection).toHaveBeenCalledWith({
       selection: { kind: "plant", id: 1 },
-      coordinate: expect.objectContaining({
-        x: plant.body.x,
-        y: plant.body.y,
-      }),
+      coordinate: { x: plant.body.x, y: plant.body.y, z: -57 },
     });
     expect(getSelectionLayer().popupSelection).toBeUndefined();
 

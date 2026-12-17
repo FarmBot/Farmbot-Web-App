@@ -2,7 +2,7 @@ import React from "react";
 import { ToolType } from "farmbot/dist/resources/api_resources";
 import { resolveMountPosition } from "../tools/mount_stage";
 import {
-  RootState, ThreeEvent, useFrame, useThree,
+  addEffect, RootState, ThreeEvent, useFrame, useThree,
 } from "@react-three/fiber";
 import {
   NavigateFunction, useLocation, useNavigate,
@@ -20,6 +20,7 @@ import {
   Group as ThreeGroup,
   type Object3D,
   PerspectiveCamera as ThreePerspectiveCamera,
+  Quaternion,
   Vector3,
 } from "three";
 import {
@@ -540,7 +541,7 @@ export const updateViewPrismCamera = (
 };
 
 export const FarmDesignerViewPrism = (props: FarmDesignerViewPrismProps) => {
-  const { camera, gl, size } = useThree();
+  const { camera, gl, size, invalidate } = useThree();
   const colorElement = typeof Element != "undefined"
     && gl.domElement instanceof Element
     ? gl.domElement
@@ -550,6 +551,20 @@ export const FarmDesignerViewPrism = (props: FarmDesignerViewPrismProps) => {
   const [topCenter] = React.useState(() =>
     new Vector3(...VIEW_PRISM_TOP_CENTER));
   const [rotatedTopCenter] = React.useState(() => new Vector3());
+  // The main canvas keeps animating even when the prism is stationary.
+  React.useEffect(() => {
+    const rotation = new Quaternion();
+    let lastFov: number | undefined;
+    return addEffect(() => {
+      const source = props.bridgeRef.current?.camera;
+      if (source?.fov != lastFov
+        || (source && rotation.angleTo(source.quaternion) > 1e-6)) {
+        if (source) { rotation.copy(source.quaternion); }
+        lastFov = source?.fov;
+        invalidate();
+      }
+    });
+  }, [props.bridgeRef, invalidate]);
   useFrame(() => {
     const sourceCamera = props.bridgeRef.current?.camera;
     if (sourceCamera instanceof ThreePerspectiveCamera) {
@@ -3457,13 +3472,12 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     routeSelection,
     selectionLookup,
   ]);
-  const mapSelectionGetZ = React.useRef<(x: number, y: number) => number>(
-    () => -config.soilHeight);
+  const mapSelectionGetZ = React.useRef<ReturnType<typeof getZFunc>>(undefined);
   const onSelectObject = React.useCallback((
     selection: ThreeDObjectSelection,
     // eslint-disable-next-line complexity
   ) => {
-    if (locationSelectionActive()) {
+    if (locationSelectionActive() && mapSelectionGetZ.current) {
       const object = resolveSelectedObject({
         config,
         configPosition: props.configPosition,

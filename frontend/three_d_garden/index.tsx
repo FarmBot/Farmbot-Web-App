@@ -108,6 +108,7 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
     aria-hidden={true}>
     <Canvas
       events={safePointerEvents}
+      frameloop="demand"
       gl={{ alpha: true }}
       camera={{
         position: [0, 0, viewPrismCamera.distance],
