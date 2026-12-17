@@ -63,8 +63,10 @@ export class CropSearchResults extends React.Component<SearchResultProps, {}> {
       title={t("No search results")}
       colorScheme={"plants"}>
       <div className={"crop-search-results-wrapper"}>
-        {Object.entries(crops).map(([slug, crop]) => {
+        {Object.entries(crops).map(([slug, crop], index) => {
           const image = findImage(slug);
+          // Start the first six rows without waiting for layout.
+          const loading = index < 12 ? "eager" : "lazy";
           return <Link
             key={slug}
             draggable={false}
@@ -74,12 +76,10 @@ export class CropSearchResults extends React.Component<SearchResultProps, {}> {
               <label>
                 {crop.name}
               </label>
-              <img className={!image ? "center" : ""}
-                src={findIcon(slug)} />
-              <div
-                className={"plant-catalog-image"}
-                style={{ background: `url(${image}) top center no-repeat` }}
-                draggable={false} />
+              <img className={image ? "crop-icon" : "crop-icon center"}
+                loading={loading} src={findIcon(slug)} alt={""} />
+              {image && <img className={"crop-photo"}
+                src={image} loading={loading} alt={""} draggable={false} />}
             </div>
           </Link>;
         })}

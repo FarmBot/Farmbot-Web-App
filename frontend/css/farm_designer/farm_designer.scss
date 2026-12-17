@@ -75,19 +75,6 @@
   padding: 1rem;
 }
 
-.plant-catalog-image {
-  width: 100%;
-  background-position: center center !important;
-  background-size: cover !important;
-  background-color: $translucent;
-  aspect-ratio: 3 / 2;
-  border-radius: 5px;
-  &.fallback-image {
-    background-size: 50% !important;
-    background-color: $translucent15 !important;
-  }
-}
-
 .thin-search-wrapper {
   .spinner-container {
     position: absolute;
