@@ -160,29 +160,34 @@ describe("<ThreeDGarden />", () => {
 
   it("keeps plants visible until the next crop texture is ready", async () => {
     const p = fakeProps();
-    const plants = convertPlants(p.config, [fakePlant(), fakePlant()]);
+    const records = [fakePlant(), fakePlant()];
+    const plants = convertPlants(p.config, records);
     let finish: () => void;
     const loading = new Promise<void>(resolve => { finish = resolve; });
     let ready = false;
-    jest.spyOn(garden, "GardenModel").mockImplementation(({ threeDPlants }) => {
+    jest.spyOn(garden, "GardenModel").mockImplementation(props => {
+      const { threeDPlants } = props;
       if (threeDPlants.length == 2 && !ready) {
         // eslint-disable-next-line @typescript-eslint/only-throw-error
         throw loading;
       }
-      return <span>Plants ({threeDPlants.length})</span>;
+      return <span>
+        Icons {threeDPlants.length}, records {props.plants?.length}
+      </span>;
     });
     const view = (count: number) => <React.Suspense fallback={"loading"}>
-      <ThreeDGarden {...p} threeDPlants={plants.slice(0, count)} />
+      <ThreeDGarden {...p} plants={records.slice(0, count)}
+        threeDPlants={plants.slice(0, count)} />
     </React.Suspense>;
     const { getByText, rerender } = render(view(1));
     rerender(view(2));
-    expect(getByText("Plants (1)")).toBeVisible();
+    expect(getByText("Icons 1, records 1")).toBeVisible();
     await act(async () => {
       ready = true;
       finish();
       await loading;
     });
-    expect(getByText("Plants (2)")).toBeVisible();
+    expect(getByText("Icons 2, records 2")).toBeVisible();
   });
 
   it("skips rerenders when canvas props are unchanged", () => {

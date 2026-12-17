@@ -1,5 +1,7 @@
+import { renderHook } from "@testing-library/react";
 import {
-  gardenPlantIconAtlas, PLANT_ICON_ATLAS, PROMO_PLANT_ICON_ATLAS,
+  usePlantIconTexture, gardenPlantIconAtlas,
+  PLANT_ICON_ATLAS, PROMO_PLANT_ICON_ATLAS,
   getPlantIconTexture,
   getPlantIconTextureTransform,
   getPlantIconTextureUrl,
@@ -91,6 +93,23 @@ describe("plant icon atlas helpers", () => {
 
     const texture = getPlantIconTexture(baseTexture, icon);
 
-    expect(texture).not.toBe(baseTexture);
+    expect(texture.source).toBe(baseTexture.source);
+    expect(texture.offset.toArray()).toEqual([0.25, 0.5]);
+    expect(texture.repeat.toArray()).toEqual([0.125, 0.375]);
+    expect(baseTexture.offset.toArray()).toEqual([0, 0]);
+  });
+});
+
+describe("usePlantIconTexture()", () => {
+  it("releases each texture when its layer changes or unmounts", () => {
+    const { result, rerender, unmount } = renderHook(
+      (url: string) => usePlantIconTexture(url),
+      { initialProps: "/crops/icons/atlas.avif" });
+    const releaseAtlas = jest.spyOn(result.current, "dispose");
+    rerender("/crops/icons/beet.avif");
+    expect(releaseAtlas).toHaveBeenCalledTimes(1);
+    const releaseIcon = jest.spyOn(result.current, "dispose");
+    unmount();
+    expect(releaseIcon).toHaveBeenCalledTimes(1);
   });
 });

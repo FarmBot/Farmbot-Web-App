@@ -1,3 +1,6 @@
+import React from "react";
+import { useLoader } from "@react-three/fiber";
+import { Texture, TextureLoader } from "three";
 import {
   PLANT_ICON_ATLAS_CELL_HEIGHT,
   PLANT_ICON_ATLAS_CELL_WIDTH,
@@ -18,7 +21,6 @@ import {
   PROMO_PLANT_ICON_ATLAS_TEXTURE_WIDTH,
   PROMO_PLANT_ICON_ATLAS_URL,
 } from "./generated_promo_plant_icon_atlas";
-import { Texture } from "three";
 
 export interface PlantIconAtlasFrame {
   atlasUrl: string;
@@ -160,12 +162,20 @@ export const getPlantIconTexture = (
   atlas: PlantIconAtlas = PLANT_ICON_ATLAS,
 ) => {
   const transform = getPlantIconTextureTransform(icon, atlas);
-  if (!transform) { return baseTexture; }
+  const texture = baseTexture.clone();
+  if (transform) {
+    texture.offset.set(...transform.offset);
+    texture.repeat.set(...transform.repeat);
+  }
+  return texture;
+};
 
-  const atlasTexture = baseTexture.clone();
-  atlasTexture.offset?.set(transform.offset[0], transform.offset[1]);
-  atlasTexture.repeat?.set(transform.repeat[0], transform.repeat[1]);
-  atlasTexture.needsUpdate = true;
-
-  return atlasTexture;
+// Keep the loader's image cached. Three shares the GPU allocation between
+// clones of the same source and frees it when the last one is disposed.
+export const usePlantIconTexture = (icon: string, atlas = INDIVIDUAL_ICONS) => {
+  const source = useLoader(TextureLoader, getPlantIconTextureUrl(icon, atlas));
+  const texture = React.useMemo(() => getPlantIconTexture(source, icon, atlas),
+    [source, icon, atlas]);
+  React.useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
 };

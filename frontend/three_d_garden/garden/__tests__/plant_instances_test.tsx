@@ -20,13 +20,13 @@ let allRefs: MockRef[] = [];
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 import { clone, range } from "lodash";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import {
   InstancedMesh as ThreeInstancedMesh,
   Quaternion,
   type Intersection,
-  type Raycaster,
+  PlaneGeometry, Raycaster, TextureLoader, Vector3,
 } from "three";
 import { fakePlant } from "../../../__test_support__/fake_state/resources";
 import { INITIAL } from "../../config";
@@ -73,7 +73,7 @@ describe("<PlantInstances />", () => {
       });
     location.pathname = Path.mock(Path.designer());
     (useFrame as jest.Mock).mockClear();
-    (useTexture as unknown as jest.Mock).mockClear();
+    (useLoader as unknown as jest.Mock).mockClear();
     (useTexture.preload as jest.Mock).mockClear();
     (useFrame as jest.Mock).mockImplementation((frameFn: Function) => frameFn({
       clock: { getElapsedTime: jest.fn(() => 0) },
@@ -121,7 +121,7 @@ describe("<PlantInstances />", () => {
     p.visible = false;
     const { container } = render(<PlantInstances {...p} />);
     expect(container.querySelectorAll("instancedmesh").length).toBe(0);
-    expect(useTexture).not.toHaveBeenCalled();
+    expect(useLoader).not.toHaveBeenCalled();
     expect(useTexture.preload).not.toHaveBeenCalled();
     expect(useFrame).not.toHaveBeenCalled();
   });
@@ -136,7 +136,7 @@ describe("<PlantInstances />", () => {
     expect(useTexture.preload).toHaveBeenCalledWith(first.icon);
     expect(useTexture.preload).toHaveBeenCalledWith(second.icon);
     const preload = useTexture.preload as jest.Mock;
-    const texture = useTexture as unknown as jest.Mock;
+    const texture = useLoader as unknown as jest.Mock;
     expect(preload.mock.invocationCallOrder[1])
       .toBeLessThan(texture.mock.invocationCallOrder[0]);
   });
@@ -213,7 +213,7 @@ describe("<PlantInstances />", () => {
     const { container } = render(<PlantInstances {...p} />);
     const meshes = container.querySelectorAll("instancedmesh");
     expect(meshes.length).toBe(1);
-    expect(useTexture).not.toHaveBeenCalledWith(
+    expect(useLoader).not.toHaveBeenCalledWith(TextureLoader,
       "https://example.com/inactive-icon.avif");
     expect(useTexture.preload).not.toHaveBeenCalledWith(
       "https://example.com/inactive-icon.avif");
@@ -288,7 +288,8 @@ describe("<PlantInstances />", () => {
     };
     const { container } = render(<PlantInstances {...fakeProps()} />);
 
-    expect(useTexture).toHaveBeenCalledWith("/crops/icons/atlas.avif");
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader,
+      "/crops/icons/atlas.avif");
     expect(container.querySelectorAll("instancedmesh").length).toBe(2);
   });
 
@@ -314,7 +315,8 @@ describe("<PlantInstances />", () => {
 
     const { container } = render(<PlantInstances {...p} />);
 
-    expect(useTexture).toHaveBeenCalledWith("/crops/icons/atlas.avif");
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader,
+      "/crops/icons/atlas.avif");
     expect(container.querySelectorAll("instancedmesh").length).toBe(1);
   });
 
@@ -344,8 +346,9 @@ describe("<PlantInstances />", () => {
 
     const { container } = render(<PlantInstances {...p} />);
 
-    expect(useTexture).toHaveBeenCalledWith("/crops/icons/atlas.avif");
-    expect(useTexture).toHaveBeenCalledWith(
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader,
+      "/crops/icons/atlas.avif");
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader,
       "https://example.com/non-atlas.avif");
     expect(useTexture.preload).toHaveBeenCalledTimes(1);
     expect(useTexture.preload).toHaveBeenCalledWith(
@@ -606,6 +609,23 @@ describe("<PlantInstances />", () => {
       .mock.calls[0][1];
     expect(matrix.elements[12]).toBeCloseTo(1250);
     expect(matrix.elements[13]).toBeCloseTo(460);
+  });
+
+  it("picks the plant at its garden coordinates", () => {
+    const p = fakeProps();
+    p.plants = [p.plants[0]];
+    p.plantIconAtlas = {};
+    (useFrame as jest.Mock).mockImplementation(jest.fn());
+    render(<PlantInstances {...p} />);
+    const mesh = new ThreeInstancedMesh(new PlaneGeometry(), undefined, 1);
+    mesh.computeBoundingSphere();
+    allRefs[0].current = mesh;
+    const frame = (useFrame as jest.Mock).mock.calls[0][0];
+    frame({ camera: { quaternion: new Quaternion() } });
+    const center = new Vector3().fromArray(mesh.instanceMatrix.array, 12);
+    const hits = new Raycaster(center.clone().setZ(center.z + 100),
+      new Vector3(0, 0, -1)).intersectObject(mesh);
+    expect(hits[0]?.instanceId).toEqual(0);
   });
 
   it("skips repeated icon matrix updates until camera changes", () => {

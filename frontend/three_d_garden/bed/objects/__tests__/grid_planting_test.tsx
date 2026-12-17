@@ -1,9 +1,8 @@
 import React from "react";
-import { useTexture } from "@react-three/drei";
 import { SPREAD_LEVELS } from "../../../garden/geometry_detail";
 import { clone } from "lodash";
-import { Vector3 } from "three";
-import { ThreeEvent } from "@react-three/fiber";
+import { TextureLoader, Vector3 } from "three";
+import { ThreeEvent, useLoader } from "@react-three/fiber";
 import {
   GridPlanting,
   GridPlantingControls,
@@ -323,7 +322,7 @@ describe("3D grid planting", () => {
     const startPreviewMeshes =
       container.querySelectorAll("[name='plant-icon-instances']");
     expect(startPreviewMeshes[0]).toHaveAttribute("count", "1");
-    expect(useTexture).toHaveBeenCalledWith("/crops/icons/mint.avif");
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader, "/crops/icons/mint.avif");
     expect(startPreviewMeshes[1]).toHaveAttribute("count", "3");
 
     act(() =>

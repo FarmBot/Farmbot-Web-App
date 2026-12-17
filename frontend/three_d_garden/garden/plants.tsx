@@ -8,7 +8,6 @@ import {
   Group as GroupType,
   Color,
   WebGLProgramParametersWithUniforms,
-  InstancedMesh as ThreeInstancedMesh,
   Matrix4,
   Quaternion,
   InstancedBufferAttribute,
@@ -284,25 +283,10 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
     || getMode() == Mode.clickToAdd
     || hasTransientPlant;
 
-  const ensureInstanceColor = React.useCallback((mesh: ThreeInstancedMesh) => {
-    const needsResize = !mesh.instanceColor
-      || mesh.instanceColor.count != instanceCapacity;
-    if (needsResize) {
-      const colors = new Float32Array(instanceCapacity * 3);
-      colors.fill(1);
-      mesh.instanceColor = new InstancedBufferAttribute(colors, 3);
-      if (mesh.geometry) {
-        mesh.geometry.setAttribute("instanceColor", mesh.instanceColor);
-      }
-      mesh.instanceColor.needsUpdate = true;
-      const material = mesh.material;
-      if (Array.isArray(material)) {
-        material.forEach(entry => { entry.needsUpdate = true; });
-      } else if (material) {
-        material.needsUpdate = true;
-      }
-    }
-  }, [instanceCapacity]);
+  // Scene precompilation needs the color attribute before the first frame.
+  const colors = React.useMemo(() => lod.levels.map(() =>
+    new InstancedBufferAttribute(new Float32Array(instanceCapacity * 3), 3)),
+  [lod, instanceCapacity]);
 
   React.useLayoutEffect(() => {
     updateStateRef.current.needsInstanceUpdate = true;
@@ -367,9 +351,6 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
     const dirty = updateState.needsInstanceUpdate ||
       updateState.lastUpdateKey != updateKey;
     if (!lod.begin(state.camera, state.size.height, dirty)) { return; }
-    lod.levels.forEach(({ ref }) => {
-      if (ref.current) { ensureInstanceColor(ref.current); }
-    });
     perfMeasure("spreadFrameUpdateMs", () => {
       const roundedActiveX = round(active.x);
       const roundedActiveY = round(active.y);
@@ -438,12 +419,13 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
   if (!spreadInstancesVisible) { return <></>; }
 
   return <>
-    {lod.levels.map(({ segments, ref, indices }) =>
+    {lod.levels.map(({ segments, ref, indices }, level) =>
       <InstancedMesh
         name={"plant-spread-instances"}
         key={`${segments[0]}-${instanceCapacity}`}
         ref={ref}
         args={[undefined, undefined, instanceCapacity]}
+        instanceColor={colors[level]}
         count={0}
         frustumCulled={false}
         userData={{ plantIndexes: indices }}

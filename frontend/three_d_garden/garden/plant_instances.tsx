@@ -24,7 +24,7 @@ import { get3DPositionFunc, zZero as zZeroFunc } from "../helpers";
 import { ThreeDGardenPlant } from "./plants";
 import { InstancedMesh, MeshBasicMaterial } from "../components";
 import {
-  getPlantIconTextureTransform,
+  getPlantIconTextureTransform, usePlantIconTexture,
   getPlantIconTextureUrl,
   PLANT_ICON_ATLAS,
   type PlantIconAtlas,
@@ -67,12 +67,6 @@ interface AtlasPlantIconInstancesProps extends PlantInstancesProps {
   atlasUrl: string;
 }
 
-interface PlantIconUpdateState {
-  lastCameraQuaternion: Quaternion;
-  hasCameraQuaternion: boolean;
-  needsMatrixUpdate: boolean;
-}
-
 interface StaticPlantIconInstance {
   x: number;
   y: number;
@@ -80,12 +74,6 @@ interface StaticPlantIconInstance {
   scale: number;
   visible: boolean;
 }
-
-const newPlantIconUpdateState = (): PlantIconUpdateState => ({
-  lastCameraQuaternion: new Quaternion(),
-  hasCameraQuaternion: false,
-  needsMatrixUpdate: true,
-});
 
 let plantIconGeometry: ThreePlaneGeometry | undefined = undefined;
 const getPlantIconGeometry = () => {
@@ -194,25 +182,15 @@ const usePlantIconFrame = (props: UsePlantIconFrameProps) => {
     instancedRef, materialRef,
   } = props;
   const lastBrightness = React.useRef<number | undefined>(undefined);
-  const updateStateRef =
-    React.useRef<PlantIconUpdateState>(newPlantIconUpdateState());
-  const getUpdateState = () => {
-    const current =
-      updateStateRef.current as Partial<PlantIconUpdateState> | undefined;
-    if (!current?.lastCameraQuaternion) {
-      updateStateRef.current = newPlantIconUpdateState();
-    }
-    return updateStateRef.current;
-  };
+  const needsMatrixUpdate = React.useRef(true);
   const tempMatrix = React.useMemo(() => new Matrix4(), []);
   const tempPosition = React.useMemo(() => new Vector3(), []);
   const tempScale = React.useMemo(() => new Vector3(), []);
-  const tempQuaternion = React.useMemo(() => new Quaternion(), []);
+  const rotation = React.useMemo(() => new Quaternion(), []);
   const seasonAnimationEnabled = !!startTimeRef;
 
   React.useEffect(() => {
-    const updateState = getUpdateState();
-    updateState.needsMatrixUpdate = true;
+    needsMatrixUpdate.current = true;
     lastBrightness.current = undefined;
   }, [config, plants, startTimeRef, staticInstances]);
 
@@ -221,13 +199,11 @@ const usePlantIconFrame = (props: UsePlantIconFrameProps) => {
     const mesh = instancedRef.current;
     if (!mesh || visible === false) { return; }
     if (plants.length == 0) { return; }
-    const updateState = getUpdateState();
     const seasonT = seasonAnimationEnabled
       ? getSeasonAnimationElapsed(config.animateSeasons, startTimeRef)
       : undefined;
     const seasonAnimating = seasonT != undefined;
-    const cameraChanged = !updateState.hasCameraQuaternion
-      || !updateState.lastCameraQuaternion.equals(state.camera.quaternion);
+    const cameraChanged = !rotation.equals(state.camera.quaternion);
     let sunFactor = calcSunI(config.sunInclination);
     if (seasonAnimating) {
       const date = getAnimatedSeasonDate(config.plants, seasonT);
@@ -240,10 +216,10 @@ const usePlantIconFrame = (props: UsePlantIconFrameProps) => {
       materialRef.current.color.setScalar(brightness);
       lastBrightness.current = brightness;
     }
-    if (!updateState.needsMatrixUpdate && !seasonAnimating && !cameraChanged) {
+    if (!needsMatrixUpdate.current && !seasonAnimating && !cameraChanged) {
       return;
     }
-    tempQuaternion.copy(state.camera.quaternion);
+    rotation.copy(state.camera.quaternion);
     if (!seasonAnimating) {
       staticInstances.forEach((instance, index) => {
         const scale = instance.visible ? instance.scale : 0;
@@ -253,7 +229,7 @@ const usePlantIconFrame = (props: UsePlantIconFrameProps) => {
           instance.groundZ + scale / 2,
         );
         tempScale.set(scale, scale, scale);
-        tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
+        tempMatrix.compose(tempPosition, rotation, tempScale);
         mesh.setMatrixAt(index, tempMatrix);
       });
     } else {
@@ -269,14 +245,16 @@ const usePlantIconFrame = (props: UsePlantIconFrameProps) => {
           instance.groundZ + scale / 2,
         );
         tempScale.set(scale, scale, scale);
-        tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
+        tempMatrix.compose(tempPosition, rotation, tempScale);
         mesh.setMatrixAt(index, tempMatrix);
       });
     }
+    // Three caches raycast bounds even when frustum culling is disabled.
+    if (needsMatrixUpdate.current || seasonAnimating) {
+      mesh.boundingSphere = null; // eslint-disable-line no-null/no-null
+    }
     mesh.instanceMatrix.needsUpdate = true;
-    updateState.lastCameraQuaternion.copy(state.camera.quaternion);
-    updateState.hasCameraQuaternion = true;
-    updateState.needsMatrixUpdate = false;
+    needsMatrixUpdate.current = false;
   });
 };
 
@@ -352,7 +330,7 @@ const AtlasPlantIconInstances = (props: AtlasPlantIconInstancesProps) => {
     config, plants, visible, startTimeRef, dispatch, getZ, plantIndexes,
   } = props;
   const plantIconAtlas = props.plantIconAtlas || PLANT_ICON_ATLAS;
-  const texture = useTexture(props.atlasUrl);
+  const texture = usePlantIconTexture(props.atlasUrl);
   // eslint-disable-next-line no-null/no-null
   const instancedRef = React.useRef<ThreeInstancedMesh>(null);
   // eslint-disable-next-line no-null/no-null
@@ -375,6 +353,7 @@ const AtlasPlantIconInstances = (props: AtlasPlantIconInstancesProps) => {
     usePlantIconClick(plants, dispatch, visible, props.onSelectObject);
 
   return <InstancedMesh
+    key={props.capacity}
     name={"plant-icon-instances"}
     ref={instancedRef}
     args={[undefined, undefined, props.capacity]}
@@ -409,7 +388,7 @@ const PlantIconInstances = (props: PlantIconInstancesProps) => {
   const {
     config, plants, icon, visible, startTimeRef, dispatch, getZ, plantIndexes,
   } = props;
-  const texture = useTexture(icon);
+  const texture = usePlantIconTexture(icon);
   // eslint-disable-next-line no-null/no-null
   const instancedRef = React.useRef<ThreeInstancedMesh>(null);
   // eslint-disable-next-line no-null/no-null
@@ -428,6 +407,7 @@ const PlantIconInstances = (props: PlantIconInstancesProps) => {
     usePlantIconClick(plants, dispatch, visible, props.onSelectObject);
 
   return <InstancedMesh
+    key={props.capacity}
     name={"plant-icon-instances"}
     ref={instancedRef}
     args={[getPlantIconGeometry(), undefined, props.capacity]}
@@ -562,7 +542,6 @@ const VisiblePlantInstances = (props: PlantInstancesProps) => {
   return <>
     {atlas &&
       <AtlasPlantIconInstances
-        key={`atlas-${atlas.capacity}`}
         {...props}
         plants={atlas.plants}
         plantIndexes={atlas.plantIndexes}
@@ -570,7 +549,7 @@ const VisiblePlantInstances = (props: PlantInstancesProps) => {
         atlasUrl={atlas.atlasUrl} />}
     {instances.map(instance =>
       <PlantIconInstances
-        key={`${instance.icon}-${instance.capacity}`}
+        key={instance.icon}
         {...instance} />)}
   </>;
 };

@@ -45,8 +45,6 @@ interface MockRef {
     setColorAt?: Function;
     instanceMatrix?: { needsUpdate: boolean };
     instanceColor?: { needsUpdate: boolean; count?: number };
-    geometry?: { setAttribute: Function; getAttribute: Function };
-    material?: { needsUpdate: boolean } | { needsUpdate: boolean }[];
   } | undefined;
 }
 let refQueue: MockRef[] = [];
@@ -66,11 +64,6 @@ const buildMeshRef = (): MockRef["current"] => ({
   setColorAt: jest.fn(),
   instanceMatrix: { needsUpdate: false },
   instanceColor: { needsUpdate: false, count: 0 },
-  geometry: {
-    setAttribute: jest.fn(),
-    getAttribute: jest.fn(),
-  },
-  material: [{ needsUpdate: false }],
 });
 
 const getMeshRef = () =>
@@ -380,27 +373,20 @@ describe("<ThreeDPlantSpread />", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("updates instance colors on frame", () => {
-    queueMeshRef();
+  it("provides a separate color buffer per detail level at mount", () => {
     const p = fakeProps();
-    p.visible = true;
     p.spreadVisible = true;
-    getModeSpy.mockReturnValue(Mode.none);
-    render(<PlantSpreadInstances {...p} />);
-    const mesh = getMeshRef()?.current as
-      (MockRef["current"] & { geometry: { setAttribute: Function } }) | undefined;
-    if (mesh) {
-      mesh.instanceColor = { needsUpdate: false, count: 0 };
-      mesh.geometry = {
-        setAttribute: jest.fn(),
-        getAttribute: jest.fn(),
-      };
-    }
-    const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn(farView());
-    expect(mesh).toBeDefined();
-    expect(mesh?.setMatrixAt).toHaveBeenCalled();
-    expect(mesh?.geometry?.setAttribute).toHaveBeenCalled();
+    p.instanceCapacity = 10;
+    const wrapper = createRenderer(<PlantSpreadInstances {...p} />);
+    const colors = wrapper.root.findAll(node =>
+      (node.type as string) == "instancedMesh")
+      .map(mesh => mesh.props.instanceColor);
+    expect(new Set(colors).size).toEqual(4);
+    colors.forEach(color => {
+      expect(color.count).toEqual(10);
+      expect(color.itemSize).toEqual(3);
+    });
+    unmountRenderer(wrapper);
   });
 
   it("updates spread state during spring changes", () => {
@@ -608,28 +594,6 @@ describe("<ThreeDPlantSpread />", () => {
     allowImperativeHandle = true;
     const meshRef = getMeshRef();
     expect(meshRef?.current).toBeUndefined();
-  });
-
-  it("uses material object branch", () => {
-    queueMeshRef();
-    const p = fakeProps();
-    p.activePositionRef =
-      { current: undefined as unknown as { x: number; y: number } };
-    location.pathname = Path.mock(Path.plants("1"));
-    render(<PlantSpreadInstances {...p} />);
-    const meshRef = allRefs[0];
-    meshRef.current = buildMeshRef();
-    const mesh = meshRef.current as
-      (MockRef["current"] & { material: { needsUpdate: boolean } }) | undefined;
-    if (mesh) {
-      mesh.instanceColor = { needsUpdate: false, count: 0 };
-      mesh.material = { needsUpdate: false };
-    }
-    const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn(farView());
-    expect(mesh).toBeDefined();
-    const material = mesh?.material as { needsUpdate: boolean };
-    expect(material.needsUpdate).toBe(true);
   });
 
   it("handles click with missing instance id", () => {

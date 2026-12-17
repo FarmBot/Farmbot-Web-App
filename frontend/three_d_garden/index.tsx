@@ -121,12 +121,16 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
   </div>;
 };
 
-// Keep the current plants visible while a new crop texture loads in the canvas.
+// Keep visible icons and their selection records together as textures load.
 const DesignerGardenModel = (props: GardenModelProps) => {
-  const threeDPlants = React.useDeferredValue(props.threeDPlants);
+  const snapshot = React.useMemo(() => ({
+    plants: props.plants, threeDPlants: props.threeDPlants,
+  }), [props.plants, props.threeDPlants]);
+  const { plants, threeDPlants } = React.useDeferredValue(snapshot);
   const plantIconAtlas = React.useMemo(() =>
     gardenPlantIconAtlas(threeDPlants), [threeDPlants]);
   return <GardenModel {...props}
+    plants={plants}
     threeDPlants={threeDPlants}
     plantIconAtlas={plantIconAtlas} />;
 };

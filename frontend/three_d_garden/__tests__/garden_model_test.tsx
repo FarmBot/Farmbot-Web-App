@@ -5,7 +5,7 @@ import React from "react";
 import { SPREAD_LEVELS } from "../garden/geometry_detail";
 import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
-  OrbitControls, PerspectiveCamera, Text3D, useGLTF, useTexture,
+  OrbitControls, PerspectiveCamera, Text3D, useGLTF,
 } from "@react-three/drei";
 import * as threeFiber from "@react-three/fiber";
 import * as reactSpring from "@react-spring/three";
@@ -109,7 +109,7 @@ import { success } from "../../toast/toast";
 import * as toast from "../../toast/toast";
 import { tagAsSoilHeight } from "../../points/soil_height";
 import {
-  Color, Group as ThreeGroup,
+  Color, Group as ThreeGroup, TextureLoader,
   PerspectiveCamera as ThreePerspectiveCamera, Vector3,
 } from "three";
 import { SceneObjects, staticSceneObjects } from "../scene_objects";
@@ -1899,7 +1899,7 @@ describe("<GardenModel />", () => {
     expect(plantLabels.length).toEqual(0);
   });
 
-  it("preloads the atlas texture for mapped plant icons", () => {
+  it("loads the atlas texture for mapped plant icons", () => {
     PLANT_ICON_ATLAS["/crops/icons/beet.avif"] = {
       atlasUrl: "/crops/icons/atlas.avif",
       textureWidth: 256,
@@ -1917,7 +1917,8 @@ describe("<GardenModel />", () => {
 
     render(<GardenModel {...p} />);
 
-    expect(useTexture).toHaveBeenCalledWith("/crops/icons/atlas.avif");
+    expect(threeFiber.useLoader).toHaveBeenCalledWith(
+      TextureLoader, "/crops/icons/atlas.avif");
   });
 
   it("doesn't render hover labels without a hovered plant", () => {

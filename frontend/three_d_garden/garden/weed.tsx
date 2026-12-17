@@ -26,8 +26,7 @@ import { RadiusRef, BillboardRef, ImageRef } from "../bed/objects/pointer_object
 import { clickWasDragged } from "../click_event";
 import {
   GENERIC_WEED_ICON,
-  getPlantIconTexture,
-  getPlantIconTextureUrl,
+  usePlantIconTexture,
   PLANT_ICON_ATLAS,
   type PlantIconAtlas,
 } from "./plant_icon_atlas";
@@ -40,15 +39,6 @@ import { createSpreadLod } from "./spread_lod";
 export const WEED_IMG_SIZE_FRACTION = 0.89;
 export const DEFAULT_WEED_RADIUS = 50;
 const noRaycast = () => undefined;
-
-const useWeedIconTexture = (plantIconAtlas = PLANT_ICON_ATLAS) => {
-  const baseTexture = useTexture(
-    getPlantIconTextureUrl(GENERIC_WEED_ICON, plantIconAtlas));
-  return React.useMemo(
-    () => getPlantIconTexture(baseTexture, GENERIC_WEED_ICON, plantIconAtlas),
-    [baseTexture, plantIconAtlas],
-  );
-};
 
 export interface WeedProps {
   weed: TaggedWeedPointer;
@@ -257,18 +247,6 @@ const getWeedColorBuckets = (weeds: WeedInstance[]) => {
   return Object.values(buckets);
 };
 
-interface WeedIconUpdateState {
-  lastCameraQuaternion: Quaternion;
-  hasCameraQuaternion: boolean;
-  needsMatrixUpdate: boolean;
-}
-
-const newWeedIconUpdateState = (): WeedIconUpdateState => ({
-  lastCameraQuaternion: new Quaternion(),
-  hasCameraQuaternion: false,
-  needsMatrixUpdate: true,
-});
-
 const useNavigateToWeed = (
   dispatch: Function | undefined,
   visible: boolean,
@@ -296,49 +274,36 @@ interface WeedIconInstancesProps extends WeedInstancesProps {
 
 const WeedIconInstances = (props: WeedIconInstancesProps) => {
   const { weedInstances, dispatch, visible } = props;
-  const texture = useWeedIconTexture(props.plantIconAtlas || PLANT_ICON_ATLAS);
+  const texture = usePlantIconTexture(
+    GENERIC_WEED_ICON, props.plantIconAtlas || PLANT_ICON_ATLAS);
   const navigateToWeed =
     useNavigateToWeed(dispatch, visible, props.onSelectObject);
   // eslint-disable-next-line no-null/no-null
   const instancedRef = React.useRef<InstancedMeshType>(null);
-  const updateStateRef =
-    React.useRef<WeedIconUpdateState>(newWeedIconUpdateState());
-  const getUpdateState = () => {
-    const current =
-      updateStateRef.current as Partial<WeedIconUpdateState> | undefined;
-    if (!current?.lastCameraQuaternion) {
-      updateStateRef.current = newWeedIconUpdateState();
-    }
-    return updateStateRef.current;
-  };
+  const previous = React.useRef<WeedInstance[]>(undefined);
   const tempMatrix = React.useMemo(() => new Matrix4(), []);
   const tempPosition = React.useMemo(() => new Vector3(), []);
   const tempScale = React.useMemo(() => new Vector3(), []);
-  const tempQuaternion = React.useMemo(() => new Quaternion(), []);
+  const rotation = React.useMemo(() => new Quaternion(), []);
 
-  React.useEffect(() => {
-    getUpdateState().needsMatrixUpdate = true;
-  }, [weedInstances]);
-
-  useFrame(state => {
+  useFrame(({ camera }) => {
     const mesh = instancedRef.current;
-    if (!mesh?.setMatrixAt || visible === false) { return; }
-    const updateState = getUpdateState();
-    const cameraChanged = !updateState.hasCameraQuaternion
-      || !updateState.lastCameraQuaternion.equals(state.camera.quaternion);
-    if (!updateState.needsMatrixUpdate && !cameraChanged) { return; }
-    tempQuaternion.copy(state.camera.quaternion);
+    if (!mesh || visible === false) { return; }
+    const changed = previous.current !== weedInstances;
+    if (!changed && rotation.equals(camera.quaternion)) { return; }
+    rotation.copy(camera.quaternion);
     weedInstances.forEach((weed, index) => {
       const [x, y, z] = weed.position;
       tempPosition.set(x, y, z + weed.iconSize / 2);
       tempScale.set(weed.iconSize, weed.iconSize, 1);
-      tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
+      tempMatrix.compose(tempPosition, rotation, tempScale);
       mesh.setMatrixAt(index, tempMatrix);
     });
+    if (changed) {
+      mesh.boundingSphere = null; // eslint-disable-line no-null/no-null
+    }
     mesh.instanceMatrix.needsUpdate = true;
-    updateState.lastCameraQuaternion.copy(state.camera.quaternion);
-    updateState.hasCameraQuaternion = true;
-    updateState.needsMatrixUpdate = false;
+    previous.current = weedInstances;
   });
 
   const onClick = (event: ThreeEvent<MouseEvent>) => {
