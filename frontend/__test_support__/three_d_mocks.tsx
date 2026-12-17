@@ -255,7 +255,9 @@ jest.mock("@react-three/fiber", () => ({
     children: ReactNode,
     onCreated: Function,
   }) => {
-    props.onCreated?.({ gl: { localClippingEnabled: false } });
+    props.onCreated?.({
+      gl: { localClippingEnabled: false }, scene: new THREE.Scene(),
+    });
     return <div>{props.children}</div>;
   },
   createPortal: (children: ReactNode) => <>{children}</>,

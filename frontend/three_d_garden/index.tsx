@@ -39,6 +39,7 @@ import { Actions } from "../constants";
 import type { NativeJogEncoderVisibility } from
   "./bot/native_jog_controls";
 import { safePointerEvents } from "./pointer_events";
+import { setupGardenRenderer } from "./shadow_cache";
 import { ModelEdges } from "./model_edges";
 import {
   ToolScenePreviewContext, ToolScenePreviewRenderer,
@@ -137,8 +138,8 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
         gl={{ alpha: true }}
         style={{ backgroundColor: "#2c362f" }}
         shadows={props.config.lowDetail ? false : "variance"}
-        onCreated={({ gl }) => {
-          gl.localClippingEnabled = true;
+        onCreated={state => {
+          setupGardenRenderer(state);
           perfMark("canvas_created");
         }}>
         <HighlightProvider highlighted3DObject={

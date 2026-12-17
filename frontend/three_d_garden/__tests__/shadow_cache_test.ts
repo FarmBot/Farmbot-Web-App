@@ -1,0 +1,104 @@
+import {
+  BoxGeometry, DirectionalLight, Group, InstancedMesh, InterleavedBuffer,
+  InterleavedBufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene,
+  SpotLight, WebGLRenderer, WebGLRenderTarget,
+} from "three";
+import { setupGardenRenderer } from "../shadow_cache";
+
+describe("setupGardenRenderer()", () => {
+  const setup = () => {
+    const gl = {
+      localClippingEnabled: false,
+      shadowMap: { enabled: true, autoUpdate: true, needsUpdate: false },
+    } as WebGLRenderer;
+    const scene = new Scene();
+    const camera = new PerspectiveCamera();
+    const sun = new DirectionalLight();
+    const led = new SpotLight();
+    const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    mesh.receiveShadow = sun.castShadow = led.castShadow = true;
+    scene.add(sun, led, led.target, mesh, new Mesh());
+    const original = jest.fn();
+    scene.onBeforeRender = original;
+    setupGardenRenderer({ gl, scene });
+    const frame = () => {
+      scene.updateMatrixWorld();
+      scene.onBeforeRender(gl, scene, camera,
+        mesh.geometry, mesh.material, new Group());
+      return [sun.shadow.autoUpdate, led.shadow.autoUpdate];
+    };
+    frame();
+    sun.shadow.map = new WebGLRenderTarget();
+    led.shadow.map = new WebGLRenderTarget();
+    return { gl, scene, frame, mesh, sun, led, camera, original };
+  };
+
+  it("reuses populated shadows when only the viewer moves", () => {
+    const { gl, frame, sun, camera, original } = setup();
+    expect(gl.localClippingEnabled).toBeTruthy();
+    camera.position.x = 30;
+    expect(frame()).toEqual([false, false]);
+    expect(original).toHaveBeenCalledTimes(2);
+    sun.shadow.map = new DirectionalLight().shadow.map;
+    expect(frame()).toEqual([true, false]);
+    camera.layers.enable(1);
+    expect(frame()).toEqual([true, true]);
+  });
+
+  it("refreshes the garden for motion, lighting and visibility changes", () => {
+    const { frame, mesh, led, sun } = setup();
+    const check = (change: () => void) => {
+      expect(frame()).toEqual([false, false]);
+      change();
+      expect(frame()).toEqual([true, true]);
+    };
+    check(() => mesh.position.z++);
+    check(() => led.target.position.y++);
+    check(() => led.angle *= 0.5);
+    check(() => sun.shadow.radius++);
+    check(() => sun.position.x++);
+    check(() => mesh.geometry.attributes.position.needsUpdate = true);
+    check(() => mesh.material.visible = false);
+    check(() => mesh.visible = false);
+  });
+
+  it("includes instanced casters, interleaved buffers and section cuts", () => {
+    const { frame, scene, mesh } = setup();
+    const caster = new InstancedMesh(mesh.geometry, [mesh.material], 2);
+    caster.castShadow = true;
+    scene.add(caster);
+    const data = new InterleavedBuffer(new Float32Array(9), 3);
+    mesh.geometry.setAttribute("position",
+      new InterleavedBufferAttribute(data, 3, 0));
+    expect(frame()).toEqual([true, true]);
+    expect(frame()).toEqual([false, false]);
+    caster.instanceMatrix.needsUpdate = true;
+    expect(frame()).toEqual([true, true]);
+    data.needsUpdate = true;
+    expect(frame()).toEqual([true, true]);
+    mesh.material.clipShadows = true;
+    expect(frame()).toEqual([true, true]);
+    expect(frame()).toEqual([true, true]);
+    mesh.material.clipShadows = false;
+    expect(frame()).toEqual([true, true]);
+    expect(frame()).toEqual([false, false]);
+  });
+
+  it("respects preview passes and refreshes when shadows resume", () => {
+    const { frame, gl, mesh } = setup();
+    expect(frame()).toEqual([false, false]);
+    gl.shadowMap.autoUpdate = false;
+    mesh.position.y++;
+    expect(frame()).toEqual([false, false]);
+    gl.shadowMap.autoUpdate = true;
+    expect(frame()).toEqual([true, true]);
+    expect(frame()).toEqual([false, false]);
+    gl.shadowMap.enabled = false;
+    expect(frame()).toEqual([false, false]);
+    gl.shadowMap.enabled = true;
+    expect(frame()).toEqual([true, true]);
+    expect(frame()).toEqual([false, false]);
+    gl.shadowMap.needsUpdate = true;
+    expect(frame()).toEqual([true, true]);
+  });
+});

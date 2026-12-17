@@ -7,6 +7,7 @@ import {
   GardenModel, ViewPrismBridge,
 } from "../three_d_garden/garden_model";
 import { ViewPrismViewport } from "../three_d_garden";
+import { setupGardenRenderer } from "../three_d_garden/shadow_cache";
 import { Canvas } from "@react-three/fiber";
 import { safePointerEvents } from "../three_d_garden/pointer_events";
 import {
@@ -244,9 +245,7 @@ export const Promo = () => {
             <Canvas
               events={safePointerEvents}
               shadows={"variance"}
-              onCreated={({ gl }) => {
-                gl.localClippingEnabled = true;
-              }}>
+              onCreated={setupGardenRenderer}>
               <GardenModel {...common}
                 config={gardenConfig}
                 configPosition={{ x: config.x, y: config.y, z: config.z }}
