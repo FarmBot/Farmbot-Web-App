@@ -1,4 +1,5 @@
 import React from "react";
+import { useLoader, useThree } from "@react-three/fiber";
 import { TaggedImage, TaggedSensor, TaggedSensorReading } from "farmbot";
 import { Config, SurfaceDebugOption } from "../config";
 import { isNumber } from "lodash";
@@ -6,8 +7,8 @@ import {
   Decal, OrthographicCamera, Plane, RenderTexture, useTexture,
 } from "@react-three/drei";
 import {
-  DataTexture, DoubleSide, Plane as ThreePlane, PlaneGeometry, RGBAFormat, Texture,
-  UnsignedByteType, Vector3,
+  DataTexture, DoubleSide, FramebufferTexture, Plane as ThreePlane,
+  PlaneGeometry, RGBAFormat, Texture, TextureLoader, UnsignedByteType, Vector3,
 } from "three";
 import { ASSETS } from "../constants";
 import { Mesh, MeshBasicMaterial } from "../components";
@@ -196,15 +197,53 @@ export const splitFilteredImages = (filteredImages: TaggedImagePlus[]) => {
   return { imageArray, lastImageArray };
 };
 
-// A photo can finish loading after RenderTexture's two frames. Redraw just
-// the texture on arrival, keeping the filtered photo list intact.
-const PhotoReady = React.createContext<(() => void) | undefined>(undefined);
+const photoKey = (image: TaggedImage) =>
+  `${image.uuid}:${image.body.attachment_url}`;
 
-const SoilTexture = (props: React.ComponentProps<typeof RenderTexture>) => {
+interface PhotoLayer {
+  mip: number;
+  redraw: () => void;
+  maps: Map<string, Texture>;
+}
+
+const PhotoLayerContext = React.createContext<PhotoLayer | undefined>(undefined);
+
+type SoilTextureProps = React.ComponentProps<typeof RenderTexture> & {
+  order: ReadonlyMap<string, number>;
+  mip: number;
+};
+
+const SoilTexture = ({ order, mip, ...props }: SoilTextureProps) => {
+  // A photo can finish loading after RenderTexture's two frames.
   const [, redraw] = React.useReducer(count => count + 1, 0);
-  return <PhotoReady.Provider value={redraw}>
+  const canvas = useThree(state => state.gl.domElement);
+  const [maps, setMaps] = React.useState(() => new Map<string, Texture>());
+  React.useEffect(() => {
+    const restore = () => {
+      // The lost context already released its textures. Rebuild from the photos.
+      maps.clear();
+      setMaps(new Map());
+    };
+    canvas?.addEventListener("webglcontextrestored", restore);
+    return () => canvas?.removeEventListener("webglcontextrestored", restore);
+  }, [canvas, maps]);
+  // Keep filtered photos ready for reuse until they leave this garden.
+  const layer = React.useMemo(() => ({ redraw, mip, maps }), [mip, maps]);
+  React.useLayoutEffect(() => {
+    maps.forEach((map, key) => {
+      if (!order.has(key)) {
+        map.dispose();
+        maps.delete(key);
+      }
+    });
+  }, [maps, order]);
+  React.useLayoutEffect(() => () => {
+    maps.forEach(map => map.dispose());
+    maps.clear();
+  }, [maps]);
+  return <PhotoLayerContext.Provider value={layer}>
     <RenderTexture {...props} />
-  </PhotoReady.Provider>;
+  </PhotoLayerContext.Provider>;
 };
 
 const ImageTextureBase = (props: ImageTextureProps) => {
@@ -218,6 +257,11 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const textureHeight = height >= width
     ? textureSize
     : Math.max(1, Math.round(textureSize * height / width));
+  // The orthographic pass has a fixed texel density independent of garden zoom.
+  const dpr = useThree(state => state.viewport?.dpr ?? 1);
+  const pixels = dpr * props.config.imgScale
+    * Math.max(textureWidth / width, textureHeight / height);
+  const mip = pixels > 0 ? Math.max(0, Math.floor(-Math.log2(pixels))) : 0;
   const { bedXOffset, bedYOffset, bedWallThickness } = props.config;
   const soilTexture = useTexture(ASSETS.textures.soil + "?=soilT");
   const blank = props.config.surfaceDebug == SurfaceDebugOption.blank;
@@ -239,11 +283,16 @@ const ImageTextureBase = (props: ImageTextureProps) => {
     });
   // Remounting a formerly highlighted photo must preserve its stacking order.
   const photoOrder = React.useMemo(() =>
-    new Map(images?.map((image, index) => [image.uuid, -index - 1])), [images]);
+    new Map(images?.map((image, index) => [photoKey(image), -index - 1])), [images]);
   const highlightActive = lastImageArray[0]?.highlighted;
   const commonProps = { width, height, bedWallThickness };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
+  const { cropImages, imgRotation, imgCenterX, imgCenterY } = props.config;
+  // Rebuild cached maps only when the sampled levels or cropping change.
   return <SoilTexture
+    key={[mip, cropImages ? imgRotation : 0, imgCenterX, imgCenterY].join()}
+    order={photoOrder}
+    mip={mip}
     attach={"map"}
     frames={2}
     width={textureWidth}
@@ -302,7 +351,7 @@ const Images = (props: ImagesProps) => {
           <ErrorBoundary key={image.body.attachment_url} fallback={<></>}>
             <ImageWrapper
               image={image}
-              renderOrder={props.order?.get(image.uuid) ?? 0}
+              renderOrder={props.order?.get(photoKey(image)) ?? 0}
               x={x}
               y={y}
               z={props.z}
@@ -425,15 +474,51 @@ const CIRCLE_CROP_MASK = createCircleCropMask();
 // The orthographic texture already clips photos to the flat soil rectangle.
 const PHOTO_PLANE = new PlaneGeometry();
 
+const usePhotoMap = (
+  image: TaggedImagePlus, texture: Texture, crop: ImageCrop | undefined,
+  visible: boolean,
+) => {
+  const layer = React.useContext(PhotoLayerContext);
+  const key = photoKey(image);
+  const mip = usesDemoSoilTexture(image) ? 0 : layer?.mip ?? 0;
+  const gl = useThree(state => state.gl);
+  const map = React.useMemo(
+    () => layer?.maps.get(key)
+      ?? getPhotoMap(texture, mip, crop, gl.capabilities?.maxTextureSize),
+    [layer, key, texture, mip, crop, gl],
+  );
+  React.useLayoutEffect(() => {
+    if (!visible || !layer || layer.maps.has(key)) { return; }
+    if (map instanceof FramebufferTexture) {
+      // Keep the two levels sampled by trilinear filtering. A private upload
+      // lets us release the full GPU allocation without touching the loader.
+      const source = texture.clone();
+      source.colorSpace = map.colorSpace;
+      try {
+        gl.initTexture(source);
+        gl.copyTextureToTexture(source, map, undefined, undefined, mip);
+        gl.copyTextureToTexture(source, map, undefined, undefined, mip + 1, 1);
+      } catch (error) {
+        map.dispose();
+        throw error;
+      } finally {
+        source.dispose();
+      }
+    }
+    layer.maps.set(key, map);
+    layer.redraw();
+  }, [gl, texture, map, mip, layer, key, visible]);
+  return map;
+};
+
 const ImageWrapperBase = (props: ImageWrapperProps) => {
   const { config } = props;
   const rawUrl = props.image.body.attachment_url;
   const url = (forceOnline() && rawUrl.endsWith("/soil.png"))
     ? "/soil.png"
     : rawUrl;
-  const redraw = React.useContext(PhotoReady);
-  const texture = useTexture(url, redraw);
-  const i = (texture.source?.data ?? texture.image) as HTMLImageElement | undefined;
+  const texture = useLoader(TextureLoader, url);
+  const i = texture.image as HTMLImageElement | undefined;
   const crop = React.useMemo(() => i
     ? get3DImageCrop({
       enabled: config.cropImages,
@@ -448,26 +533,20 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
     config.imgScale,
     i,
   ]);
-  const map = React.useMemo(() => crop
-    ? getCroppedTexture(texture, crop)
-    : texture, [crop, texture]);
+  const visible = !!i && (props.image.highlighted ||
+    imageSizeCheck({ width: i.width, height: i.height },
+      { x: "" + config.imgCenterX, y: "" + config.imgCenterY }));
+  const map = usePhotoMap(props.image, texture, crop, visible);
   const { botSizeX, botSizeY, clipImages } = config;
   const clippingPlanes = React.useMemo(
     () => getImageClippingPlanes({ botSizeX, botSizeY, clipImages }),
     [botSizeX, botSizeY, clipImages],
   );
-  React.useEffect(() => () => {
-    if (map != texture) { map.dispose(); }
-  }, [map, texture]);
-  if (!i) { return; }
+  if (!visible) { return; }
   return perfMeasure("imageWrapperSetupMs", () => {
     const aspect = i.width / i.height;
     const height = i.height * config.imgScale;
     const width = height * aspect;
-    if (!props.image.highlighted &&
-      !imageSizeCheck({ width: i.width, height: i.height },
-        { x: "" + config.imgCenterX, y: "" + config.imgCenterY })) { return; }
-
     const alreadyRotated = isRotated(props.image.body.meta.name);
     const initialRotation = alreadyRotated ? 0 : config.imgRotation;
     const rotation = (initialRotation + extraRotation(config)) * Math.PI / 180;
@@ -574,12 +653,25 @@ export const get3DImageCrop = (
   };
 };
 
-export const getCroppedTexture = (texture: Texture, crop: ImageCrop) => {
-  const croppedTexture = texture.clone();
-  croppedTexture.repeat.set(...crop.repeat);
-  croppedTexture.offset.set(...crop.offset);
-  croppedTexture.needsUpdate = true;
-  return croppedTexture;
+export const getPhotoMap = (
+  texture: Texture, mip: number, crop?: ImageCrop, maxSize = Infinity,
+) => {
+  const divisor = 2 ** mip;
+  const image = texture.image as HTMLImageElement | undefined;
+  // Rounding a partial level would shift the crop and texture sampling.
+  const map = mip > 0 && image && image.width % divisor == 0
+    && image.height % divisor == 0
+    && Math.min(image.width, image.height) >= divisor * 2
+    && Math.max(image.width, image.height) <= maxSize
+    ? new FramebufferTexture(image.width / divisor, image.height / divisor)
+    : texture.clone();
+  map.minFilter = texture.minFilter;
+  map.magFilter = texture.magFilter;
+  if (crop) {
+    map.repeat.set(...crop.repeat);
+    map.offset.set(...crop.offset);
+  }
+  return map;
 };
 
 export const extraRotation = (config: Pick<Config, "imgOrigin">) => {

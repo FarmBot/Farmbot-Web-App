@@ -1,13 +1,13 @@
 let mockDemo = false;
 import React from "react";
-import { useTexture } from "@react-three/drei";
+import { useLoader, useThree } from "@react-three/fiber";
 import * as drei from "@react-three/drei";
 import { act, render, screen } from "@testing-library/react";
 import TestRenderer from "react-test-renderer";
 import {
   createCircleCropMask,
   extraRotation, getImagePosition, getMirrorTextureProps,
-  get3DImageCrop, getCroppedTexture, getImageClippingPlanes,
+  get3DImageCrop, getPhotoMap, getImageClippingPlanes,
   ImageTexture, ImageTextureProps, splitFilteredImages,
 } from "../images";
 import { INITIAL, SurfaceDebugOption } from "../../config";
@@ -17,15 +17,28 @@ import {
 } from "../../../__test_support__/fake_state/resources";
 import { fakeAddPlantProps } from "../../../__test_support__/fake_props";
 import * as mustBeOnline from "../../../devices/must_be_online";
-import { DoubleSide, PlaneGeometry, Texture, Vector3 } from "three";
+import {
+  DoubleSide, FramebufferTexture, PlaneGeometry, Texture, TextureLoader, Vector3,
+} from "three";
 import { soilSurfaceExtents } from "../../triangles";
 import * as components from "../../components";
 
+const loader = useLoader as unknown as jest.Mock;
+const defaultLoader = loader.getMockImplementation();
+const hooks = useThree as unknown as jest.Mock;
+const defaultHooks = hooks.getMockImplementation();
 beforeEach(() => {
+  loader.mockImplementation((_, url) => {
+    const texture = new Texture();
+    if (url != "mock_load_error") { texture.image = { width: 2, height: 2 }; }
+    return texture;
+  });
   jest.spyOn(mustBeOnline, "forceOnline").mockImplementation(() => mockDemo);
 });
 
 afterEach(() => {
+  loader.mockImplementation(defaultLoader);
+  hooks.mockImplementation(defaultHooks);
   mockDemo = false;
 });
 
@@ -99,10 +112,9 @@ describe("<ImageTexture />", () => {
     p.addPlantProps = addPlantProps;
     const texture = new Texture();
     texture.image = { width: 400, height: 200 };
+    p.config.imgScale = 10;
     const cloneTexture = jest.spyOn(texture, "clone");
-    const useTextureMock = useTexture as unknown as jest.Mock;
-    useTextureMock.mockImplementationOnce(() => new Texture());
-    useTextureMock.mockImplementationOnce(() => texture);
+    loader.mockImplementationOnce(() => texture);
 
     const material = jest.spyOn(components, "MeshBasicMaterial");
     render(<ImageTexture {...p} />);
@@ -118,11 +130,112 @@ describe("<ImageTexture />", () => {
     cloneTexture.mockRestore();
   });
 
+  const setupPhoto = () => {
+    const p = fakeProps();
+    p.config.bedLengthOuter = 6100;
+    p.config.bedWidthOuter = 2810;
+    p.config.imgScale = 1;
+    p.config.imgCenterX = 0;
+    p.config.imgCenterY = 0;
+    const image = fakeImage();
+    image.body.attachment_url = "/photos/1.jpg";
+    image.body.meta.x = 1;
+    image.body.meta.y = 1;
+    p.images = [image];
+    p.addPlantProps = fakeAddPlantProps();
+    p.addPlantProps.getConfigValue = key => key == "show_images";
+    const texture = new Texture();
+    texture.image = { width: 640, height: 480 };
+    loader.mockReturnValue(texture);
+    const domElement = document.createElement("canvas");
+    const gl = {
+      domElement, initTexture: jest.fn(), copyTextureToTexture: jest.fn(),
+    };
+    hooks.mockImplementation(select => select({ gl, viewport: { dpr: 1 } }));
+    return { p, image, texture, gl };
+  };
+
+  it("reuses the sampled levels across filters and frees deleted photos", () => {
+    const { p, gl } = setupPhoto();
+    p.config.cropImages = false;
+    const { rerender } = render(<ImageTexture {...p} />);
+    const map = gl.copyTextureToTexture.mock.calls[0][1];
+    const dispose = jest.spyOn(map, "dispose");
+    rerender(<ImageTexture {...p} addPlantProps={undefined} />);
+    expect(screen.queryByText("image")).toBeNull();
+    rerender(<ImageTexture {...p} />);
+    expect(screen.getByText("image")).toBeInTheDocument();
+    p.config = { ...p.config, imgRotation: 45 };
+    rerender(<ImageTexture {...p} />);
+    expect(gl.initTexture).toHaveBeenCalledTimes(1);
+    expect(dispose).not.toHaveBeenCalled();
+    rerender(<ImageTexture {...p} images={[]} />);
+    expect(dispose).toHaveBeenCalled();
+  });
+
+  it("copies both sampled levels and restores them after context loss", () => {
+    const { p, texture, gl } = setupPhoto();
+    const upload = texture.clone();
+    const release = jest.spyOn(upload, "dispose");
+    jest.spyOn(texture, "clone").mockReturnValue(upload);
+    const { unmount } = render(<ImageTexture {...p} />);
+    expect(gl.initTexture).toHaveBeenCalledWith(upload);
+    const map = gl.copyTextureToTexture.mock.calls[0][1];
+    expect(map).toBeInstanceOf(FramebufferTexture);
+    expect(map.image).toMatchObject({ width: 160, height: 120 });
+    expect(gl.copyTextureToTexture.mock.calls).toEqual([
+      [upload, map, undefined, undefined, 2],
+      [upload, map, undefined, undefined, 3, 1],
+    ]);
+    expect(release).toHaveBeenCalled();
+    const dispose = jest.spyOn(map, "dispose");
+    act(() => { gl.domElement.dispatchEvent(new Event("webglcontextrestored")); });
+    expect(dispose).not.toHaveBeenCalled();
+    expect(gl.initTexture).toHaveBeenCalledTimes(2);
+    const restored = gl.copyTextureToTexture.mock.calls[2][1];
+    expect(restored).not.toBe(map);
+    const cleanup = jest.spyOn(restored, "dispose");
+    unmount();
+    expect(cleanup).toHaveBeenCalled();
+  });
+
+  it("releases an incomplete upload and accepts a replacement photo", () => {
+    const { p, image, gl } = setupPhoto();
+    const release = jest.fn();
+    const warn = jest.spyOn(console, "error").mockImplementation(jest.fn());
+    gl.copyTextureToTexture
+      .mockImplementationOnce((source: Texture, map: Texture) => {
+        source.addEventListener("dispose", release);
+        map.addEventListener("dispose", release);
+      })
+      .mockImplementationOnce(() => { throw new Error("copy failed"); });
+    const { rerender } = render(<ImageTexture {...p} />);
+    warn.mockRestore();
+    expect(release).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("image")).toBeNull();
+    const updated = { ...image, body: {
+      ...image.body, attachment_url: "/photos/replacement.jpg",
+    } };
+    rerender(<ImageTexture {...p} images={[updated]} />);
+    expect(screen.getByText("image")).toBeInTheDocument();
+  });
+
+  it("keeps the source resolution for unsuitable mip levels", () => {
+    const texture = new Texture();
+    texture.image = { width: 641, height: 480 };
+    expect(getPhotoMap(texture, 2).image).toBe(texture.image);
+    texture.image = { width: 640, height: 4 };
+    expect(getPhotoMap(texture, 2).image).toBe(texture.image);
+    texture.image = { width: 640, height: 480 };
+    expect(getPhotoMap(texture, 2, undefined, 512).image).toBe(texture.image);
+  });
+
   it("updates the photo material when crop and clipping change", () => {
     const p = fakeProps();
     p.config.imgCenterX = 0;
     p.config.imgCenterY = 0;
     p.config.imgRotation = 45;
+    p.config.imgScale = 10;
     p.config.cropImages = true;
     p.config.clipImages = true;
     const image = fakeImage();
@@ -133,9 +246,7 @@ describe("<ImageTexture />", () => {
     p.addPlantProps.getConfigValue = key => key == "show_images";
     const texture = new Texture();
     texture.image = { width: 400, height: 200 };
-    const load = useTexture as unknown as jest.Mock;
-    const original = load.getMockImplementation();
-    load.mockReturnValue(texture);
+    loader.mockReturnValue(texture);
     const material = jest.spyOn(components, "MeshBasicMaterial")
       .mockImplementation(props => props.forceSinglePass
         ? <div data-testid="photo" />
@@ -150,7 +261,6 @@ describe("<ImageTexture />", () => {
     rerender(<ImageTexture {...p} />);
     expect(screen.getByTestId("photo")).not.toBe(clipped);
     material.mockRestore();
-    load.mockImplementation(original);
   });
 
   it("crops camera images when enabled", () => {
@@ -189,7 +299,7 @@ describe("<ImageTexture />", () => {
 
   it("applies crop and clipping textures", () => {
     const source = new Texture();
-    const cropped = getCroppedTexture(source, {
+    const cropped = getPhotoMap(source, 0, {
       circle: false,
       width: 100,
       height: 50,
@@ -383,17 +493,10 @@ describe("<ImageTexture />", () => {
     apProps.getConfigValue = x => config.body[x];
     p.addPlantProps = apProps;
     const renderTexture = jest.spyOn(drei, "RenderTexture");
-    const texture = useTexture as unknown as jest.Mock;
-    texture.mockClear();
     render(<ImageTexture {...p} />);
-    const image = screen.getByText("image");
-    const ready = texture.mock.calls.find(([url]) => url == "/soil.png")?.[1];
-    renderTexture.mockClear();
-    texture.mockClear();
-    act(() => { ready(); });
-    expect(renderTexture).toHaveBeenCalledTimes(1);
-    expect(texture).not.toHaveBeenCalled();
-    expect(screen.getByText("image")).toBe(image);
+    expect(screen.getByText("image")).toBeInTheDocument();
+    expect(loader).toHaveBeenCalledWith(TextureLoader, "/soil.png");
+    expect(renderTexture).toHaveBeenCalledTimes(2);
     renderTexture.mockRestore();
   });
 
@@ -417,10 +520,9 @@ describe("<ImageTexture />", () => {
     expect(screen.getByText("image")).toBeInTheDocument();
 
     const designer = { ...addPlantProps.designer, hoveredPoint: "weed" };
-    const texture = useTexture as unknown as jest.Mock;
-    texture.mockClear();
+    loader.mockClear();
     rerender(<ImageTexture {...p} addPlantProps={{ ...addPlantProps, designer }} />);
-    expect(texture).not.toHaveBeenCalled();
+    expect(loader).not.toHaveBeenCalled();
 
     rerender(<ImageTexture {...p} addPlantProps={{
       ...addPlantProps, designer: { ...designer, hiddenImages: [42] },
@@ -534,23 +636,20 @@ describe("<ImageTexture />", () => {
     config.body.photo_filter_end = "";
     apProps.getConfigValue = x => config.body[x];
     p.addPlantProps = apProps;
-    const useTextureMock = useTexture as unknown as jest.Mock;
-    useTextureMock.mockClear();
-
     const { rerender } = render(<ImageTexture {...p} />);
-    const initialCalls = useTextureMock.mock.calls.length;
+    loader.mockClear();
     rerender(<ImageTexture {...p} config={{
       ...p.config,
       heading: p.config.heading + 10,
       label: "unrelated config churn",
     }} />);
-    expect(useTextureMock).toHaveBeenCalledTimes(initialCalls);
+    expect(loader).not.toHaveBeenCalled();
     rerender(<ImageTexture {...p} config={{
       ...p.config,
       mirrorX: !p.config.mirrorX,
     }} />);
 
-    expect(useTextureMock.mock.calls.length).toBeGreaterThan(initialCalls);
+    expect(loader).toHaveBeenCalled();
   });
 
   it("reuses image wrappers across soil brightness churn", () => {
@@ -573,23 +672,22 @@ describe("<ImageTexture />", () => {
     config.body.photo_filter_end = "";
     apProps.getConfigValue = x => config.body[x];
     p.addPlantProps = apProps;
-    const useTextureMock = useTexture as unknown as jest.Mock;
-    useTextureMock.mockClear();
+    loader.mockClear();
 
     const { rerender } = render(<ImageTexture {...p} />);
-    useTextureMock.mockClear();
+    loader.mockClear();
     rerender(<ImageTexture {...p} config={{
       ...p.config,
       soilBrightness: p.config.soilBrightness + 1,
     }} />);
-    const callsAfterSoilChurn = useTextureMock.mock.calls.length;
+    const callsAfterSoilChurn = loader.mock.calls.length;
     rerender(<ImageTexture {...p} config={{
       ...p.config,
       imgScale: p.config.imgScale + 0.1,
     }} />);
 
-    expect(callsAfterSoilChurn).toEqual(1);
-    expect(useTextureMock.mock.calls.length).toBeGreaterThan(callsAfterSoilChurn);
+    expect(callsAfterSoilChurn).toEqual(0);
+    expect(loader.mock.calls.length).toBeGreaterThan(callsAfterSoilChurn);
   });
 });
 
