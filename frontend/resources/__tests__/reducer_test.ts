@@ -143,17 +143,26 @@ describe("resource reducer", () => {
     expect(dev4.specialStatus).toBe(SpecialStatus.SAVED);
   });
 
-  it("marks resources as SAVING when reducing SAVE_RESOURCE_START", () => {
+  it("isolates the saving resource and shares unrelated records", () => {
     const tool = fakeResource("Tool", { id: 1, name: "tool" });
-    const state = buildResourceIndex([tool]);
+    const plant = fakePlant();
+    const state = buildResourceIndex([tool, plant]);
+    const original = findByUuid(state.index, tool.uuid);
+    original.specialStatus = SpecialStatus.DIRTY;
 
     const next = resourceReducer(state, {
       type: Actions.SAVE_RESOURCE_START,
-      payload: tool,
+      payload: original,
     });
 
     const savedTool = next.index.references[tool.uuid] as TaggedTool;
     expect(savedTool.specialStatus).toBe(SpecialStatus.SAVING);
+    expect(findByUuid(state.index, tool.uuid).specialStatus)
+      .toBe(SpecialStatus.DIRTY);
+    expect(savedTool.body).toEqual(original.body);
+    expect(savedTool.body).not.toBe(original.body);
+    expect(findByUuid(next.index, plant.uuid))
+      .toBe(findByUuid(state.index, plant.uuid));
   });
 
   const TEST_RESOURCE_NAMES: TaggedResource["kind"][] = ["Crop", "Device",

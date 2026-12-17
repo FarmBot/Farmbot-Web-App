@@ -32,6 +32,7 @@ import {
 import { photosState } from "../photos/reducer";
 import { SequenceResource } from "farmbot/dist/resources/api_resources";
 import { FolderUnion } from "../folders/interfaces";
+import type { ReduxAction } from "../redux/interfaces";
 
 export const emptyState = (): RestResources => {
   return {
@@ -102,9 +103,23 @@ export const emptyState = (): RestResources => {
   };
 };
 
+const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
+  if (action.type != Actions.SAVE_RESOURCE_START) {
+    return defensiveClone(state);
+  }
+  // Starting a save changes only the tagged resource's status.
+  const { uuid } = action.payload as TaggedResource;
+  const { index } = state;
+  const references = {
+    ...index.references,
+    [uuid]: defensiveClone(findByUuid(index, uuid)),
+  };
+  return { ...state, index: { ...index, references } };
+};
+
 /** Responsible for all RESTful resources. */
 export const resourceReducer =
-  generateReducer<RestResources>(emptyState())
+  generateReducer<RestResources>(emptyState(), cloneResources)
     .beforeEach(beforeEach)
     .afterEach(afterEach)
     .add<TaggedResource>(Actions.SAVE_RESOURCE_OK, (s, { payload }) => {
