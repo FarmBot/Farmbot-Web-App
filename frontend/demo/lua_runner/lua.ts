@@ -1115,14 +1115,17 @@ function get_raw_curve(params)
   return api({ url = "/api/curves/" .. params.id })
 end
 
+-- Tools are fixed for this run. Give callers their own editable result.
+local tools
 function get_tool(params)
-  local tools = api({ url = "/api/tools" })
-  tools = tools or {}
+  tools = tools or api({ url = "/api/tools" }) or {}
   for _, tool in ipairs(tools) do
     if (not params.id or tool.id == params.id)
       and (not params.name or tool.name == params.name)
       and (not params.type or tool.type == params.type) then
-      return tool
+      local result = {}
+      for key, value in pairs(tool) do result[key] = value end
+      return result
     end
   end
   return nil

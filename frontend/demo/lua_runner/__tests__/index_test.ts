@@ -939,6 +939,27 @@ describe("runDemoLuaCode()", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("reads tools once per run and returns independent results", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    const lookup = (name: string) => {
+      tool.body.name = name;
+      mockResources = buildResourceIndex([tool]);
+      return runModule.executeLua(0, `
+        local request, reads = api, 0
+        api = function(params)
+          if params.url == "/api/tools" then reads = reads + 1 end
+          return request(params)
+        end
+        local first = get_tool{id = 7}
+        first.name = "edited"
+        return {get_tool{id = 7}.name, reads}
+      `, []).returnValue;
+    };
+    expect(lookup("Nozzle")).toEqual(["Nozzle", 1]);
+    expect(lookup("Seeder")).toEqual(["Seeder", 1]);
+  });
+
   it("returns fresh tool slots in alternating garden row order", () => {
     const tool = fakeTool();
     tool.body.id = 7;
