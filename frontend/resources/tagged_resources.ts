@@ -1,4 +1,4 @@
-import { isObject, isString, get, chain } from "lodash";
+import { isObject, isString, chain } from "lodash";
 import { betterCompact } from "../util";
 import { assertUuid } from "./util";
 import {
@@ -44,31 +44,24 @@ export function sanityCheck(x: object): x is TaggedResource {
 }
 
 export function isTaggedResource(x: object): x is TaggedResource {
-  const isOk = (isObject(x)
-    && isString(get(x, "kind"))
-    && isString(get(x, "uuid"))
-    && isObject(get(x, "body")));
-  if (isOk) {
+  const resource = x as Partial<TaggedResource>;
+  if (isObject(resource) &&
+    isString(resource.kind) &&
+    isString(resource.uuid) &&
+    isObject(resource.body)) {
     return true;
-  } else {
-    console.error(JSON.stringify(x));
-    return false;
   }
+  console.error(JSON.stringify(x));
+  return false;
 }
 
-const is = (r: ResourceName) => function isOfTag(x: object): x is TaggedResource {
-  const safe = (sanityCheck(x) && isTaggedResource(x) && x.kind == r);
-  if (!safe) {
-    if (x) {
-      throw new Error("Possible bad index");
-    }
-  }
-  return safe;
+const is = (kind: ResourceName) => (x: object): x is TaggedResource => {
+  if (sanityCheck(x) && x.kind === kind) { return true; }
+  throw new Error("Possible bad index");
 };
 
-export function isTaggedPoint(x: {}): x is PointerType {
-  return (is("Point")(x)) && (x.kind === "Point");
-}
+export const isTaggedPoint =
+  (x: object): x is PointerType => is("Point")(x);
 
 export const isTaggedRegimen =
   (x: object): x is TaggedRegimen => is("Regimen")(x);
