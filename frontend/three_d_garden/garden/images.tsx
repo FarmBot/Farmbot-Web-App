@@ -6,11 +6,11 @@ import {
   Decal, OrthographicCamera, Plane, RenderTexture, useTexture,
 } from "@react-three/drei";
 import {
-  DataTexture, DoubleSide, Plane as ThreePlane, RGBAFormat, Texture,
+  DataTexture, DoubleSide, Plane as ThreePlane, PlaneGeometry, RGBAFormat, Texture,
   UnsignedByteType, Vector3,
 } from "three";
 import { ASSETS } from "../constants";
-import { MeshBasicMaterial } from "../components";
+import { Mesh, MeshBasicMaterial } from "../components";
 import { soilSurfaceExtents } from "../triangles";
 import { getColorFromBrightness, zZero } from "../helpers";
 import {
@@ -458,6 +458,8 @@ export const createCircleCropMask = () => {
 };
 
 const CIRCLE_CROP_MASK = createCircleCropMask();
+// The orthographic texture already clips photos to the flat soil rectangle.
+const PHOTO_PLANE = new PlaneGeometry();
 
 const ImageWrapperBase = (props: ImageWrapperProps) => {
   const { config } = props;
@@ -509,6 +511,15 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
       config, props.x, props.y, props.xOffset, props.yOffset, props.z);
     const imageWidth = crop?.width || width;
     const imageHeight = crop?.height || height;
+    const material = <MeshBasicMaterial
+      map={map}
+      side={DoubleSide}
+      alphaMap={crop?.circle ? CIRCLE_CROP_MASK : undefined}
+      transparent={true}
+      clippingPlanes={clippingPlanes}
+      depthTest={true}
+      polygonOffset={true}
+      polygonOffsetFactor={-20} />;
 
     return <>
       {props.image.highlighted &&
@@ -533,19 +544,19 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
             clippingPlanes={clippingPlanes}
             depthTest={true} />
         </Decal>}
-      <Decal
-        name={"image"}
-        map={map}
-        position={position}
-        debug={config.lightsDebug}
-        material-side={DoubleSide}
-        material-alphaMap={crop?.circle ? CIRCLE_CROP_MASK : undefined}
-        material-transparent={true}
-        material-clippingPlanes={clippingPlanes}
-        depthTest={true}
-        polygonOffsetFactor={-20}
-        rotation={[0, 0, rotation]}
-        scale={[imageWidth, imageHeight, 1000]} />
+      {config.lightsDebug
+        ? <Decal name={"image"} debug={true}
+          position={position}
+          rotation={[0, 0, rotation]}
+          scale={[imageWidth, imageHeight, 1000]}>
+          {material}
+        </Decal>
+        : <Mesh name={"image"} geometry={PHOTO_PLANE}
+          position={position}
+          rotation={[0, 0, rotation]}
+          scale={[imageWidth, imageHeight, 1]}>
+          {material}
+        </Mesh>}
     </>;
   });
 };

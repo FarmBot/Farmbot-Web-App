@@ -17,7 +17,7 @@ import {
 } from "../../../__test_support__/fake_state/resources";
 import { fakeAddPlantProps } from "../../../__test_support__/fake_props";
 import * as mustBeOnline from "../../../devices/must_be_online";
-import { Texture, Vector3 } from "three";
+import { PlaneGeometry, Texture, Vector3 } from "three";
 import { soilSurfaceExtents } from "../../triangles";
 import * as components from "../../components";
 
@@ -178,7 +178,7 @@ describe("<ImageTexture />", () => {
     expect(maskData[center]).toEqual(255);
   });
 
-  it("renders", () => {
+  it("shares one plane across photos and keeps the highlight border", () => {
     const p = fakeProps();
     p.config.imgCenterX = 0;
     p.config.imgCenterY = 0;
@@ -191,7 +191,7 @@ describe("<ImageTexture />", () => {
     img1.body.meta.y = 1;
     img1.body.id = 2;
     const img2 = fakeImage();
-    img2.body.meta.x = 1;
+    img2.body.meta.x = 101;
     img2.body.meta.y = 1;
     img2.body.id = 3;
     p.images = [img0, img1, img2];
@@ -203,11 +203,20 @@ describe("<ImageTexture />", () => {
     config.body.photo_filter_end = "";
     apProps.getConfigValue = x => config.body[x];
     p.addPlantProps = apProps;
-    render(<ImageTexture {...p} />);
-    expect(screen.getAllByText("image").length).toEqual(3);
+    const mesh = jest.spyOn(components, "Mesh");
+    const { rerender } = render(<ImageTexture {...p} />);
+    const photos = mesh.mock.calls.map(([props]) => props)
+      .filter(props => props.name == "image");
+    mesh.mockRestore();
+    expect(photos).toHaveLength(3);
+    expect(photos[0].geometry).toBeInstanceOf(PlaneGeometry);
+    expect(new Set(photos.map(photo => photo.geometry)).size).toEqual(1);
+    expect(photos[0].position).not.toEqual(photos[2].position);
     expect(screen.getAllByText("image-border").length).toEqual(1);
     expect(document.querySelector(".render-texture"))
       .toHaveAttribute("data-frames", "2");
+    rerender(<ImageTexture {...p} config={{ ...p.config, lightsDebug: true }} />);
+    expect(document.querySelectorAll(".decal")).toHaveLength(4);
   });
 
   it("renders when images missing", () => {
