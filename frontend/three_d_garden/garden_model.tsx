@@ -1855,17 +1855,25 @@ const GridHoverCrosshairs = (props: GridHoverCrosshairsProps) => {
   const minY = Math.min(zero.y, extents.y);
   const maxY = Math.max(zero.y, extents.y);
   const z = zeroFunc(config).z + props.getZ(position.x, position.y) + 6;
+  // Drei disposes the line material when the points change. Move the lines
+  // with the cursor and rebuild their geometry only when the bed changes.
+  const xPoints = React.useMemo<[number, number, number][]>(() =>
+    [[minX, 0, 0], [maxX, 0, 0]], [minX, maxX]);
+  const yPoints = React.useMemo<[number, number, number][]>(() =>
+    [[0, minY, 0], [0, maxY, 0]], [minY, maxY]);
   return <Group name={"grid-hover-crosshairs"}>
     <Line
       name={"grid-hover-x-crosshair"}
-      points={[[minX, hover.y, z], [maxX, hover.y, z]]}
+      points={xPoints}
+      position={[0, hover.y, z]}
       color={"white"}
       transparent={true}
       opacity={0.75}
       lineWidth={1.5} />
     <Line
       name={"grid-hover-y-crosshair"}
-      points={[[hover.x, minY, z], [hover.x, maxY, z]]}
+      points={yPoints}
+      position={[hover.x, 0, z]}
       color={"white"}
       transparent={true}
       opacity={0.75}

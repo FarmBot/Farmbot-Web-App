@@ -89,7 +89,7 @@ import { Sun } from "../garden/sun";
 import { WeedInstances } from "../garden/weed";
 import { configureStore, store } from "../../redux/store";
 import { resourceReady } from "../../sync/actions";
-import { get3DPositionFunc, getGardenPositionFunc } from "../helpers";
+import { get3DPositionFunc, getGardenPositionFunc, zZero } from "../helpers";
 import { ThreeDObjectSelectionLayer } from "../selection/layer";
 import {
   GardenAreaSelectionOverlay, GroupAreaSelectionOverlay, GroupAreaVisual,
@@ -3707,22 +3707,36 @@ describe("<GardenModel />", () => {
     useThreeSpy.mockRestore();
   });
 
-  it("renders grid hover crosshairs with real state", () => {
-    useStateSpy.mockRestore();
-    const actualUseState = jest.requireActual("react")
-      .useState as typeof React.useState;
-    useStateSpy = jest.spyOn(React, "useState")
-      .mockImplementation(actualUseState);
+  it("moves the crosshairs over the grid with stable line geometry", () => {
+    restoreActualReactState();
     location.pathname = Path.mock(Path.designer());
     const p = fakeProps();
     const wrapper = createWrapper(p);
     const hoverTarget = wrapper.root.findByProps({ name: "grid-hover-target" });
-    const point = get3DPositionFunc(p.config)({ x: 100, y: 100 });
-    actRenderer(() => {
-      hoverTarget.props.onPointerMove({ point });
-    });
-    expect(wrapper.root.findAllByProps({ name: "grid-hover-crosshairs" }).length)
-      .toBeGreaterThan(0);
+    const toScene = get3DPositionFunc(p.config);
+    const move = (x: number, y: number) => {
+      const point = toScene({ x, y });
+      actRenderer(() => hoverTarget.props.onPointerMove({ point }));
+      const horizontal = wrapper.root.findByProps({
+        name: "grid-hover-x-crosshair",
+      }).props;
+      const vertical = wrapper.root.findByProps({
+        name: "grid-hover-y-crosshair",
+      }).props;
+      const z = horizontal.position[2];
+      expect(z).toBeCloseTo(zZero(p.config) - p.config.soilHeight + 6);
+      expect(horizontal.position.slice(0, 2)).toEqual([0, point.y]);
+      expect(vertical.position).toEqual([point.x, 0, z]);
+      return [horizontal.points, vertical.points];
+    };
+    const first = move(100, 100);
+    const start = toScene({ x: 0, y: 0 });
+    const end = toScene({ x: p.config.botSizeX, y: p.config.botSizeY });
+    expect(first[0]).toEqual([[start.x, 0, 0], [end.x, 0, 0]]);
+    expect(first[1]).toEqual([[0, start.y, 0], [0, end.y, 0]]);
+    const next = move(300, 400);
+    expect(next[0]).toBe(first[0]);
+    expect(next[1]).toBe(first[1]);
   });
 
   it("smooths config changes", () => {
