@@ -35,11 +35,13 @@ describe("<WateringAnimations />", () => {
     const spray = () => container.querySelector("[name='water-spray']");
     const mist = () => container.querySelector("[name='water-mist']");
     const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
-    expect(mist()).toBeFalsy();
+    const clouds = mist();
+    expect(clouds).not.toBeVisible();
+    expect(clouds?.childElementCount).toEqual(0);
     rerender(wet(-200));
     advance(50);
     expect(spray()).toBeVisible();
-    const clouds = mist();
+    expect(mist()).toBe(clouds);
     expect(clouds).toHaveAttribute("limit", "55");
     const spot = () => clouds?.querySelector("[name='water-spot-mist-cloud']");
     expect(spot()).toHaveAttribute("position", "0,0,-200");

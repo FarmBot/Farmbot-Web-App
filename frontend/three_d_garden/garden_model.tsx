@@ -1561,6 +1561,15 @@ const FarmbotLayer = (props: FarmbotLayerProps) => {
 
   const { markStep, onExitRest } = props;
   const [loadInComplete, setLoadInComplete] = React.useState(false);
+  const get = useThree(state => state.get);
+  React.useEffect(() => {
+    if (!loadInComplete || !props.detailsReveal) { return; }
+    // The trail creates its geometry on the first frame.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => prepareSceneMaterials(get()));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [get, loadInComplete, props.detailsReveal]);
   const markFarmbotLoaded = React.useCallback(() => {
     setLoadInComplete(true);
     markStep("farmbot");

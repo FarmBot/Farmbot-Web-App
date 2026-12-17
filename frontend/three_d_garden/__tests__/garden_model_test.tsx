@@ -2238,6 +2238,51 @@ describe("<GardenModel />", () => {
     expect(useGltfMock).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "prepares materials after the trail's first frame (unmount: %s)",
+    async unmountEarly => {
+      restoreActualReactState();
+      const p = fakeProps();
+      p.config.labelsOnHover = false;
+      p.config.trail = true;
+      const state = (threeFiber.useThree as jest.Mock)();
+      const three = jest.spyOn(threeFiber, "useThree")
+        .mockImplementation(selector => selector
+          ? selector(state as threeFiber.RootState)
+          : state);
+      let id = 0;
+      const frames = new Map<number, FrameRequestCallback>();
+      const request = jest.spyOn(globalThis, "requestAnimationFrame")
+        .mockImplementation(callback => {
+          frames.set(++id, callback);
+          return id;
+        });
+      const cancel = jest.spyOn(globalThis, "cancelAnimationFrame")
+        .mockImplementation(frame => { frames.delete(frame); });
+      const tick = () => act(() => {
+        [...frames].forEach(([key, callback]) => {
+          frames.delete(key);
+          callback(0);
+        });
+      });
+      try {
+        const { container, unmount } = render(<GardenModel {...p} />);
+        await waitFor(() => expect(container.querySelector(".trail")).toBeTruthy());
+        tick();
+        expect(state.gl.compile).not.toHaveBeenCalled();
+        if (unmountEarly) { unmount(); }
+        tick();
+        expect(state.gl.compile).toHaveBeenCalledTimes(unmountEarly ? 0 : 1);
+        if (!unmountEarly) {
+          expect(state.gl.compile).toHaveBeenCalledWith(state.scene, state.camera);
+        }
+      } finally {
+        request.mockRestore();
+        cancel.mockRestore();
+        three.mockRestore();
+      }
+    });
+
   it("unmounts FarmBot after hide animation exits", async () => {
     const p = fakeProps();
     const wrapper = createWrapper(p);

@@ -50,20 +50,17 @@ const WaterSpray = (props: WaterSprayProps) => {
 
 const WateringAnimationsBase = (props: WateringAnimationsProps) => {
   const { waterFlow, nozzlePosition, nozzleToSoil } = props;
-  const [mist, setMist] =
-    React.useState<"unloaded" | "visible" | "hidden">("unloaded");
-  if (!waterFlow && mist == "visible") { setMist("hidden"); }
+  const [visible, setVisible] = React.useState(false);
+  if (!waterFlow && visible) { setVisible(false); }
   React.useEffect(() => {
     if (!waterFlow) { return; }
-    const timer = setTimeout(() => setMist("visible"), 50);
+    const timer = setTimeout(() => setVisible(true), 50);
     return () => clearTimeout(timer);
   }, [waterFlow]);
 
-  // Load mist on first use and keep its shader between plants. Only the
-  // particles need to restart when watering resumes.
-  if (!waterFlow && mist == "unloaded") { return <></>; }
+  // Keep the mist material ready with the bot. Only restart its particles.
   return <Group name={"watering-animations"}
-    visible={mist == "visible"}
+    visible={visible}
     position={nozzlePosition}>
     {waterFlow && <WaterSpray {...props} />}
     {/* Reused instance bounds can be stale after a nozzle height change. */}
