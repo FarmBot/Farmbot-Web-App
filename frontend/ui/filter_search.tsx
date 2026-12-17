@@ -4,7 +4,7 @@ import { Select, ItemRenderer } from "@blueprintjs/select";
 import { DropDownItem } from "./fb_select";
 import { t } from "../i18next_wrapper";
 
-const SelectComponent = Select.ofType<DropDownItem | undefined>();
+const SelectComponent = Select.ofType<DropDownItem>();
 
 export interface FilterSearchProps {
   items: DropDownItem[];
@@ -39,7 +39,7 @@ export class FilterSearch
     return <SelectComponent
       {...flags}
       items={items}
-      itemPredicate={this.filter(items)}
+      itemListPredicate={filterItems}
       itemRenderer={this.default}
       noResults={<MenuItem disabled text={t("No results.")} />}
       onItemSelect={this.handleValueChange}
@@ -84,14 +84,6 @@ export class FilterSearch
         text={`${i.label}`} />;
     };
 
-  private filter = (items: DropDownItem[]) =>
-    (query: string, item: DropDownItem | undefined): boolean => {
-      const matchedItems = allMatchedItems(items, query);
-      return item && item.heading
-        ? sectionHasItems(item.headingId, matchedItems)
-        : isMatch(item || { label: "", value: "" }, query);
-    };
-
   private handleValueChange = (item: DropDownItem | undefined) => {
     if (item && !item.heading) {
       this.props.onChange(item);
@@ -105,19 +97,15 @@ export class FilterSearch
 
 }
 
-const isMatch = (item: DropDownItem, query: string): boolean => {
-  const removeEndS = (s: string) => s.endsWith("s") ? s.slice(0, -1) : s;
-  return `${item.headingId || ""}: ${item.label}`
-    .toLowerCase().indexOf(removeEndS(query.toLowerCase())) >= 0;
+export const filterItems = (query: string, items: DropDownItem[]) => {
+  const term = query.toLowerCase().replace(/s$/, "");
+  const headings = new Set<string | undefined>();
+  const matches = items.filter(item => {
+    if (item.heading) { return true; }
+    const label = `${item.headingId || ""}: ${item.label}`;
+    if (!label.toLowerCase().includes(term)) { return false; }
+    headings.add(item.headingId);
+    return true;
+  });
+  return matches.filter(item => !item.heading || headings.has(item.headingId));
 };
-
-/** for FilterSearch */
-export const allMatchedItems =
-  (allItems: DropDownItem[], query: string): DropDownItem[] =>
-    allItems.filter(x => !x.heading).filter(x => isMatch(x, query));
-
-const sectionHasItems =
-  (headingId: string | undefined, matchedItems: DropDownItem[]): boolean => {
-    const sectionItems = matchedItems.filter(x => x.headingId === headingId);
-    return sectionItems.length > 0;
-  };

@@ -1,5 +1,7 @@
+import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
-  allMatchedItems, FilterSearch, FilterSearchProps,
+  filterItems, FilterSearch, FilterSearchProps,
 } from "../filter_search";
 import { DropDownItem } from "../fb_select";
 import type { ItemRendererProps } from "@blueprintjs/select";
@@ -99,42 +101,47 @@ describe("<FilterSearch />", () => {
     expect(element.props.popoverProps.matchTargetWidth).toBeTruthy();
   });
 
-  it("shows section headings only when a child item matches", () => {
-    const instance = createInstance();
-    const items = [
-      fakeItem({ label: "--- Plants", heading: true, headingId: "Plant" }),
-      fakeItem({ label: "Mint", headingId: "Plant" }),
-    ];
-    const filter = instance["filter"](items);
-
-    expect(filter("plants", items[0])).toBeTruthy();
-    expect(filter("tools", items[0])).toBeFalsy();
+  it("selects a matching location from the filtered choices", async () => {
+    const p = fakeProps();
+    const mint = fakeItem({ label: "Mint (110, 230, 0)", value: 1 });
+    const basil = fakeItem({ label: "Basil (20, 50, 0)", value: 2 });
+    const other = fakeItem({ label: "Mint (230, 20, 0)", value: 3 });
+    p.items = [mint, basil, other, p.nullChoice];
+    p.itemListFilter = (items, query) =>
+      query ? items.filter(item => item !== other) : items;
+    render(<FilterSearch {...p} />);
+    fireEvent.click(screen.getByText(p.selectedItem.label));
+    const search = await screen.findByRole("combobox");
+    fireEvent.change(search, { target: { value: "230" } });
+    expect(screen.queryByText(basil.label)).not.toBeInTheDocument();
+    expect(screen.queryByText(other.label)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText(mint.label));
+    expect(p.onChange).toHaveBeenCalledWith(mint);
   });
 });
 
-describe("allMatchedItems()", () => {
-  it("matches singulars with plural query", () => {
-    expect(allMatchedItems([
-      { label: "--- Plants", value: "", headingId: "Plant", heading: true },
-      { label: "plant", value: "", headingId: "Plant" },
-      { label: "mint", value: "", headingId: "Plant" },
-      { label: "--- Tools", value: "", headingId: "Tool", heading: true },
-      { label: "tool", value: "", headingId: "Tool" },
-      { label: "for plants", value: "", headingId: "Tool" },
-    ], "plants")).toEqual([
-      { label: "plant", value: "", headingId: "Plant" },
-      { label: "mint", value: "", headingId: "Plant" },
-      { label: "for plants", value: "", headingId: "Tool" },
-    ]);
+describe("filterItems()", () => {
+  const plants = { heading: true, headingId: "Plant", label: "Plants", value: "" };
+  const mint = { headingId: "Plant", label: "Mint", value: 1 };
+  const basil = { headingId: "Plant", label: "Basil", value: 2 };
+  const tools = { heading: true, headingId: "Tool", label: "Tools", value: "" };
+  const planter = { headingId: "Tool", label: "Planter", value: 3 };
+  const items = [plants, mint, basil, tools, planter];
+
+  it("matches plural section names and labels in the original order", () => {
+    expect(filterItems("PLANTS", items)).toEqual(items);
   });
 
-  it("handles missing headingId and uppercase", () => {
-    expect(allMatchedItems([
-      { label: "Easy", value: "" },
-      { label: "easy", value: "" },
-    ], "Easy")).toEqual([
-      { label: "Easy", value: "" },
-      { label: "easy", value: "" },
-    ]);
+  it("shows only the headings of matching options", () => {
+    expect(filterItems("mint", items)).toEqual([plants, mint]);
+    expect(filterItems("Tools", items)).toEqual([tools, planter]);
+    expect(filterItems("carrot", items)).toEqual([]);
+  });
+
+  it("includes ungrouped options and excludes empty sections", () => {
+    const none = { label: "None", value: "" };
+    const choices = [none, plants, mint, tools];
+    expect(filterItems("NONE", choices)).toEqual([none]);
+    expect(filterItems("", choices)).toEqual([none, plants, mint]);
   });
 });
