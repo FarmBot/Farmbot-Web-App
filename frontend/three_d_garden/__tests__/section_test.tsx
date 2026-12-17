@@ -764,6 +764,71 @@ describe("createSectionClippingBinding()", () => {
     binding.restore();
   });
 
+  it("releases detached subtrees and clips them again when reattached", () => {
+    const root = new Group();
+    const group = new Group();
+    const mesh = new Mesh(undefined, new MeshBasicMaterial());
+    const beforeRender = mesh.onBeforeRender;
+    group.add(mesh);
+    root.add(group);
+    const binding = createSectionClippingBinding(root);
+    binding.update(planes);
+    root.remove(group);
+    expect(mesh.onBeforeRender).toBe(beforeRender);
+    expect(mesh.material.clippingPlanes).toBeNull();
+    expect(mesh.material.clipShadows).toBe(false);
+    const child = new Mesh(undefined, new MeshBasicMaterial());
+    group.add(child);
+    expect(child.material.clippingPlanes).toBeNull();
+    root.add(group);
+    expect(mesh.material.clippingPlanes).toEqual(planes);
+    expect(child.material.clippingPlanes).toEqual(planes);
+    binding.restore();
+    expect(mesh.onBeforeRender).toBe(beforeRender);
+    expect(child.material.clippingPlanes).toBeNull();
+  });
+
+  it("tracks shared materials through nested removals and exemptions", () => {
+    const root = new Group();
+    const shared = new MeshBasicMaterial();
+    const bed = new Mesh(undefined, shared);
+    bed.userData[SECTION_FAR_CLIPPING_EXEMPT] = true;
+    const other = new Mesh(undefined, shared);
+    const extra = new Mesh(undefined, new MeshBasicMaterial());
+    root.add(bed, other, extra);
+    root.addEventListener("childremoved", () => root.remove(extra));
+    const binding = createSectionClippingBinding(root);
+    binding.update(planes);
+    expect(shared.clippingPlanes).toEqual([planes[0]]);
+    root.remove(bed);
+    expect(extra.material.clippingPlanes).toBeNull();
+    expect(shared.clippingPlanes).toEqual(planes);
+    expect(shared.clipShadows).toBe(true);
+    root.remove(other);
+    expect(shared.clippingPlanes).toBeNull();
+    expect(shared.clipShadows).toBe(false);
+    binding.restore();
+  });
+
+  it("updates clipping when a material array changes in place", () => {
+    const root = new Group();
+    const retained = new MeshBasicMaterial();
+    const outgoing = new MeshBasicMaterial();
+    const incoming = new MeshBasicMaterial();
+    const mesh = new Mesh(undefined, [retained, outgoing]);
+    root.add(mesh);
+    const binding = createSectionClippingBinding(root);
+    binding.update(planes);
+    mesh.material[1] = incoming;
+    mesh.onBeforeRender(...[] as unknown as Parameters<typeof mesh.onBeforeRender>);
+    expect(outgoing.clippingPlanes).toBeNull();
+    expect(retained.clippingPlanes).toEqual(planes);
+    expect(incoming.clippingPlanes).toEqual(planes);
+    binding.restore();
+    expect(retained.clippingPlanes).toBeNull();
+    expect(incoming.clippingPlanes).toBeNull();
+  });
+
   it("clips materials assigned after a renderable object mounts", () => {
     const root = new Group();
     root.userData[SECTION_FAR_CLIPPING_EXEMPT] = true;
@@ -783,6 +848,7 @@ describe("createSectionClippingBinding()", () => {
     >;
     mesh.onBeforeRender(...renderArgs);
     expect(originalBeforeRender).toHaveBeenCalled();
+    expect(initialMaterial.clippingPlanes).toBeNull();
     expect(replacement.clippingPlanes).toEqual([planes[0]]);
 
     const nextPlane = new Plane(new Vector3(0, 1, 0), 50);

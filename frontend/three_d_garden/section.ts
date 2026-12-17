@@ -398,6 +398,8 @@ interface MaterialOwner extends Object3D {
 }
 
 interface MaterialState {
+  users: number;
+  farExemptUsers: number;
   clippingPlanes: Plane[] | null;
   clipShadows: boolean;
 }
@@ -412,40 +414,25 @@ export interface SectionClippingBinding {
   restore(): void;
 }
 
-type ChildAddedListener = (event: { child: Object3D }) => void;
-type BeforeRenderCallback = Object3D["onBeforeRender"];
-
-interface BeforeRenderRecord {
-  original: BeforeRenderCallback;
-  wrapper: BeforeRenderCallback;
-}
+type ChildListener = (event: { child: Object3D }) => void;
+type ObjectCleanup = () => void;
 
 export const createSectionClippingBinding = (
   root: Object3D,
   clipAll = false,
 ): SectionClippingBinding => {
   const states = new Map<Material, MaterialState>();
-  const farExemptMaterials = new Set<Material>();
-  const listeners = new Map<Object3D, ChildAddedListener>();
-  const beforeRenderCallbacks = new Map<Object3D, BeforeRenderRecord>();
+  const cleanups = new WeakMap<Object3D, ObjectCleanup>();
   let sectionPlanes: Plane[] = [];
 
-  const sectionPlaneCount = (material: Material) =>
-    farExemptMaterials.has(material) && !clipAll
+  const sectionPlaneCount = (state: MaterialState) =>
+    state.farExemptUsers && !clipAll
       ? Math.min(1, sectionPlanes.length)
       : sectionPlanes.length;
 
-  const materialMatches = (
-    material: Material,
-    state: MaterialState,
-    includeSectionPlanes: boolean,
-  ) => {
-    if (!includeSectionPlanes) {
-      return material.clippingPlanes == state.clippingPlanes
-        && material.clipShadows == state.clipShadows;
-    }
+  const materialMatches = (material: Material, state: MaterialState) => {
     const basePlanes = state.clippingPlanes || [];
-    const addedPlaneCount = sectionPlaneCount(material);
+    const addedPlaneCount = sectionPlaneCount(state);
     const currentPlanes = material.clippingPlanes || [];
     if (currentPlanes.length != basePlanes.length + addedPlaneCount) {
       return false;
@@ -465,18 +452,9 @@ export const createSectionClippingBinding = (
   };
 
   const applyMaterial = (material: Material) => {
-    if (!states.has(material)) {
-      const clippingPlanes = material.clippingPlanes;
-      states.set(material, {
-        clippingPlanes: clippingPlanes
-          ? clippingPlanes.filter(plane => !sectionPlanes.includes(plane))
-          : clippingPlanes,
-        clipShadows: material.clipShadows,
-      });
-    }
     const state = states.get(material) as MaterialState;
-    if (materialMatches(material, state, true)) { return; }
-    const addedPlaneCount = sectionPlaneCount(material);
+    if (materialMatches(material, state)) { return; }
+    const addedPlaneCount = sectionPlaneCount(state);
     const basePlanes = state.clippingPlanes || [];
     material.clippingPlanes = [
       ...basePlanes,
@@ -487,43 +465,85 @@ export const createSectionClippingBinding = (
       : state.clipShadows;
   };
 
-  const applyOwnerMaterials = (
-    object: MaterialOwner,
-    farExempt: boolean,
-  ) => {
-    const materials = ownerMaterials(object);
-    if (farExempt) {
-      materials.map(material => farExemptMaterials.add(material));
-    }
-    materials.map(applyMaterial);
+  // A material may be shared by several meshes. Restore it only when
+  // the last owner leaves the section or switches to another material.
+  const retain = (material: Material, farExempt: boolean) => {
+    const clippingPlanes = material.clippingPlanes;
+    const state = states.get(material) || {
+      users: 0,
+      farExemptUsers: 0,
+      clippingPlanes: clippingPlanes
+        ? clippingPlanes.filter(plane => !sectionPlanes.includes(plane))
+        : clippingPlanes,
+      clipShadows: material.clipShadows,
+    };
+    state.users++;
+    if (farExempt) { state.farExemptUsers++; }
+    states.set(material, state);
   };
 
-  const register = (object: Object3D, farExempt = false) => {
-    const objectExempt = !!object.userData[SECTION_CLIPPING_EXEMPT];
-    if (objectExempt) { return; }
-    const objectFarExempt = farExempt
-      || !!object.userData[SECTION_FAR_CLIPPING_EXEMPT];
-    const materials = ownerMaterials(object);
-    applyOwnerMaterials(object, objectFarExempt);
-    if (materials.length > 0 || "material" in object) {
-      const original = object.onBeforeRender;
-      const wrapper: BeforeRenderCallback = function (
-        this: Object3D,
-        ...args
-      ) {
-        applyOwnerMaterials(object, objectFarExempt);
-        original.apply(this, args);
-      };
+  const release = (material: Material, farExempt: boolean) => {
+    const state = states.get(material) as MaterialState;
+    if (farExempt) { state.farExemptUsers--; }
+    state.users--;
+    if (state.users) {
+      applyMaterial(material);
+    } else {
+      material.clippingPlanes = state.clippingPlanes;
+      material.clipShadows = state.clipShadows;
+      states.delete(material);
+    }
+  };
+
+  const unregister = (object: Object3D) => {
+    const cleanup = cleanups.get(object);
+    if (!cleanup) { return; }
+    cleanup();
+    cleanups.delete(object);
+    object.children.forEach(unregister);
+  };
+
+  const register = (object: MaterialOwner, farExempt = false) => {
+    if (object.userData[SECTION_CLIPPING_EXEMPT]) { return; }
+    const exempt = farExempt || !!object.userData[SECTION_FAR_CLIPPING_EXEMPT];
+    let tracked: Material[] = [];
+    const releaseMaterials = () => tracked.forEach(m => release(m, exempt));
+    const syncMaterials = () => {
+      const current = ownerMaterials(object);
+      if (current.length != tracked.length
+        || current.some((material, i) => material !== tracked[i])) {
+        releaseMaterials();
+        tracked = current.slice();
+        tracked.forEach(m => retain(m, exempt));
+      }
+      tracked.forEach(applyMaterial);
+    };
+    const original = object.onBeforeRender;
+    const wrapper: Object3D["onBeforeRender"] = function (
+      this: Object3D,
+      ...args
+    ) {
+      syncMaterials();
+      original.apply(this, args);
+    };
+    if ("material" in object) {
+      syncMaterials();
       object.onBeforeRender = wrapper;
-      beforeRenderCallbacks.set(object, { original, wrapper });
     }
-    const listener = (event: { child: Object3D }) =>
-      register(event.child, objectFarExempt);
-    object.addEventListener("childadded", listener);
-    listeners.set(object, listener);
-    object.children.map(child => register(child, objectFarExempt));
+    const added: ChildListener = event => register(event.child, exempt);
+    // Three.js reuses the parent childremoved event during nested removals.
+    // Listen on the object itself so cleanup always targets the right subtree.
+    const removed = () => unregister(object);
+    object.addEventListener("childadded", added);
+    if (object != root) { object.addEventListener("removed", removed); }
+    cleanups.set(object, () => {
+      object.removeEventListener("childadded", added);
+      object.removeEventListener("removed", removed);
+      if (object.onBeforeRender == wrapper) { object.onBeforeRender = original; }
+      releaseMaterials();
+    });
+    object.children.forEach(child => register(child, exempt));
   };
-
   register(root);
 
   return {
@@ -531,24 +551,7 @@ export const createSectionClippingBinding = (
       sectionPlanes = planes;
       states.forEach((_state, material) => applyMaterial(material));
     },
-    restore: () => {
-      listeners.forEach((listener, object) =>
-        object.removeEventListener("childadded", listener));
-      listeners.clear();
-      beforeRenderCallbacks.forEach(({ original, wrapper }, object) => {
-        if (object.onBeforeRender == wrapper) {
-          object.onBeforeRender = original;
-        }
-      });
-      beforeRenderCallbacks.clear();
-      states.forEach((state, material) => {
-        if (materialMatches(material, state, false)) { return; }
-        material.clippingPlanes = state.clippingPlanes;
-        material.clipShadows = state.clipShadows;
-      });
-      states.clear();
-      farExemptMaterials.clear();
-    },
+    restore: () => unregister(root),
   };
 };
 
