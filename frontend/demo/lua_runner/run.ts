@@ -46,7 +46,9 @@ const loadHelpers = (L: unknown) => {
     lauxlib.luaL_loadstring(L, helperBytecode);
     return;
   }
-  lauxlib.luaL_loadstring(L, to_luastring(LUA_HELPERS));
+  // The chunk name is serialized into the bytecode and every new Lua state.
+  const source = to_luastring(LUA_HELPERS);
+  lauxlib.luaL_loadbuffer(L, source, source.length, to_luastring("@helpers.lua"));
   const bytes: number[] = [];
   lua.lua_dump(L, (_: unknown, chunk: Uint8Array) => {
     for (const byte of chunk) { bytes.push(byte); }

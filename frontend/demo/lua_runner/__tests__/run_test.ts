@@ -8,6 +8,7 @@ import {
 } from "../../../__test_support__/fake_state/resources";
 import { store } from "../../../redux/store";
 import * as stubs from "../stubs";
+import * as toast from "../../../toast/toast";
 import { fakeState } from "../../../__test_support__/fake_state";
 
 describe("runLua()", () => {
@@ -189,6 +190,17 @@ describe("Lua return values", () => {
         actions: [{ type: "wait_ms", args: [100] }],
         returnValue: undefined,
       });
+  });
+
+  it("identifies the helper and line in a Lua error", () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(jest.fn());
+    try {
+      executeLua(0, "grid({})", []);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringMatching(/Lua call error: helpers\.lua:\d+:/));
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("binds helpers to each script's own globals and position", () => {
