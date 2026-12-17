@@ -86,6 +86,8 @@ describe("File()", () => {
   it.each([
     '<svg viewBox="0 0 16 16">',
     '<svg viewBox="0 0 50 50" fill="red">',
+    '<svg viewBox="0 0 50 50" fill-rule="evenodd">',
+    '<svg viewBox="0 0 50 50" opacity=".5">',
     '<svg viewBox="0 0 50 50"><style>path{fill:red}</style>',
   ])("rejects unsupported icon artwork: %s", header => {
     const dir = mkdtempSync(join(tmpdir(), "ui-icons-"));

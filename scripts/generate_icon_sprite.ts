@@ -3,6 +3,10 @@ import { Window } from "happy-dom";
 
 const iconDir = "public/app-resources/img/icons";
 const viewBox = "0 0 50 50";
+// The sprite replaces the root SVG, so it can only discard known metadata.
+const rootAttributes = new Set([
+  "version", "xmlns", "xmlns:xlink", "xml:space", "x", "y", "viewBox", "style",
+]);
 
 // Run bun scripts/generate_icon_sprite.ts after updating the UI icons.
 export const generateIconSprite = (dir = iconDir) => {
@@ -25,7 +29,7 @@ export const generateIconSprite = (dir = iconDir) => {
       const rootStyle = svg.getAttribute("style");
       if (svg.getAttribute("viewBox") != viewBox ||
         (rootStyle && rootStyle != `enable-background:new ${viewBox};`) ||
-        svg.matches("[fill], [stroke], [transform], [class]") ||
+        svg.getAttributeNames().some(attr => !rootAttributes.has(attr)) ||
         svg.querySelector("[class], [id], style") ||
         !svg.querySelector("path, circle")) {
         throw new Error(`Expected plain 50x50 artwork in ${name}`);
