@@ -430,6 +430,41 @@ describe("<ImageTexture />", () => {
     expect(getImageTextureKey(p)).not.toEqual(filtered);
   });
 
+  it("keeps the soil layer and restores photo order after highlighting", () => {
+    const p = fakeProps();
+    p.config.imgCenterX = 0;
+    p.config.imgCenterY = 0;
+    p.images = [1, 2, 3].map(id => {
+      const image = fakeImage();
+      image.body.id = id;
+      image.body.attachment_url = `/photos/${id}.jpg`;
+      image.body.meta.x = 1;
+      image.body.meta.y = 1;
+      return image;
+    });
+    const ap = fakeAddPlantProps();
+    ap.getConfigValue = key => key == "show_images" ? true : undefined;
+    const layer = (hoveredMapImage?: number) =>
+      <ImageTexture {...p} addPlantProps={{
+        ...ap, designer: { ...ap.designer, hoveredMapImage },
+      }} />;
+    const mesh = jest.spyOn(components, "Mesh");
+    const { rerender } = render(layer());
+    const target = document.querySelector(".render-texture");
+    const orders = () => mesh.mock.calls.map(([props]) => props.renderOrder);
+    expect(orders()).toEqual([-3, -2, -1]);
+    mesh.mockClear();
+    rerender(layer(2));
+    expect(orders()).toEqual([0]);
+    expect(screen.getByText("image-border")).toBeInTheDocument();
+    mesh.mockClear();
+    rerender(layer());
+    expect(orders()).toEqual([-2]);
+    expect(screen.queryByText("image-border")).toBeNull();
+    expect(document.querySelector(".render-texture")).toBe(target);
+    mesh.mockRestore();
+  });
+
   it("changes texture key when image processing finishes", () => {
     const p = fakeProps();
     const image = fakeImage();

@@ -151,7 +151,6 @@ const photoLayerKey = (props: ImageTextureProps) => {
     designer?.showCalibrationImages,
     designer?.showDetectionImages,
     designer?.showHeightImages,
-    designer?.hoveredMapImage,
   ].join(":");
 };
 
@@ -160,7 +159,9 @@ const imageTextureSettingFieldsEqual = (
   next: ImageTextureProps,
 ) =>
   prev.addPlantProps === next.addPlantProps
-  || (photoLayerKey(prev) === photoLayerKey(next)
+  || (prev.addPlantProps?.designer.hoveredMapImage
+    === next.addPlantProps?.designer.hoveredMapImage
+    && photoLayerKey(prev) === photoLayerKey(next)
     && IMAGE_TEXTURE_SETTING_FIELDS.every(field =>
       prev.addPlantProps?.getConfigValue(field)
       === next.addPlantProps?.getConfigValue(field)));
@@ -277,6 +278,9 @@ const ImageTextureBase = (props: ImageTextureProps) => {
       });
       return splitFilteredImages(filteredImages);
     });
+  // Remounting a formerly highlighted photo must preserve its stacking order.
+  const photoOrder = React.useMemo(() =>
+    new Map(images?.map((image, index) => [image.uuid, -index - 1])), [images]);
   const highlightActive = lastImageArray[0]?.highlighted;
   const commonProps = { width, height, bedWallThickness };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
@@ -302,7 +306,7 @@ const ImageTextureBase = (props: ImageTextureProps) => {
         map={props.config.surfaceDebug == SurfaceDebugOption.blank
           ? undefined
           : soilTexture} />
-      <Images {...props} images={imageArray} />
+      <Images {...props} images={imageArray} order={photoOrder} />
     </PlaneWrapper>
     {highlightActive &&
       <PlaneWrapper {...commonProps} z={2}>
@@ -330,6 +334,7 @@ export const ImageTexture = React.memo(ImageTextureBase, imageTexturePropsEqual)
 
 interface ImagesProps extends BaseProps {
   images: TaggedImagePlus[];
+  order?: ReadonlyMap<string, number>;
 }
 
 const Images = (props: ImagesProps) => {
@@ -341,6 +346,7 @@ const Images = (props: ImagesProps) => {
           <ErrorBoundary fallback={<></>}>
             <ImageWrapper
               image={image}
+              renderOrder={props.order?.get(image.uuid) ?? 0}
               x={x}
               y={y}
               z={props.z}
@@ -356,6 +362,7 @@ const Images = (props: ImagesProps) => {
 
 interface ImageWrapperProps {
   image: TaggedImagePlus;
+  renderOrder: number;
   x: number;
   y: number;
   z: number;
@@ -402,6 +409,7 @@ const imageWrapperPropsEqual = (
 ) =>
   !usesDemoSoilTexture(prev.image)
   && !usesDemoSoilTexture(next.image)
+  && prev.renderOrder === next.renderOrder
   && prev.x === next.x
   && prev.y === next.y
   && prev.z === next.z
@@ -547,13 +555,14 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
             depthTest={true} />
         </Decal>}
       {config.lightsDebug
-        ? <Decal name={"image"} debug={true}
+        ? <Decal name={"image"} debug={true} renderOrder={props.renderOrder}
           position={position}
           rotation={[0, 0, rotation]}
           scale={[imageWidth, imageHeight, 1000]}>
           {material}
         </Decal>
         : <Mesh name={"image"} geometry={PHOTO_PLANE}
+          renderOrder={props.renderOrder}
           position={position}
           rotation={[0, 0, rotation]}
           scale={[imageWidth, imageHeight, 1]}>
