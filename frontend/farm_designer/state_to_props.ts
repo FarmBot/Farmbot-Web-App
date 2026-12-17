@@ -62,9 +62,17 @@ const memoizeLast = <Args extends unknown[], Result>(
     if (lastArgs && args.every((arg, index) => arg === lastArgs?.[index])) {
       return lastResult;
     }
+    const result = fn(...args);
     lastArgs = args;
-    lastResult = fn(...args);
-    return lastResult;
+    // A new log changes the index without changing the selected garden data.
+    const previous = lastResult;
+    if (Array.isArray(result) && Array.isArray(previous)
+      && result.length == previous.length
+      && result.every((item, i) => item === previous[i])) {
+      return previous;
+    }
+    lastResult = result;
+    return result;
   };
 };
 

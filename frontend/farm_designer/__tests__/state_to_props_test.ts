@@ -4,6 +4,7 @@ import {
   buildResourceIndex, fakeDevice,
 } from "../../__test_support__/resource_index_builder";
 import {
+  fakeLog,
   fakePlant,
   fakePlantTemplate,
   fakeSavedGarden,
@@ -17,6 +18,8 @@ import {
   fakePeripheral,
   fakeSequence,
 } from "../../__test_support__/fake_state/resources";
+import { resourceReducer } from "../../resources/reducer";
+import { Actions } from "../../constants";
 import { generateUuid } from "../../resources/util";
 
 describe("mapStateToProps()", () => {
@@ -31,6 +34,28 @@ describe("mapStateToProps()", () => {
     };
     expect(mapStateToProps(state).hoveredPlant).toBeFalsy();
     expect(mapStateToProps(state).resources).toBe(state.resources.index);
+  });
+
+  it("keeps garden lists stable as logs arrive and reflects plant edits", () => {
+    const state = fakeState();
+    const plant = fakePlant();
+    state.resources = buildResourceIndex([fakeDevice(), plant, fakeWeed()]);
+    const first = mapStateToProps(state);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.INIT_RESOURCE, payload: fakeLog(),
+    });
+    const next = mapStateToProps(state);
+    expect(next.logs).toHaveLength(1);
+    expect(next.plants).toBe(first.plants);
+    expect(next.weeds).toBe(first.weeds);
+    expect(next.allPoints).toBe(first.allPoints);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: { ...plant, body: { ...plant.body, x: 515 } },
+    });
+    const moved = mapStateToProps(state);
+    expect(moved.plants[0].body.x).toEqual(515);
+    expect(moved.weeds).toBe(first.weeds);
   });
 
   it("reuses resource array props across bot-only updates", () => {
