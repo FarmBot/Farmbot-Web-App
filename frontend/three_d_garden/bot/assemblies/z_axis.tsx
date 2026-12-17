@@ -288,8 +288,11 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
       onHoverObject={props.onHoverObject}
       version={version}
       zGantryOffset={zGantryOffset} />}
-    {props.trailReady && trail
-      ? <Trail
+    {utmComponent}
+    {/* Drei rebuilds the trail material when its children change.
+        The target already follows the tool mount. */}
+    {props.trailReady && trail &&
+      <Trail
         target={props.trailTarget}
         width={perspective ? 500 : 0.1}
         attenuation={t => Math.pow(t, 3)}
@@ -298,10 +301,7 @@ const ZAxisAssemblyBase = (props: ZAxisAssemblyProps) => {
         decay={0.5}
         local={false}
         stride={0}
-        interval={1}>
-        {utmComponent}
-      </Trail>
-      : utmComponent}
+        interval={1} />}
   </Group>;
 };
 

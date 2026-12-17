@@ -45,6 +45,23 @@ describe("<ZAxisAssembly />", () => {
     expect(utm).toHaveAttribute("scale", "1000");
   });
 
+  it("keeps the tool mount in place while the trail toggles", () => {
+    const p = fakeProps();
+    p.config.trail = true;
+    const { container, rerender } = render(<ZAxisAssembly {...p} />);
+    const findUtm = () => container.querySelector("[name='UTM']");
+    const utm = findUtm();
+    expect(utm).toBeTruthy();
+    expect(container.querySelector(".trail")).toBeNull();
+    rerender(<ZAxisAssembly {...p} trailReady={true} />);
+    expect(container.querySelector(".trail")).toBeTruthy();
+    expect(findUtm()).toBe(utm);
+    rerender(<ZAxisAssembly {...p} trailReady={true}
+      config={{ ...p.config, trail: false }} />);
+    expect(container.querySelector(".trail")).toBeNull();
+    expect(findUtm()).toBe(utm);
+  });
+
   it.each(["v1.3", "v1.7", "v1.8", "v1.9"])(
     "uses gold-barb materials for %s and v1.2", kitVersion => {
       const p = fakeProps();

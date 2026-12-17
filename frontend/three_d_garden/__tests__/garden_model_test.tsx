@@ -3392,7 +3392,7 @@ describe("<GardenModel />", () => {
     });
   });
 
-  it("closes only the scene object editor when editing from a popup", () => {
+  it("closes only the scene object editor when editing from a popup", async () => {
     location.pathname = Path.mock(Path.sceneObjects(1));
     restoreActualReactState();
     const useFrameSpy = jest.spyOn(threeFiber, "useFrame")
@@ -3404,6 +3404,8 @@ describe("<GardenModel />", () => {
     const p = fakeProps();
     p.sceneObjects = [sceneObject];
     const wrapper = createWrapper(p);
+    await waitFor(() =>
+      expect(wrapper.root.findAllByType(SceneObjects)).toHaveLength(1));
     const sceneObjects = () => wrapper.root.findByType(SceneObjects);
     const selectionLayer = () =>
       wrapper.root.findByType(ThreeDObjectSelectionLayer);
