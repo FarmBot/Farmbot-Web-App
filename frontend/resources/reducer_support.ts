@@ -6,7 +6,7 @@ import { photosReducer as photos } from "../photos/reducer";
 import { farmwareReducer as farmware } from "../farmware/reducer";
 import { regimensReducer as regimens } from "../regimens/reducer";
 import { sequenceReducer as sequences } from "../sequences/reducer";
-import { RestResources, ResourceIndex, TaggedPointGroup } from "./interfaces";
+import { RestResources, ResourceIndex } from "./interfaces";
 import { isTaggedResource } from "./tagged_resources";
 import { arrayWrap, arrayUnwrap } from "./util";
 import {
@@ -218,8 +218,12 @@ function reindexAllFarmEventUsage(i: ResourceIndex) {
 }
 
 const reindexAllPointGroups = (i: ResourceIndex) => {
-  selectAllPointGroups(i).map((pg: TaggedPointGroup) => pg.body.member_count =
-    pointsSelectedByGroup(pg, selectAllActivePoints(i)).length);
+  const groups = selectAllPointGroups(i);
+  if (!groups.length) { return; }
+  const points = selectAllActivePoints(i);
+  groups.forEach(group => {
+    group.body.member_count = pointsSelectedByGroup(group, points).length;
+  });
 };
 
 const reindexAllPoints = (i: ResourceIndex) => {

@@ -1,50 +1,53 @@
-import { every, get, uniq, gt, lt, isNumber, isEqual } from "lodash";
+import { get, uniq, gt, lt, isNumber, isEqual } from "lodash";
 import { TaggedPoint, TaggedPointGroup } from "farmbot";
 import moment from "moment";
 import { PointGroupCriteria, DEFAULT_CRITERIA } from "./interfaces";
-
-/** Check if a string or number criteria field is empty. */
-const eqCriteriaEmpty =
-  (eqCriteria: Record<string, (string | number)[] | undefined>) =>
-    every(Object.values(eqCriteria).map(values => !values?.length));
 
 /** Check if day criteria field is unset. */
 export const dayCriteriaEmpty =
   (dayCriteria: { op: ">" | "<", days_ago: number }) =>
     isEqual(dayCriteria, { op: "<", days_ago: 0 });
 
-/** Check if a point matches the criteria in the provided category. */
-const checkCriteria =
-  (criteria: PointGroupCriteria, now: moment.Moment) =>
-    (point: TaggedPoint, criteriaKey: keyof PointGroupCriteria) => {
-      switch (criteriaKey) {
-        case "string_eq":
-        case "number_eq":
-          return every(Object.entries(criteria[criteriaKey])
-            .map(([k, values]: [string, (string | number)[]]) =>
-              values?.includes(get(point.body, k) as string | number)))
-            || eqCriteriaEmpty(criteria[criteriaKey]);
-        case "number_gt":
-        case "number_lt":
-          const compare = { number_gt: gt, number_lt: lt };
-          return every(Object.entries(criteria[criteriaKey])
-            .map(([key, value]) => isNumber(value) &&
-              compare[criteriaKey](get(point.body, key), value)));
-        case "day":
-          if (dayCriteriaEmpty(criteria.day)) { return true; }
-          const maybePointDate = point.body.pointer_type == "Plant"
-            ? point.body.planted_at
-            : point.body.created_at;
-          if (!maybePointDate) { return false; }
-          const pointDate = moment(maybePointDate);
-          const compareDate = moment(now)
-            .subtract(criteria.day.days_ago, "days");
-          const matchesDays = criteria.day.op == "<"
-            ? pointDate.isAfter(compareDate)
-            : pointDate.isBefore(compareDate);
-          return matchesDays;
-      }
-    };
+type PointCheck = (point: TaggedPoint) => boolean;
+
+/** Prepare each field once for all points in the garden. */
+const criteriaChecks = (
+  criteria: PointGroupCriteria,
+  key: keyof PointGroupCriteria,
+  now: moment.Moment,
+): PointCheck[] => {
+  switch (key) {
+    case "string_eq":
+    case "number_eq": {
+      const fields: [string, (string | number)[] | undefined][] =
+        Object.entries(criteria[key]);
+      if (fields.every(([, values]) => !values?.length)) { return []; }
+      return fields.map(([field, values]) =>
+        point => !!values?.includes(get(point.body, field) as string | number));
+    }
+    case "number_gt":
+    case "number_lt": {
+      const compare = key == "number_gt" ? gt : lt;
+      return Object.entries(criteria[key]).map(([field, value]) =>
+        point => isNumber(value) && compare(get(point.body, field), value));
+    }
+    case "day": {
+      if (dayCriteriaEmpty(criteria.day)) { return []; }
+      const cutoff = moment(now).subtract(criteria.day.days_ago, "days");
+      return [point => {
+        const date = point.body.pointer_type == "Plant"
+          ? point.body.planted_at
+          : point.body.created_at;
+        if (!date) { return false; }
+        return criteria.day.op == "<"
+          ? moment(date).isAfter(cutoff)
+          : moment(date).isBefore(cutoff);
+      }];
+    }
+    default:
+      return [() => false];
+  }
+};
 
 /** Check if a point matches all criteria provided. */
 export const selectPointsByCriteria = (
@@ -53,10 +56,9 @@ export const selectPointsByCriteria = (
   now = moment(),
 ): TaggedPoint[] => {
   if (isEqual(criteria, DEFAULT_CRITERIA)) { return []; }
-  const check = checkCriteria(criteria, now);
-  return allPoints.filter(point =>
-    every(Object.keys(criteria).map(key =>
-      check(point, key as keyof PointGroupCriteria))));
+  const checks = Object.keys(criteria).flatMap(key =>
+    criteriaChecks(criteria, key as keyof PointGroupCriteria, now));
+  return allPoints.filter(point => checks.every(check => check(point)));
 };
 
 /** Return all points selected by group manual additions and criteria. */
