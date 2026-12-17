@@ -1,5 +1,6 @@
 import React from "react";
 import { Center, Text3D } from "@react-three/drei";
+import { MeshBasicMaterial as ThreeMeshBasicMaterial } from "three";
 import { ThreeElements } from "@react-three/fiber";
 import { ASSETS, RenderOrder } from "../constants";
 import { MeshBasicMaterial } from "../components";
@@ -45,25 +46,47 @@ export const textPropsEqual = (prev: TextProps, next: TextProps) =>
   sameVector(prev.position, next.position) &&
   sameVector(prev.rotation, next.rotation);
 
+const LabelMaterialContext =
+  React.createContext<ThreeMeshBasicMaterial | undefined>(undefined);
+
+// Keep the shader alive while the pointer moves between labels.
+export const SharedLabelMaterial = (props: { children: React.ReactNode }) => {
+  const [material] = React.useState(() => new ThreeMeshBasicMaterial());
+  React.useEffect(() => () => material.dispose(), [material]);
+  return <LabelMaterialContext.Provider value={material}>
+    {props.children}
+  </LabelMaterialContext.Provider>;
+};
+
 const TextBase = (props: TextProps) => {
+  const shared = React.useContext(LabelMaterialContext);
+  const material = props.color == "white"
+    && props.depthTest === undefined
+    && props.depthWrite === undefined
+    && props.transparent === undefined
+    && props.opacity === undefined
+    ? shared
+    : undefined;
   return <Center
     name={props.name}
     visible={props.visible}
     renderOrder={props.renderOrder}
     position={props.position}>
     <Text3D
+      material={material}
       font={ASSETS.fonts.cabinBold}
       size={props.fontSize}
       height={props.thickness || 0.01}
       rotation={props.rotation}
       raycast={props.raycast}>
       {props.children}
-      <MeshBasicMaterial
-        color={props.color}
-        depthTest={props.depthTest}
-        depthWrite={props.depthWrite}
-        transparent={props.transparent ?? props.opacity !== undefined}
-        opacity={props.opacity} />
+      {!material &&
+        <MeshBasicMaterial
+          color={props.color}
+          depthTest={props.depthTest}
+          depthWrite={props.depthWrite}
+          transparent={props.transparent ?? props.opacity !== undefined}
+          opacity={props.opacity} />}
     </Text3D>
   </Center>;
 };

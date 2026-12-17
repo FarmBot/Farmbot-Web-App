@@ -1,6 +1,8 @@
 import React from "react";
 import { render } from "@testing-library/react";
-import { Text, textPropsEqual, TextProps } from "../text";
+import * as drei from "@react-three/drei";
+import { MeshBasicMaterial } from "three";
+import { SharedLabelMaterial, Text, textPropsEqual, TextProps } from "../text";
 import {
   createRenderer, unmountRenderer,
 } from "../../../__test_support__/test_renderer";
@@ -33,6 +35,38 @@ describe("<Text />", () => {
     expect(material.props.depthWrite).toEqual(false);
     expect(text.props.raycast).toBe(noControlRaycast);
     unmountRenderer(foreground);
+  });
+
+  it("keeps a white label material between hovers until its layer unmounts", () => {
+    const text = jest.spyOn(drei, "Text3D");
+    const current = () => text.mock.calls[text.mock.calls.length - 1][0].material;
+    const label = (props: Partial<TextProps>) =>
+      <SharedLabelMaterial>
+        <Text {...fakeProps()} color={"white"} {...props} />
+      </SharedLabelMaterial>;
+    const { rerender, unmount } = render(label({ children: "Beet" }));
+    const material = current() as MeshBasicMaterial;
+    expect(material.color.getHexString()).toEqual("ffffff");
+    const dispose = jest.fn();
+    material.addEventListener("dispose", dispose);
+    const other = render(label({ children: "Weed" }));
+    expect(current()).toBeInstanceOf(MeshBasicMaterial);
+    expect(current()).not.toBe(material);
+    other.unmount();
+    rerender(<SharedLabelMaterial>{undefined}</SharedLabelMaterial>);
+    rerender(label({ children: "Carrot" }));
+    expect(current()).toBe(material);
+    [
+      { color: "blue" }, { transparent: true }, { opacity: 0.4 },
+      { depthTest: false }, { depthWrite: false },
+    ].forEach(style => {
+      rerender(label(style));
+      expect(current()).toBeUndefined();
+    });
+    expect(dispose).not.toHaveBeenCalled();
+    unmount();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    text.mockRestore();
   });
 
   it("compares rendered text inputs", () => {

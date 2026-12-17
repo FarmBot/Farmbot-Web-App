@@ -5,7 +5,7 @@ import React from "react";
 import { SPREAD_LEVELS } from "../garden/geometry_detail";
 import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
-  OrbitControls, PerspectiveCamera, useGLTF, useTexture,
+  OrbitControls, PerspectiveCamera, Text3D, useGLTF, useTexture,
 } from "@react-three/drei";
 import * as threeFiber from "@react-three/fiber";
 import * as reactSpring from "@react-spring/three";
@@ -3531,10 +3531,20 @@ describe("<GardenModel />", () => {
     });
     actRenderer(() => setHoverLabel({ kind: "weed", id: 1 }));
     expect(hasText("Weed label")).toBeTruthy();
+    const material = (label: string) => wrapper.root.findAllByType(Text3D)
+      .find(node => React.Children.toArray(node.props.children as React.ReactNode)
+        .includes(label))
+      ?.props.material;
+    const white = material("Weed label");
+    expect(white.color.getHexString()).toEqual("ffffff");
+    actRenderer(() => setHoverLabel(undefined));
+    expect(hasText("Weed label")).toBeFalsy();
     actRenderer(() => setHoverLabel({ kind: "point", id: 2 }));
     expect(hasText("Point label")).toBeTruthy();
+    expect(material("Point label")).toBe(white);
     actRenderer(() => setHoverLabel({ kind: "slot", id: 3 }));
     expect(hasText("Tool label")).toBeTruthy();
+    expect(material("Tool label")).toBe(white);
     actRenderer(() => setHoverLabel({ kind: "weed", id: 999 }));
     expect(hasText("Weed label")).toBeFalsy();
     actRenderer(() => setHoverLabel({ kind: "camera", id: 0 }));

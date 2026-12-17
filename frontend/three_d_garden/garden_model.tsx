@@ -138,7 +138,7 @@ import { clickWasDragged } from "./click_event";
 import { clickMapPlant, selectPoint } from "../farm_designer/map/actions";
 import { POINTER_TYPES } from "../point_groups/criteria/interfaces";
 import { pointsSelectedByGroup } from "../point_groups/criteria/apply";
-import { Text } from "./elements";
+import { SharedLabelMaterial, Text } from "./elements";
 import {
   getToolSlotRenderPosition,
 } from "./bot/components/tool_slot_position";
@@ -1285,11 +1285,13 @@ const StaticGardenLayersBase = (props: StaticGardenLayersProps) => {
           distance={200}
           animateExit={true}
           hideAfterExit={true}>
-          <FocusVisibilityGroup
-            name={"plant-labels"}
-            visible={plantsVisible && !activeFocus}>
-            {plantLabelNodes}
-          </FocusVisibilityGroup>
+          <SharedLabelMaterial>
+            <FocusVisibilityGroup
+              name={"plant-labels"}
+              visible={plantsVisible && !activeFocus}>
+              {plantLabelNodes}
+            </FocusVisibilityGroup>
+          </SharedLabelMaterial>
           <FocusVisibilityGroup name={"plants"}
             visible={true}
             keepMounted={true}
@@ -4381,7 +4383,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           sceneObjectPreview={addingSceneObject
             ? sceneObjectPlacement.preview
             : undefined} />
-        {objectHoverLabelNode}
+        <SharedLabelMaterial>{objectHoverLabelNode}</SharedLabelMaterial>
         {gridHoverEnabled &&
           <GridHoverTarget
             areaSelectionMode={areaSelectionMode}
