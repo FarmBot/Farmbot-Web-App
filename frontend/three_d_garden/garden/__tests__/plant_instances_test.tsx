@@ -638,6 +638,7 @@ describe("<PlantInstances />", () => {
     const state = { camera: { quaternion: new Quaternion() } };
     frameFn(state);
     setMatrixAt.mockClear();
+    state.camera.quaternion.set(0, 0, 1e-12, 1);
     frameFn(state);
     expect(setMatrixAt).not.toHaveBeenCalled();
     frameFn({

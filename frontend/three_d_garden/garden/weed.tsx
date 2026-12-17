@@ -290,7 +290,7 @@ const WeedIconInstances = (props: WeedIconInstancesProps) => {
     const mesh = instancedRef.current;
     if (!mesh || visible === false) { return; }
     const changed = previous.current !== weedInstances;
-    if (!changed && rotation.equals(camera.quaternion)) { return; }
+    if (!changed && rotation.angleTo(camera.quaternion) <= 1e-6) { return; }
     rotation.copy(camera.quaternion);
     weedInstances.forEach((weed, index) => {
       const [x, y, z] = weed.position;

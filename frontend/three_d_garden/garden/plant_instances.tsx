@@ -203,7 +203,7 @@ const usePlantIconFrame = (props: UsePlantIconFrameProps) => {
       ? getSeasonAnimationElapsed(config.animateSeasons, startTimeRef)
       : undefined;
     const seasonAnimating = seasonT != undefined;
-    const cameraChanged = !rotation.equals(state.camera.quaternion);
+    const cameraChanged = rotation.angleTo(state.camera.quaternion) > 1e-6;
     let sunFactor = calcSunI(config.sunInclination);
     if (seasonAnimating) {
       const date = getAnimatedSeasonDate(config.plants, seasonT);

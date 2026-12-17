@@ -330,9 +330,15 @@ describe("<Weed />", () => {
     expect(icon.instanceMatrix.needsUpdate).toBe(true);
     expect(icon.boundingSphere).toBeNull();
     expect(radii.map(mesh => mesh.count)).toEqual([1, 0, 0, 0]);
+    icon.setMatrixAt.mockClear();
+    camera.rotateX(6e-7);
+    draw();
+    expect(icon.setMatrixAt).not.toHaveBeenCalled();
+    camera.rotateX(6e-7);
     camera.zoom = 30;
     camera.updateProjectionMatrix();
     draw();
+    expect(icon.setMatrixAt).toHaveBeenCalled();
     expect(radii.map(mesh => mesh.count)).toEqual([0, 0, 0, 1]);
     expect(radii[3].setMatrixAt.mock.calls[0][1].elements[0]).toEqual(50);
   });

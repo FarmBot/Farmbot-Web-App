@@ -36,8 +36,11 @@ export const createSpreadLod = () => {
     worldScale = root.matrixWorld.getMaxScaleOnAxis();
     const nextScale = height * projection[5] * worldScale;
     const nextPerspective = projection[11] != 0;
+    // Ignore floating-point drift from OrbitControls at rest. Compare with
+    // the last rendered view so intentional slow movement accumulates.
     if (!dirty && nextScale == scale && perspective == nextPerspective
-      && view.equals(next)) { return false; }
+      && view.elements.every((value, i) =>
+        Math.abs(value - next.elements[i]) < 1e-8)) { return false; }
     scale = nextScale;
     perspective = nextPerspective;
     view.copy(next);

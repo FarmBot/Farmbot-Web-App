@@ -38,6 +38,7 @@ describe("spread detail", () => {
     expect(batch.count).toEqual(2);
     expect(batch.instanceMatrix.version).toEqual(1);
     expect(batch.instanceColor?.version).toEqual(1);
+    camera.position.z += 2e-10;
     expect(lod.begin(camera, 800, false)).toBe(false);
     expect(batch.count).toEqual(2);
 
