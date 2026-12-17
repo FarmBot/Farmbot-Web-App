@@ -511,9 +511,11 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
       config, props.x, props.y, props.xOffset, props.yOffset, props.z);
     const imageWidth = crop?.width || width;
     const imageHeight = crop?.height || height;
+    // A flat photo can only show one face, even with a mirrored camera.
     const material = <MeshBasicMaterial
       map={map}
       side={DoubleSide}
+      forceSinglePass={true}
       alphaMap={crop?.circle ? CIRCLE_CROP_MASK : undefined}
       transparent={true}
       clippingPlanes={clippingPlanes}

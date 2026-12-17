@@ -17,7 +17,7 @@ import {
 } from "../../../__test_support__/fake_state/resources";
 import { fakeAddPlantProps } from "../../../__test_support__/fake_props";
 import * as mustBeOnline from "../../../devices/must_be_online";
-import { PlaneGeometry, Texture, Vector3 } from "three";
+import { DoubleSide, PlaneGeometry, Texture, Vector3 } from "three";
 import { soilSurfaceExtents } from "../../triangles";
 import * as components from "../../components";
 
@@ -103,10 +103,14 @@ describe("<ImageTexture />", () => {
     useTextureMock.mockImplementationOnce(() => new Texture());
     useTextureMock.mockImplementationOnce(() => texture);
 
+    const material = jest.spyOn(components, "MeshBasicMaterial");
     render(<ImageTexture {...p} />);
 
     expect(cloneTexture).toHaveBeenCalledTimes(1);
     const cropped = cloneTexture.mock.results[0].value as Texture;
+    const photo = material.mock.calls.find(([props]) => props.map == cropped);
+    material.mockRestore();
+    expect(photo?.[0]).toMatchObject({ side: DoubleSide, forceSinglePass: true });
     expect(cropped.repeat.x).toBeLessThan(1);
     expect(cropped.offset.x).toBeGreaterThan(0);
     expect(texture.repeat.toArray()).toEqual([1, 1]);
