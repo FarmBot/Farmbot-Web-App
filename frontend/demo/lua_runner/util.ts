@@ -1,6 +1,6 @@
 import { lua, to_jsstring, to_luastring } from "fengari-web";
 import { Action } from "./interfaces";
-import { RpcRequestBodyItem } from "farmbot";
+import { RpcRequestBodyItem, WritePin } from "farmbot";
 import { maybeFindPeripheralById } from "../../resources/selectors_by_id";
 import { store } from "../../redux/store";
 import {
@@ -116,6 +116,16 @@ export const jsToLua = (L: unknown, value: unknown): void => {
   }
 };
 
+export const writePinAction = (args: WritePin["args"]): Action | undefined => {
+  const pin = typeof args.pin_number == "object"
+    ? maybeFindPeripheralById(
+      store.getState().resources.index, args.pin_number.args.pin_id)?.body.pin
+    : args.pin_number;
+  if (pin === undefined) { return undefined; }
+  const mode = args.pin_mode ? "analog" : "digital";
+  return { type: "write_pin", args: [pin, mode, args.pin_value] };
+};
+
 // eslint-disable-next-line complexity
 export const csToLua = (command: RpcRequestBodyItem): string => {
   const { kind, args, body } = command;
@@ -155,17 +165,10 @@ export const csToLua = (command: RpcRequestBodyItem): string => {
       const jsonString = JSON.stringify(JSON.stringify(body || []));
       return `_move(${jsonString})`;
     case "write_pin":
-      if (typeof args.pin_number == "object") {
-        const namedPin = maybeFindPeripheralById(
-          store.getState().resources.index,
-          args.pin_number.args.pin_id);
-        if (!namedPin) { return ""; }
-        const mode = args.pin_mode ? "analog" : "digital";
-        return `write_pin(${namedPin.body.pin}, "${mode}", ${args.pin_value})`;
-      }
-      const pin = args.pin_number;
-      const mode = args.pin_mode ? "analog" : "digital";
-      return `write_pin(${pin}, "${mode}", ${args.pin_value})`;
+      const action = writePinAction(args);
+      if (!action) { return ""; }
+      const [pin, mode, value] = action.args;
+      return `write_pin(${pin}, "${mode}", ${value})`;
     case "toggle_pin":
       return `toggle_pin(${args.pin_number})`;
     case "lua":

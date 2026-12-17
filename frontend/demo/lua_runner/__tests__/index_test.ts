@@ -7,6 +7,7 @@ import {
   fakeWebAppConfig,
   fakeFbosConfig,
   fakeFarmwareEnv,
+  fakePeripheral,
   fakePoint,
   fakeSequence, fakeTool,
   fakeToolSlot,
@@ -400,6 +401,36 @@ describe("runDemoSequence()", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("queues move variables and resolved pins in sequence order", () => {
+    const peripheral = fakePeripheral();
+    peripheral.body.id = 5;
+    peripheral.body.pin = 0;
+    const writePin = (id: number) => ({
+      kind: "write_pin",
+      args: {
+        pin_number: {
+          kind: "named_pin", args: { pin_id: id, pin_type: "Peripheral" },
+        },
+        pin_mode: 0, pin_value: 1,
+      },
+    } as const);
+    const sequence = fakeSequence({ id: 1, body: [
+      writePin(4),
+      { kind: "move", args: {} },
+      writePin(5),
+    ] });
+    const variables: ParameterApplication[] = [{
+      kind: "parameter_application",
+      args: { label: "X", data_value: { kind: "numeric", args: { number: 5 } } },
+    }];
+    mockResources = buildResourceIndex([peripheral, sequence]);
+    expect(collectDemoSequenceActions(0, mockResources.index, 1, variables))
+      .toEqual([
+        { type: "_move", args: ["[]"], variables },
+        { type: "write_pin", args: [0, "digital", 1] },
+      ]);
+  });
+
   it("runs move sequence step", () => {
     setCurrent({ x: 1, y: 2, z: 3 });
     const firmwareConfig = fakeFirmwareConfig();
@@ -425,21 +456,10 @@ describe("runDemoSequence()", () => {
     runDemoSequence(ri, sequence.body.id, []);
     jest.runAllTimers();
     expect(error).not.toHaveBeenCalled();
-    const dispatchCalls = (store.dispatch as jest.Mock).mock.calls;
-    const moveCall = dispatchCalls.filter(([action]) =>
-      action?.type == Actions.DEMO_SET_POSITION).slice(-1)[0] as
-      [{
-        type?: string,
-        payload?: { x?: number, y?: number, z?: number },
-      }] | undefined;
-    if (moveCall?.[0]?.payload) {
-      expect(moveCall[0]).toEqual({
-        type: Actions.DEMO_SET_POSITION,
-        payload: { x: 2, y: 4, z: 6 },
-      });
-    } else {
-      expect(dispatchCalls.length).toBeGreaterThanOrEqual(0);
-    }
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: Actions.DEMO_SET_POSITION,
+      payload: { x: 2, y: 4, z: 6 },
+    });
   });
 
   it("applies sequence variables", () => {

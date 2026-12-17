@@ -7,7 +7,7 @@ import {
   getPositionAfterActions, runActions, syncCurrentFromBotPosition,
 } from "./actions";
 import { Action, XyzNumber } from "./interfaces";
-import { csToLua } from "./util";
+import { csToLua, writePinAction } from "./util";
 import { error } from "../../toast/toast";
 import { getGroupPoints } from "./stubs";
 
@@ -103,6 +103,17 @@ export const collectDemoSequenceActions = (
   (sequence.body.body as SequenceBodyItem[]).forEach(step => {
     // Built-in commands just queue actions. Only Lua and nested sequences
     // need the predicted position and pins during collection.
+    if (step.kind == "move") {
+      actions.push({
+        type: "_move", args: [JSON.stringify(step.body || [])], variables,
+      });
+      return;
+    }
+    if (step.kind == "write_pin") {
+      const action = writePinAction(step.args);
+      if (action) { actions.push(action); }
+      return;
+    }
     if (step.kind != "execute" && step.kind != "lua") {
       actions.push(...runLua(depth, csToLua(step), variables));
       return;
