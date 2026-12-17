@@ -187,7 +187,9 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
         </HighlightProvider>
         <ModelEdges batchScene={false} />
         <PanelCameraController store={props.panelCameraStore} />
-        {toolPreview && <ToolScenePreviewRenderer bridge={toolPreview} />}
+        {toolPreview && <ToolScenePreviewRenderer bridge={toolPreview}
+          animated={!!(props.config.waterFlow || props.config.rotary
+            || props.config.vacuum)} />}
       </Canvas>
     </div>
     {props.config.viewCube &&

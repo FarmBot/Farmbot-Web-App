@@ -9,6 +9,7 @@ import { INITIAL, INITIAL_POSITION } from "../config";
 import { clone } from "lodash";
 import { fakeAddPlantProps } from "../../__test_support__/fake_props";
 import { createPanelCameraStore } from "../panel_camera";
+import * as preview from "../tool_scene_preview";
 import { filterSectionIntersections } from "../section";
 import { Actions } from "../../constants";
 import { bot } from "../../__test_support__/fake_state/bot";
@@ -109,6 +110,21 @@ describe("<ThreeDGarden />", () => {
       }),
       undefined,
     );
+  });
+
+  it.each([
+    [{}, false],
+    [{ waterFlow: true }, true],
+    [{ rotary: -1 }, true],
+    [{ vacuum: true }, true],
+  ] as const)("updates tool previews for %o", (config, animated) => {
+    const renderer = jest.spyOn(preview, "ToolScenePreviewRenderer");
+    const p = fakeProps();
+    const bridge = {};
+    render(<preview.ToolScenePreviewContext.Provider value={bridge}>
+      <ThreeDGarden {...p} config={{ ...p.config, ...config }} />
+    </preview.ToolScenePreviewContext.Provider>);
+    expect(renderer).toHaveBeenCalledWith({ bridge, animated }, undefined);
   });
 
   it("disables canvas shadows in low-detail mode", () => {

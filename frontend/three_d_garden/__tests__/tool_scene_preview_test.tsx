@@ -88,7 +88,8 @@ describe("tool scene preview", () => {
     const renderOutput = jest.spyOn(OutputPass.prototype, "render")
       .mockImplementation(jest.fn());
     const bridge: ToolScenePreviewBridge = { current: { subject: 7, canvas } };
-    const { unmount } = render(<ToolScenePreviewRenderer bridge={bridge} />);
+    const { unmount, rerender } = render(
+      <ToolScenePreviewRenderer bridge={bridge} />);
     const draw = subscribe.mock.calls[0][0];
     jest.spyOn(canvas, "getBoundingClientRect")
       .mockReturnValue(new DOMRect(0, 20, 400, 200));
@@ -160,6 +161,10 @@ describe("tool scene preview", () => {
     expect(selectionRing.visible).toBe(true);
     expect(hiddenCrosshair.visible).toBe(false);
 
+    now.mockReturnValue(105);
+    draw(state, 1 / 120);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+
     const startX = camera.position.x;
     slot.position.x += 60;
     now.mockReturnValue(100 + 1000 / 120);
@@ -170,6 +175,29 @@ describe("tool scene preview", () => {
     gl.getRenderTarget.mockReturnValueOnce(target);
     draw(state, 1 / 120);
     expect(ctx.drawImage).toHaveBeenCalledTimes(2);
+
+    now.mockReturnValue(210);
+    draw(state, 1 / 120);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(3);
+
+    camera.position.y += 20;
+    draw(state, 1 / 120);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(4);
+
+    const axis = new Group();
+    axis.name = "bot-z-axis";
+    axis.position.x = 100;
+    garden.add(axis);
+    draw(state, 1 / 120);
+    axis.position.x += 10;
+    draw(state, 1 / 120);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(6);
+
+    rerender(<ToolScenePreviewRenderer bridge={bridge} animated={true} />);
+    const animate = subscribe.mock.calls[1][0];
+    animate(state, 1 / 120);
+    animate(state, 1 / 120);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(8);
 
     bridge.current = undefined;
     gl.render.mockClear();
