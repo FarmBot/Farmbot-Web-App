@@ -9,11 +9,16 @@ const triangleCount = (geometry: SphereGeometry | TorusGeometry) =>
   (geometry.index?.count || 0) / 3;
 
 describe("3D garden geometry detail", () => {
-  it("uses efficient sphere tessellation", () => {
+  it("keeps the full spread diameter on each axis with 360 triangles", () => {
     const spread = new SphereGeometry(1, ...SPREAD_SPHERE_SEGMENTS);
-    const marker = new SphereGeometry(1, ...MARKER_SPHERE_SEGMENTS);
+    spread.computeBoundingBox();
+    expect(spread.boundingBox?.min.toArray()).toEqual([-1, -1, -1]);
+    expect(spread.boundingBox?.max.toArray()).toEqual([1, 1, 1]);
+    expect(triangleCount(spread)).toEqual(360);
+  });
 
-    expect(triangleCount(spread)).toEqual(960);
+  it("uses 224 triangles per marker", () => {
+    const marker = new SphereGeometry(1, ...MARKER_SPHERE_SEGMENTS);
     expect(triangleCount(marker)).toEqual(224);
   });
 
