@@ -2,6 +2,7 @@ import { cloneDeep } from "lodash";
 import { createStore, type Action } from "redux";
 import { Actions } from "../../constants";
 import { fakeState } from "../../__test_support__/fake_state";
+import { resourceReducer } from "../../resources/reducer";
 import { getMiddleware } from "../middlewares";
 
 describe("development mutation checks", () => {
@@ -10,12 +11,18 @@ describe("development mutation checks", () => {
   const setup = () => {
     const state = fakeState();
     const read = jest.fn(() => "saved");
-    Object.defineProperty(state.resources.index, "probe", {
+    Object.defineProperty(state.resources.index.all, "probe", {
       get: read, enumerable: true,
     });
     const store = createStore((current: typeof state = state, action: Action) => {
       if (action.type == tick.type) {
         return { ...current, bot: cloneDeep(current.bot) };
+      }
+      if (action.type == Actions.TOGGLE_HOVERED_POINT) {
+        const resources = resourceReducer(current.resources, {
+          type: Actions.TOGGLE_HOVERED_POINT, payload: "weed",
+        });
+        return { ...current, resources };
       }
       return current;
     }, getMiddleware("development"));
@@ -26,7 +33,8 @@ describe("development mutation checks", () => {
   it("leaves the resource index for the next ordinary dispatch", () => {
     const { store, read } = setup();
     store.dispatch(tick);
-    store.dispatch(tick);
+    store.dispatch({ type: Actions.TOGGLE_HOVERED_PLANT });
+    store.dispatch({ type: Actions.TOGGLE_HOVERED_POINT });
     expect(read).not.toHaveBeenCalled();
     store.dispatch(other);
     expect(read).toHaveBeenCalled();
@@ -47,10 +55,27 @@ describe("development mutation checks", () => {
     expect(() => store.dispatch(other)).toThrow(/mutation.*bot/);
   });
 
+  it("checks the current designer between hovers", () => {
+    const { store } = setup();
+    store.dispatch({ type: Actions.TOGGLE_HOVERED_POINT });
+    store.getState().resources.consumers.farm_designer.hoveredPoint = "edited";
+    expect(() => store.dispatch({ type: Actions.TOGGLE_HOVERED_PLANT }))
+      .toThrow(/mutation.*farm_designer/);
+  });
+
+  it("detects an index replacement after hovering", () => {
+    const { store } = setup();
+    store.dispatch({ type: Actions.TOGGLE_HOVERED_POINT });
+    const resources = store.getState().resources;
+    resources.index = { ...resources.index };
+    expect(() => store.dispatch(tick)).toThrow(/mutation.*resources.index/);
+  });
+
   it("detects resource edits between full checks", () => {
     const { store } = setup();
     store.dispatch(tick);
     Object.assign(store.getState().resources.index.all, { unexpected: true });
+    store.dispatch({ type: Actions.TOGGLE_HOVERED_POINT });
     expect(() => store.dispatch(other)).toThrow(/mutation.*resources.index/);
   });
 });
