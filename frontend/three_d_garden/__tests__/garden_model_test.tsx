@@ -3744,14 +3744,14 @@ describe("<GardenModel />", () => {
       expect(z).toBeCloseTo(zZero(p.config) - p.config.soilHeight + 6);
       expect(horizontal.position.slice(0, 2)).toEqual([0, point.y]);
       expect(vertical.position).toEqual([point.x, 0, z]);
-      return [horizontal.points, vertical.points];
+      return [horizontal.positions, vertical.positions];
     };
     expect(crosshairs.props.visible).toBe(false);
     const first = move(100, 100);
     const start = toScene({ x: 0, y: 0 });
     const end = toScene({ x: p.config.botSizeX, y: p.config.botSizeY });
-    expect(first[0]).toEqual([[start.x, 0, 0], [end.x, 0, 0]]);
-    expect(first[1]).toEqual([[0, start.y, 0], [0, end.y, 0]]);
+    expect(first[0]).toEqual([start.x, 0, 0, end.x, 0, 0]);
+    expect(first[1]).toEqual([0, start.y, 0, 0, end.y, 0]);
     actRenderer(() => hoverTarget.props.onPointerOut());
     expect(crosshairs.props.visible).toBe(false);
     expect(React.Children.count(crosshairs.props.children)).toEqual(2);
