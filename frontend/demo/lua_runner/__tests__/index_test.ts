@@ -960,6 +960,50 @@ describe("runDemoLuaCode()", () => {
     expect(lookup("Seeder")).toEqual(["Seeder", 1]);
   });
 
+  it("reuses slot, curve and travel limits within a run", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    tool.body.effector_offset_x = 0;
+    const slot = fakeToolSlot();
+    slot.body.tool_id = tool.body.id;
+    slot.body.mount_stage = 1;
+    const curve = fakeCurve();
+    curve.body.id = 5;
+    const config = fakeFirmwareConfig();
+    const plan = (offset: number) => {
+      slot.body.mount_offset_x = offset;
+      curve.body.data = { 1: offset };
+      mockResources = buildResourceIndex([
+        tool, slot, curve, config, fakeWebAppConfig(),
+      ]);
+      return runModule.executeLua(0, `
+        local request, reads = api, 0
+        api = function(params)
+          reads = reads + 1
+          return request(params)
+        end
+        local results = {}
+        for i = 1, 2 do
+          local target = resolve_tool_move{id = 7, x = 100}
+          results[i] = {target.x, get_curve(5).day(1), verify_in_bounds(target)}
+        end
+        return {results, reads}
+      `, []).returnValue;
+    };
+    expect(plan(10)).toEqual([[[90, 10, true], [90, 10, true]], 4]);
+    expect(plan(20)).toEqual([[[80, 20, true], [80, 20, true]], 4]);
+  });
+
+  it("resolves offsets for tools awaiting an ID", () => {
+    const tool = fakeTool();
+    tool.body.id = undefined;
+    tool.body.effector_offset_x = 2;
+    mockResources = buildResourceIndex([tool]);
+    expect(runModule.executeLua(0, `
+      return resolve_tool_move{name = "Foo", x = 100}
+    `, []).returnValue).toEqual({ x: 98 });
+  });
+
   it("returns fresh tool slots in alternating garden row order", () => {
     const tool = fakeTool();
     tool.body.id = 7;

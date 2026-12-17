@@ -382,12 +382,15 @@ function dispense(ml, params)
     off(pin_number)
 end
 
+local curves = {}
 function get_curve(curve_id)
-  local curve_data = get_raw_curve{id = curve_id}
+  local curve_data = curves[curve_id] or get_raw_curve{id = curve_id}
   if not curve_data then
       toast("Failed to fetch curve. Is your curve ID correct?", "error")
       return
   end
+
+  curves[curve_id] = curve_data
 
   function get_day_value(day)
     local day = tonumber(day)
@@ -700,13 +703,19 @@ function move(input)
     })
 end
 
+-- Tool locations are fixed while a demo run is being planned.
+local move_slots = {}
 function resolve_tool_move(input)
     local selector = {id = input.id, name = input.name, type = input.type}
     local tool = get_tool(selector)
     if not tool then
         error("Tool not found")
     end
-    local slot = get_slot_for_tool(selector) or {}
+    local slot = {}
+    if tool.id then
+        slot = move_slots[tool.id] or get_slot_for_tool(selector) or {}
+        move_slots[tool.id] = slot
+    end
     local stage = slot.mount_stage or 0
     local offset = input.offset or {}
     local result = {}
@@ -917,9 +926,10 @@ function water(plant, params)
     complete_job(job_name)
 end
 
+local settings
 function verify_in_bounds(params)
     local bounds = garden_size()
-    local settings = get_firmware_config()
+    settings = settings or get_firmware_config()
     local negative_z = settings.movement_home_up_z == 1
 
     local bound_exceeded = ""
