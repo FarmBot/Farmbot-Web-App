@@ -1133,7 +1133,7 @@ function get_slot_for_tool(params)
   if not tool then
     return nil
   end
-  local points = api({ url = "/api/points" })
+  local points = api({ url = "/api/points", _tool_slots = true })
   points = points or {}
   for _, point in ipairs(points) do
     if point.pointer_type == "ToolSlot"

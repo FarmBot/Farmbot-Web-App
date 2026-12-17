@@ -94,6 +94,7 @@ export const executeLua =
     const allGenericPoints = () =>
       allGenericPointsCache ||= selectAllGenericPointers(resources);
     let apiPointsGetCache: Point[] | undefined;
+    let apiToolSlotsCache: Point[] | undefined;
     const groupBodiesCache: Record<number, Point[]> = {};
     const groupIdsCache: Record<number, (number | undefined)[]> = {};
 
@@ -271,7 +272,16 @@ export const executeLua =
         const points = allPoints();
         apiPointsGetCache ||= sortGroupBy("yx_alternating", points)
           .map(p => p.body).map(clean);
-        jsToLua(L, apiPointsGetCache);
+        // Keep the same point order without copying the garden into Lua
+        // for each tool lookup.
+        lua.lua_getfield(L, 1, to_luastring("_tool_slots"));
+        const slotsOnly = lua.lua_toboolean(L, -1);
+        lua.lua_pop(L, 1);
+        if (slotsOnly) {
+          apiToolSlotsCache ||= apiPointsGetCache.filter(point =>
+            point.pointer_type == "ToolSlot");
+        }
+        jsToLua(L, slotsOnly ? apiToolSlotsCache : apiPointsGetCache);
         return 1;
       } else if (url == "/api/points" && method == "POST") {
         lua.lua_getfield(L, 1, to_luastring("body"));

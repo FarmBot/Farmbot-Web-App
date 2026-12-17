@@ -939,6 +939,34 @@ describe("runDemoLuaCode()", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("returns fresh tool slots in alternating garden row order", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    tool.body.name = "Nozzle";
+    const slot = fakeToolSlot();
+    slot.body.tool_id = 7;
+    slot.body.x = 250;
+    slot.body.y = 300;
+    slot.body.meta = { label: "right" };
+    const other = fakeToolSlot();
+    other.body.tool_id = 7;
+    other.body.y = 300;
+    const plant = fakePlant();
+    plant.body.y = 200;
+    mockResources = buildResourceIndex([tool, other, plant, slot]);
+    runDemoLuaCode(`
+      local first = get_slot_for_tool{id = 7}
+      first.x = 0
+      first.meta.label = "edited"
+      local second = get_slot_for_tool{name = "Nozzle"}
+      local points = api{url = "/api/points"}
+      print(second.x, second.meta.label, #points)
+    `);
+    jest.runAllTimers();
+    expect(error).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith("250\tright\t3");
+  });
+
   it("runs api: curves", () => {
     const curve = fakeCurve();
     curve.body.id = 1;
