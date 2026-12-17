@@ -1831,9 +1831,19 @@ describe("runDemoLuaCode()", () => {
     });
   });
 
-  it("runs move: y", () => {
+  it.each([
+    "move{ y = 1 }",
+    csToLua({
+      kind: "move", args: {}, body: [{
+        kind: "axis_overwrite",
+        args: {
+          axis: "y", axis_operand: { kind: "numeric", args: { number: 1 } },
+        },
+      }],
+    }),
+  ])("moves the y axis with %s", code => {
     setCurrent({ x: 1, y: 2, z: 3 });
-    runDemoLuaCode("move{ y = 1 }");
+    runDemoLuaCode(code);
     jest.runAllTimers();
     expect(error).not.toHaveBeenCalled();
     expect(store.dispatch).toHaveBeenCalledWith({

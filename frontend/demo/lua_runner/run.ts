@@ -17,7 +17,7 @@ import { sortGroupBy } from "../../point_groups/point_group_sort";
 import { LUA_HELPERS } from "./lua";
 import {
   clean, createRecursiveNotImplemented, csToLua, filterPoint, flattenLuaPath,
-  jsToLua, luaToJs,
+  jsToLua, luaToJs, moveAction,
 } from "./util";
 import { Action, XyzNumber } from "./interfaces";
 import {
@@ -424,6 +424,11 @@ export const executeLua =
     lua.lua_pushjsfunction(L, () => {
       const cmd = (luaToJs(L, 1) as RpcRequest).body?.[0];
       if (!cmd) { return 0; }
+      // Lua move() only queues a command. Resolve its position at expansion.
+      if (cmd.kind == "move") {
+        actions.push(moveAction(cmd, variables));
+        return 0;
+      }
       const position = getCurrentPosition();
       if (cmd.kind == "execute") {
         const sequenceId = cmd.args.sequence_id;

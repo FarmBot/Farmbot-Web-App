@@ -1,6 +1,6 @@
 import { lua, to_jsstring, to_luastring } from "fengari-web";
 import { Action } from "./interfaces";
-import { RpcRequestBodyItem, WritePin } from "farmbot";
+import { Move, ParameterApplication, RpcRequestBodyItem, WritePin } from "farmbot";
 import { maybeFindPeripheralById } from "../../resources/selectors_by_id";
 import { store } from "../../redux/store";
 import {
@@ -115,6 +115,13 @@ export const jsToLua = (L: unknown, value: unknown): void => {
     jsToLua(L, `<${typeof value}>`);
   }
 };
+
+export const moveAction = (
+  move: Move,
+  variables: ParameterApplication[],
+): Action => ({
+  type: "_move", args: [JSON.stringify(move.body || [])], variables,
+});
 
 export const writePinAction = (args: WritePin["args"]): Action | undefined => {
   const pin = typeof args.pin_number == "object"

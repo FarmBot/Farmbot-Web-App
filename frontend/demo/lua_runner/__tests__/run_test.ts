@@ -331,6 +331,19 @@ describe("Lua device helpers", () => {
       .toEqual({ x: 10, y: 20, z: 0 });
   });
 
+  it("reads positions between Lua moves with offsets", () => {
+    const result = executeLua(0, `
+      move{ x = 40, offset = { y = 5 } }
+      local first = get_position()
+      move{ y = 50, offset = { x = 2 } }
+      return {first, get_position()}
+    `, []);
+    expect(result.returnValue).toEqual([
+      { x: 40, y: 25, z: 0 },
+      { x: 42, y: 50, z: 0 },
+    ]);
+  });
+
   it("uses the supplied starting position for status table paths", () => {
     expect(executeLua(0,
       'return read_status({"location_data", "position"})', [],
