@@ -18,7 +18,7 @@ import { selectAllPointGroups, selectAllPoints } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
 import {
   fakeCurve,
-  fakeFolder, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
+  fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { PlantPointer } from "farmbot/dist/resources/api_resources";
 
@@ -163,6 +163,33 @@ describe("resource reducer", () => {
     expect(savedTool.body).not.toBe(original.body);
     expect(findByUuid(next.index, plant.uuid))
       .toBe(findByUuid(state.index, plant.uuid));
+  });
+
+  it("indexes new and saved logs while sharing unchanged garden resources", () => {
+    const plant = fakePlant();
+    const state = buildResourceIndex([plant]);
+    const log = fakeLog();
+    log.body.id = undefined;
+    log.specialStatus = SpecialStatus.DIRTY;
+    const created = resourceReducer(state, {
+      type: Actions.INIT_RESOURCE, payload: log,
+    });
+    const saved = resourceReducer(created, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: { ...log, body: { ...log.body, id: 7 } },
+    });
+    expect(state.index.all[log.uuid]).toBeUndefined();
+    expect(state.index.byKind.Log[log.uuid]).toBeUndefined();
+    expect(created.index.all[log.uuid]).toBe(true);
+    expect(created.index.references[log.uuid]?.specialStatus)
+      .toBe(SpecialStatus.DIRTY);
+    expect(created.index.byKindAndId["Log.7"]).toBeUndefined();
+    expect(saved.index.byKindAndId["Log.7"]).toBe(log.uuid);
+    expect(saved.index.references[log.uuid]?.specialStatus)
+      .toBe(SpecialStatus.SAVED);
+    expect(saved.index.byKind.Point).toBe(state.index.byKind.Point);
+    expect(saved.index.references[plant.uuid])
+      .toBe(state.index.references[plant.uuid]);
   });
 
   it("indexes a saved plant and updates group counts and curve usage", () => {

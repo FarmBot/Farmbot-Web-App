@@ -106,6 +106,17 @@ describe("unsavedCheck", () => {
     expect(window.removeEventListener).toHaveBeenCalled();
   });
 
+  it("removes the unload warning without scanning discarded resources", () => {
+    const state = setItUp(
+      { seqDirty: true, otherDirty: true }, { discard_unsaved: true });
+    const readAll = jest.fn(() => ({}));
+    Object.defineProperty(state.resources.index, "all", { get: readAll });
+    unsavedCheck(state);
+    expect(readAll).not.toHaveBeenCalled();
+    expect(window.removeEventListener)
+      .toHaveBeenCalledWith("beforeunload", stopThem);
+  });
+
   it("stops users with unsaved sequences", () => {
     unsavedCheck(setItUp(
       { seqDirty: true, otherDirty: false },

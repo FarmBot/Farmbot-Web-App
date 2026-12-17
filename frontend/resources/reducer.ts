@@ -113,9 +113,12 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
     || action.type == Actions.GRID_SAVE_START) {
     return { ...state, index: { ...state.index } };
   }
-  if (savePoint || action.type == Actions.DELETE_POINT_OK) {
-    // Point changes replace group counts and curve usage. Unrelated
-    // resource bodies can stay shared.
+  const log = (action.type == Actions.INIT_RESOURCE
+    || action.type == Actions.SAVE_RESOURCE_OK)
+    && (action.payload as TaggedResource).kind == "Log";
+  if (log || savePoint || action.type == Actions.DELETE_POINT_OK) {
+    // Log writes and point changes leave unrelated resource bodies intact.
+    const kind = log ? "Log" : "Point";
     const { index } = state;
     return {
       ...state,
@@ -123,7 +126,7 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
         ...index,
         references: { ...index.references },
         all: { ...index.all },
-        byKind: { ...index.byKind, Point: { ...index.byKind.Point } },
+        byKind: { ...index.byKind, [kind]: { ...index.byKind[kind] } },
         byKindAndId: { ...index.byKindAndId },
         inUse: { ...index.inUse },
       },
