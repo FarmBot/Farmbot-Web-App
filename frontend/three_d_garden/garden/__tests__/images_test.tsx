@@ -6,7 +6,7 @@ import { act, render, screen } from "@testing-library/react";
 import TestRenderer from "react-test-renderer";
 import {
   createCircleCropMask,
-  extraRotation, getImagePosition, getImageTextureKey, getMirrorTextureProps,
+  extraRotation, getImagePosition, getMirrorTextureProps,
   get3DImageCrop, getCroppedTexture, getImageClippingPlanes,
   ImageTexture, ImageTextureProps, splitFilteredImages,
 } from "../images";
@@ -66,12 +66,13 @@ describe("<ImageTexture />", () => {
     expect(getByTestId("soil-texture")).toHaveAttribute(
       "data-width", String(Math.round(1024 * width / height)));
     expect(getByTestId("soil-texture")).toHaveAttribute("data-height", "1024");
-    expect(getByTestId("soil-material"))
-      .toHaveAttribute("data-has-map", "false");
+    const blank = getByTestId("soil-material");
+    expect(blank).toHaveAttribute("data-has-map", "false");
 
     rerender(<ImageTexture {...p} config={{
       ...p.config, surfaceDebug: SurfaceDebugOption.none,
     }} />);
+    expect(getByTestId("soil-material")).not.toBe(blank);
     expect(getByTestId("soil-material"))
       .toHaveAttribute("data-has-map", "true");
     material.mockRestore();
@@ -115,6 +116,41 @@ describe("<ImageTexture />", () => {
     expect(cropped.offset.x).toBeGreaterThan(0);
     expect(texture.repeat.toArray()).toEqual([1, 1]);
     cloneTexture.mockRestore();
+  });
+
+  it("updates the photo material when crop and clipping change", () => {
+    const p = fakeProps();
+    p.config.imgCenterX = 0;
+    p.config.imgCenterY = 0;
+    p.config.imgRotation = 45;
+    p.config.cropImages = true;
+    p.config.clipImages = true;
+    const image = fakeImage();
+    image.body.meta.x = 1;
+    image.body.meta.y = 1;
+    p.images = [image];
+    p.addPlantProps = fakeAddPlantProps();
+    p.addPlantProps.getConfigValue = key => key == "show_images";
+    const texture = new Texture();
+    texture.image = { width: 400, height: 200 };
+    const load = useTexture as unknown as jest.Mock;
+    const original = load.getMockImplementation();
+    load.mockReturnValue(texture);
+    const material = jest.spyOn(components, "MeshBasicMaterial")
+      .mockImplementation(props => props.forceSinglePass
+        ? <div data-testid="photo" />
+        : <div />);
+    const { rerender } = render(<ImageTexture {...p} />);
+    const circular = screen.getByTestId("photo");
+    p.config = { ...p.config, cropImages: false };
+    rerender(<ImageTexture {...p} />);
+    const clipped = screen.getByTestId("photo");
+    expect(clipped).not.toBe(circular);
+    p.config = { ...p.config, clipImages: false };
+    rerender(<ImageTexture {...p} />);
+    expect(screen.getByTestId("photo")).not.toBe(clipped);
+    material.mockRestore();
+    load.mockImplementation(original);
   });
 
   it("crops camera images when enabled", () => {
@@ -392,44 +428,6 @@ describe("<ImageTexture />", () => {
     expect(screen.queryByText("image")).toBeNull();
   });
 
-  it("changes texture key when moisture visibility changes", () => {
-    const p = fakeProps();
-    const key = getImageTextureKey(p);
-    p.showMoistureMap = false;
-    expect(getImageTextureKey(p)).not.toEqual(key);
-  });
-
-  it("changes texture key when photo submenu filters change", () => {
-    const p = fakeProps();
-    p.addPlantProps = fakeAddPlantProps();
-    const key = getImageTextureKey(p);
-    p.addPlantProps.designer = {
-      ...p.addPlantProps.designer,
-      showDetectionImages: false,
-    };
-    expect(getImageTextureKey(p)).not.toEqual(key);
-  });
-
-  it("uses the selected photos in the texture key only for map overrides", () => {
-    const p = fakeProps();
-    p.addPlantProps = fakeAddPlantProps();
-    const { designer } = p.addPlantProps;
-    const key = getImageTextureKey(p);
-    designer.shownImages = [1];
-    expect(getImageTextureKey(p)).toEqual(key);
-
-    designer.alwaysHighlightImage = true;
-    const highlighted = getImageTextureKey(p);
-    designer.shownImages = [2];
-    expect(getImageTextureKey(p)).not.toEqual(highlighted);
-
-    designer.alwaysHighlightImage = false;
-    designer.hideUnShownImages = true;
-    const filtered = getImageTextureKey(p);
-    designer.shownImages = [];
-    expect(getImageTextureKey(p)).not.toEqual(filtered);
-  });
-
   it("keeps the soil layer and restores photo order after highlighting", () => {
     const p = fakeProps();
     p.config.imgCenterX = 0;
@@ -465,52 +463,60 @@ describe("<ImageTexture />", () => {
     mesh.mockRestore();
   });
 
-  it("changes texture key when image processing finishes", () => {
+  it("adds processed photos and filters without replacing other photos", () => {
     const p = fakeProps();
-    const image = fakeImage();
-    image.body.attachment_url = "/placeholder_farmbot.jpg?text=Processing";
-    p.images = [image];
-    const key = getImageTextureKey(p);
-
-    image.body.attachment_url = "https://example.com/processed.jpg";
-
-    expect(getImageTextureKey(p)).not.toEqual(key);
+    p.config.imgCenterX = 0;
+    p.config.imgCenterY = 0;
+    const ap = fakeAddPlantProps();
+    ap.getConfigValue = key => key == "show_images" ? true : undefined;
+    const [first, second] = [1, 2].map(id => {
+      const image = fakeImage();
+      image.body.id = id;
+      image.body.meta.x = 1;
+      image.body.meta.y = 1;
+      image.body.attachment_url = `/photos/${id}.jpg`;
+      return image;
+    });
+    const pending = { ...second, body: {
+      ...second.body, attachment_url: "/placeholder_farmbot.jpg?text=Processing",
+    } };
+    const { rerender } = render(<ImageTexture {...p}
+      images={[first, pending]} addPlantProps={ap} />);
+    const photo = screen.getByText("image");
+    rerender(<ImageTexture {...p} images={[first, second]} addPlantProps={ap} />);
+    expect(screen.getAllByText("image")).toHaveLength(2);
+    rerender(<ImageTexture {...p} images={[first, second]} addPlantProps={{
+      ...ap, designer: { ...ap.designer, hiddenImages: [2] },
+    }} />);
+    expect(screen.getByText("image")).toBe(photo);
+    const updated = { ...first, body: {
+      ...first.body, attachment_url: "/photos/replacement.jpg",
+    } };
+    rerender(<ImageTexture {...p} images={[updated]} addPlantProps={ap} />);
+    expect(screen.getByText("image")).not.toBe(photo);
   });
 
-  it("changes texture key from blank to normal surface rendering", () => {
+  it("refreshes moisture overlays on the same soil surface", () => {
     const p = fakeProps();
-    p.config.surfaceDebug = SurfaceDebugOption.blank;
-    const key = getImageTextureKey(p);
-    p.config.surfaceDebug = SurfaceDebugOption.none;
-
-    expect(getImageTextureKey(p)).not.toEqual(key);
-  });
-
-  it("changes texture key when moisture data changes", () => {
-    const p = fakeProps();
-    const reading = fakeSensorReading();
-    p.sensorReadings = [reading];
-    const key = getImageTextureKey(p);
-    reading.body.value = 800;
-    expect(getImageTextureKey(p)).not.toEqual(key);
-  });
-
-  it("changes texture key when moisture sensor metadata changes", () => {
-    const p = fakeProps();
-    const sensor = fakeSensor();
-    p.sensors = [sensor];
-    const key = getImageTextureKey(p);
-    sensor.body.pin = (sensor.body.pin || 0) + 1;
-    expect(getImageTextureKey(p)).not.toEqual(key);
-  });
-
-  it("changes texture key when sensor type changes", () => {
-    const p = fakeProps();
-    const sensor = fakeSensor();
-    p.sensors = [sensor];
-    const key = getImageTextureKey(p);
-    sensor.body.type = "soil_moisture";
-    expect(getImageTextureKey(p)).not.toEqual(key);
+    const mesh = jest.spyOn(components, "InstancedMesh")
+      .mockImplementation(({ count }) => <div data-testid="layer">{count}</div>);
+    const { rerender } = render(<ImageTexture {...p} />);
+    const target = document.querySelector(".render-texture");
+    mesh.mockClear();
+    p.sensors = [fakeSensor()];
+    rerender(<ImageTexture {...p} />);
+    expect(mesh).toHaveBeenCalled();
+    p.sensorReadings = [fakeSensorReading()];
+    rerender(<ImageTexture {...p} />);
+    expect(screen.getAllByTestId("layer")).toHaveLength(2);
+    expect(screen.getAllByTestId("layer")[0]).toHaveTextContent("1");
+    rerender(<ImageTexture {...p} showMoistureMap={false} />);
+    expect(screen.getByTestId("layer")).toHaveTextContent("1");
+    rerender(<ImageTexture {...p} showMoistureMap={false}
+      showMoistureReadings={false} />);
+    expect(screen.queryByTestId("layer")).toBeNull();
+    expect(document.querySelector(".render-texture")).toBe(target);
+    mesh.mockRestore();
   });
 
   it("memoizes texture setup across unrelated config churn", () => {

@@ -183,46 +183,6 @@ const imageTexturePropsEqual = (
   && imageTextureConfigFieldsEqual(prev.config, next.config)
   && imageTextureSettingFieldsEqual(prev, next);
 
-const getSensorKey = (sensors: TaggedSensor[]) => {
-  let key = "";
-  sensors.map(sensor => {
-    key += `${sensor.uuid},${sensor.body.label},${sensor.body.type},`;
-    key += `${sensor.body.mode},${sensor.body.pin}|`;
-  });
-  return key;
-};
-
-const getSensorReadingKey = (readings: TaggedSensorReading[]) => {
-  let key = "";
-  readings.map(reading => {
-    key += `${reading.uuid},${reading.body.x},${reading.body.y},`;
-    key += `${reading.body.z},${reading.body.value},`;
-    key += `${reading.body.mode},${reading.body.pin},${reading.body.read_at}|`;
-  });
-  return key;
-};
-
-export const getImageTextureKey = (props: ImageTextureProps) => {
-  const getConfigValue = props.addPlantProps?.getConfigValue;
-  const extents = soilSurfaceExtents(props.config);
-  const moistureVisible = props.showMoistureMap || props.showMoistureReadings;
-  return [
-    extents.x.min, extents.x.max,
-    extents.y.min, extents.y.max,
-    props.config.surfaceDebug,
-    props.showMoistureMap,
-    props.showMoistureReadings,
-    moistureVisible && getSensorKey(props.sensors),
-    moistureVisible && getSensorReadingKey(props.sensorReadings),
-    props.images
-      ?.map(image => `${image.uuid},${image.body.attachment_url}`)
-      .join(","),
-    photoLayerKey(props),
-    props.env?.["CAMERA_CALIBRATION_camera_z"],
-    IMAGE_TEXTURE_SETTING_FIELDS.map(field => getConfigValue?.(field)).join(","),
-  ].join(":");
-};
-
 export const splitFilteredImages = (filteredImages: TaggedImagePlus[]) => {
   const imageArray: TaggedImagePlus[] = [];
   const lastImageArray: TaggedImagePlus[] = [];
@@ -258,10 +218,9 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const textureHeight = height >= width
     ? textureSize
     : Math.max(1, Math.round(textureSize * height / width));
-  const textureKey = perfMeasure("imageTextureSetupMs", () =>
-    getImageTextureKey(props));
   const { bedXOffset, bedYOffset, bedWallThickness } = props.config;
   const soilTexture = useTexture(ASSETS.textures.soil + "?=soilT");
+  const blank = props.config.surfaceDebug == SurfaceDebugOption.blank;
   const color = getColorFromBrightness(props.config.soilBrightness);
   const { addPlantProps, images } = props;
   const designer = addPlantProps?.designer;
@@ -285,7 +244,6 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const commonProps = { width, height, bedWallThickness };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
   return <SoilTexture
-    key={textureKey}
     attach={"map"}
     frames={2}
     width={textureWidth}
@@ -302,10 +260,8 @@ const ImageTextureBase = (props: ImageTextureProps) => {
       zoom={1}
       up={[0, 0, 1]} />
     <PlaneWrapper {...commonProps} z={0}>
-      <MeshBasicMaterial side={DoubleSide} color={color}
-        map={props.config.surfaceDebug == SurfaceDebugOption.blank
-          ? undefined
-          : soilTexture} />
+      <MeshBasicMaterial key={String(blank)} side={DoubleSide} color={color}
+        map={blank ? undefined : soilTexture} />
       <Images {...props} images={imageArray} order={photoOrder} />
     </PlaneWrapper>
     {highlightActive &&
@@ -343,7 +299,7 @@ const Images = (props: ImagesProps) => {
       const { x, y } = image.body.meta;
       if (isNumber(x) && isNumber(y)) {
         return <React.Suspense key={image.uuid}>
-          <ErrorBoundary fallback={<></>}>
+          <ErrorBoundary key={image.body.attachment_url} fallback={<></>}>
             <ImageWrapper
               image={image}
               renderOrder={props.order?.get(image.uuid) ?? 0}
@@ -519,12 +475,15 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
       config, props.x, props.y, props.xOffset, props.yOffset, props.z);
     const imageWidth = crop?.width || width;
     const imageHeight = crop?.height || height;
+    // Changing shader features requires a fresh material, even on a reused mesh.
+    const alphaMap = crop?.circle ? CIRCLE_CROP_MASK : undefined;
+    const materialKey = `${!!alphaMap}:${clipImages}`;
     // A flat photo can only show one face, even with a mirrored camera.
-    const material = <MeshBasicMaterial
+    const material = <MeshBasicMaterial key={materialKey}
       map={map}
       side={DoubleSide}
       forceSinglePass={true}
-      alphaMap={crop?.circle ? CIRCLE_CROP_MASK : undefined}
+      alphaMap={alphaMap}
       transparent={true}
       clippingPlanes={clippingPlanes}
       depthTest={true}
@@ -543,13 +502,13 @@ const ImageWrapperBase = (props: ImageWrapperProps) => {
             imageHeight + IMAGE_HIGHLIGHT_BORDER_WIDTH * 2,
             1000,
           ]}>
-          <MeshBasicMaterial
+          <MeshBasicMaterial key={materialKey}
             color={Color.orange}
             toneMapped={false}
             side={DoubleSide}
             polygonOffset={true}
             polygonOffsetFactor={-10}
-            alphaMap={crop?.circle ? CIRCLE_CROP_MASK : undefined}
+            alphaMap={alphaMap}
             transparent={true}
             clippingPlanes={clippingPlanes}
             depthTest={true} />
