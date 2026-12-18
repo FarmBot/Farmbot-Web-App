@@ -15,7 +15,7 @@ import {
   folderIndexer,
   reindexFolders,
 } from "./reducer_support";
-import { TaggedResource, SpecialStatus } from "farmbot";
+import { TaggedPoint, TaggedResource, SpecialStatus } from "farmbot";
 import { Actions } from "../constants";
 import { EditResourceParams } from "../api/interfaces";
 import { defensiveClone, equals } from "../util/util";
@@ -110,6 +110,7 @@ export const emptyState = (): RestResources => {
 // These writes update the common indexes without mutating unrelated bodies.
 const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) => {
   switch (action.type) {
+    case Actions.SAVE_POINTS_OK:
     case Actions.DELETE_POINT_OK:
       return "Point";
     case Actions.INIT_RESOURCE:
@@ -128,7 +129,7 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
     case Actions.EDIT_RESOURCE: {
       const { uuid } = action.payload as EditResourceParams;
       const kind = state.index.references[uuid]?.kind;
-      return kind == "Device" || kind == "Point" || kind == "WebAppConfig"
+      return kind && ["Device", "Point", "WebAppConfig"].includes(kind)
         ? kind
         : undefined;
     }
@@ -199,6 +200,10 @@ export const resourceReducer =
   generateReducer<RestResources>(emptyState(), cloneResources)
     .beforeEach(beforeEach)
     .afterEach(afterEach)
+    .add<TaggedPoint[]>(Actions.SAVE_POINTS_OK, (s, { payload }) => {
+      indexUpsert(s.index, payload, "ongoing");
+      return s;
+    })
     .add<TaggedResource>(Actions.SAVE_RESOURCE_OK, (s, { payload }) => {
       indexUpsert(s.index, [
         { ...payload, specialStatus: SpecialStatus.SAVED },
