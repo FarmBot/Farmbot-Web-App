@@ -233,6 +233,29 @@ describe("resource reducer", () => {
     "FirmwareConfig", "Log", "Peripheral", "PinBinding", "PlantTemplate",
     "Point", "Regimen", "SavedGarden", "Sensor"];
 
+  it("updates plant group counts while sharing unrelated points", () => {
+    const plant = fakePlant();
+    plant.body.x = 100;
+    const weed = fakeWeed();
+    weed.body.x = 50;
+    const group = fakePointGroup();
+    group.body.criteria.number_eq.x = [250];
+    const { uuid } = plant;
+    const state = buildResourceIndex([plant, weed, group]);
+    const { index } = resourceReducer(state, {
+      type: Actions.EDIT_RESOURCE,
+      payload: { uuid, update: { x: 250 } },
+    });
+    expect(index.references[uuid]).toMatchObject({
+      body: { x: 250 }, specialStatus: SpecialStatus.DIRTY,
+    });
+    expect(index.references[group.uuid]?.body).toMatchObject({ member_count: 1 });
+    expect(index.references[weed.uuid]).toBe(state.index.references[weed.uuid]);
+    expect(state.index.references[uuid]?.body).toMatchObject({ x: 100 });
+    expect(state.index.references[group.uuid]?.body)
+      .toMatchObject({ member_count: 0 });
+  });
+
   it("edits and saves a layer preference while sharing garden resources", () => {
     const config = fakeWebAppConfig();
     config.body.show_plants = true;
@@ -301,6 +324,8 @@ describe("resource reducer", () => {
     expect(oldPlant.body.water_curve_id).toEqual(1);
     // eslint-disable-next-line no-null/no-null
     expect(newPlant.body.water_curve_id).toEqual(null);
+    expect(index.inUse["Curve.Point"][waterCurve.uuid]).toEqual({ [uuid]: true });
+    expect(newState.index.inUse["Curve.Point"][waterCurve.uuid]).toBeUndefined();
   });
 
   it("handles resource failures", () => {

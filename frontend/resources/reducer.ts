@@ -120,7 +120,7 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
     case Actions.EDIT_RESOURCE: {
       const { uuid } = action.payload as EditResourceParams;
       const kind = state.index.references[uuid]?.kind;
-      return kind == "WebAppConfig" ? kind : undefined;
+      return kind == "Point" || kind == "WebAppConfig" ? kind : undefined;
     }
   }
 };
