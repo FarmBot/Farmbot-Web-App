@@ -8,6 +8,7 @@ import {
   WeedsSectionProps,
 } from "../weeds_inventory";
 import { fakeState } from "../../__test_support__/fake_state";
+import { GetState, ReduxAction } from "../../redux/interfaces";
 import { resourceReducer } from "../../resources/reducer";
 import { SpecialStatus, TaggedResource } from "farmbot";
 import {
@@ -55,7 +56,7 @@ beforeEach(() => {
   jest.useRealTimers();
   window.confirm = originalConfirm;
   API.setBaseUrl("");
-  jest.spyOn(crud, "savePending").mockImplementation(jest.fn());
+  jest.spyOn(crud, "savePending").mockImplementation(() => jest.fn());
   jest.spyOn(deletePoints, "deletePointsByIds")
     .mockImplementation(jest.fn());
 });
@@ -278,12 +279,8 @@ describe("<WeedsSection />", () => {
       dispatch={dispatch} />);
     fireEvent.click(container.querySelector(".fb-button.green") as Element);
     const thunk = dispatch.mock.calls[0][0];
-    type Batch = { type: Actions; payload: TaggedResource[] };
-    await thunk((action: Batch | Function) => {
-      if (typeof action == "function") { return action(state); }
-      if (action?.type == Actions.BATCH_INIT) {
-        state.resources = resourceReducer(state.resources, action);
-      }
+    await thunk((action: ReduxAction<unknown>) => {
+      state.resources = resourceReducer(state.resources, action);
     }, () => state);
     return state.resources.index.references;
   };
@@ -318,20 +315,28 @@ describe("<WeedsSection />", () => {
     const [saved, retry, edited] = p.items;
     p.items.forEach(weed => { weed.body.plant_stage = "pending"; });
     (crud.savePending as jest.Mock).mockImplementation((uuid: string) =>
-      (state: ReturnType<typeof fakeState>) => {
-        if (uuid == saved.uuid) { return Promise.resolve(); }
+      (dispatch: Function, getState: GetState) => {
+        const state = getState();
+        if (uuid == saved.uuid) {
+          dispatch({
+            type: Actions.SAVE_RESOURCE_OK,
+            payload: state.resources.index.references[uuid],
+          });
+          return Promise.resolve();
+        }
         if (uuid == edited.uuid) {
           state.resources = resourceReducer(state.resources, {
             type: Actions.EDIT_RESOURCE, payload: { uuid, update: { radius: 81 } },
           });
         }
-        state.resources = resourceReducer(state.resources, {
+        dispatch({
           type: Actions._RESOURCE_NO,
           payload: { uuid, statusBeforeError: SpecialStatus.DIRTY },
         });
         return Promise.reject(new Error("Approval failed"));
       });
     const records = await approve(p, p.items);
+    expect(records[saved.uuid]?.specialStatus).toEqual(SpecialStatus.SAVED);
     expect(records[saved.uuid]?.body).toMatchObject({ plant_stage: "active" });
     expect(records[retry.uuid]).toEqual(retry);
     expect(records[edited.uuid]?.body).toMatchObject({

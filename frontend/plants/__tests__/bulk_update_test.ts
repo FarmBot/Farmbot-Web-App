@@ -17,11 +17,11 @@ describe("bulkUpdatePoints()", () => {
   ) => {
     const state = fakeState();
     state.resources = buildResourceIndex(records);
-    await action((batch: ReduxAction<unknown>) => {
+    const rejected = await action((batch: ReduxAction<unknown>) => {
       dispatched(batch);
       state.resources = resourceReducer(state.resources, batch);
     }, () => state);
-    return state.resources.index.references;
+    return { refs: state.resources.index.references, rejected };
   };
 
   let save: jest.SpyInstance;
@@ -38,7 +38,7 @@ describe("bulkUpdatePoints()", () => {
     const point = fakePoint();
     const current = { ...point, body: { ...point.body, radius: 12 } };
     current.body.meta = { color: "blue", note: "keep" };
-    const refs = await run([current], bulkUpdatePoints([point, fakePoint()], {
+    const { refs } = await run([current], bulkUpdatePoints([point, fakePoint()], {
       meta: { color: "red" },
     }));
     expect(refs[point.uuid]?.body).toEqual({
@@ -65,7 +65,9 @@ describe("bulkUpdatePoints()", () => {
     });
     save.mockReturnValueOnce((dispatch: Function) =>
       dispatch({ type: Actions.SAVE_RESOURCE_OK, payload: unchanged }));
-    const refs = await run(plants, bulkUpdatePoints(plants, { depth: 0 }));
+    const { refs, rejected } = await run(plants,
+      bulkUpdatePoints(plants, { depth: 0 }));
+    expect(rejected.map(p => p.uuid)).toEqual([changed.uuid]);
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledWith(changed.uuid, SpecialStatus.DIRTY);
     expect(save).toHaveBeenCalledWith(unchanged.uuid, SpecialStatus.SAVED);
@@ -83,7 +85,7 @@ describe("bulkUpdatePoints()", () => {
         payload: { ...plant, body: { ...plant?.body, depth: 8 } },
       });
     });
-    const refs = await run(plants, bulkUpdatePoints(plants, { depth: 7.9 }));
+    const { refs } = await run(plants, bulkUpdatePoints(plants, { depth: 7.9 }));
     expect(dispatched.mock.calls.map(([a]) => a.type))
       .toEqual([Actions.BATCH_INIT, Actions.SAVE_POINTS_OK]);
     plants.forEach(({ uuid }) => {
@@ -107,7 +109,7 @@ describe("bulkUpdatePoints()", () => {
             uuid, update: { depth: 9 }, specialStatus: SpecialStatus.DIRTY,
           } });
       });
-    const refs = await run(plants, bulkUpdatePoints(plants, { depth: 5 }));
+    const { refs } = await run(plants, bulkUpdatePoints(plants, { depth: 5 }));
     expect(refs[deleted.uuid]).toBeUndefined();
     expect(refs[edited.uuid]?.body).toMatchObject({ depth: 9 });
     expect(refs[edited.uuid]?.specialStatus).toEqual(SpecialStatus.DIRTY);
@@ -121,7 +123,7 @@ describe("bulkUpdatePoints()", () => {
       type: Actions.SAVE_RESOURCE_OK,
       payload: { ...plant, body: { ...plant.body, id: 123, depth: 5 } },
     }));
-    const refs = await run([plant], bulkUpdatePoints([plant], { depth: 5 }));
+    const { refs } = await run([plant], bulkUpdatePoints([plant], { depth: 5 }));
     expect(dispatched.mock.calls[1][0].type).toEqual(Actions.SAVE_RESOURCE_OK);
     expect(refs[plant.uuid]?.body.id).toEqual(123);
   });
@@ -174,7 +176,7 @@ describe("bulkUpdatePoints()", () => {
   it("keeps an identical update already in flight", async () => {
     const plant = fakePlant();
     plant.specialStatus = SpecialStatus.SAVING;
-    const refs = await run([plant], bulkUpdatePoints([plant], { depth: 0 }));
+    const { refs } = await run([plant], bulkUpdatePoints([plant], { depth: 0 }));
     expect(refs[plant.uuid]).toEqual(plant);
     expect(save).not.toHaveBeenCalled();
     expect(dispatched).not.toHaveBeenCalled();
@@ -185,7 +187,7 @@ describe("bulkUpdatePoints()", () => {
     const curve = fakeCurve();
     curve.body.id = 3;
     plant.body.water_curve_id = curve.body.id;
-    const refs = await run([curve, plant], bulkUpdatePoints([plant], {
+    const { refs } = await run([curve, plant], bulkUpdatePoints([plant], {
       water_curve_id: undefined,
     }));
     expect(refs[plant.uuid]?.body).toMatchObject({
@@ -198,7 +200,7 @@ describe("bulkUpdatePoints()", () => {
     const config = fakeWebAppConfig();
     config.body.user_interface_read_only_mode = true;
     const plant = fakePlant();
-    const refs = await run([config, plant],
+    const { refs } = await run([config, plant],
       bulkUpdatePoints([plant], { depth: 20 }));
     expect(refs[plant.uuid]).toEqual(plant);
     expect(save).not.toHaveBeenCalled();

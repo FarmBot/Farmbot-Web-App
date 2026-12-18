@@ -23,7 +23,7 @@ export const bulkUpdatePoints = (
     point.specialStatus = SpecialStatus.SAVING;
     payload.push(point);
   });
-  if (!payload.length) { return; }
+  if (!payload.length) { return []; }
   dispatch({ type: Actions.BATCH_INIT, payload });
   const accepted = getState().resources.index.references;
 
@@ -55,7 +55,7 @@ export const bulkUpdatePoints = (
     publish();
   };
 
-  await Promise.allSettled(payload.map(point => {
+  const results = await Promise.allSettled(payload.map(point => {
     if (accepted[point.uuid] !== point) { return; }
     const current = references[point.uuid];
     const status = current && equals(current.body, point.body)
@@ -64,4 +64,5 @@ export const bulkUpdatePoints = (
     return savePending(point.uuid, status)(collect, getState);
   }));
   publish.flush();
+  return payload.filter((_, i) => results[i].status == "rejected");
 };

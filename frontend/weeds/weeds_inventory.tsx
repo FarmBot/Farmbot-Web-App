@@ -27,7 +27,7 @@ import {
 import { BooleanSetting } from "../session_keys";
 import { UUID } from "../resources/interfaces";
 import { BooleanConfigKey } from "farmbot/dist/resources/configs/web_app";
-import { savePending } from "../api/crud";
+import { bulkUpdatePoints } from "../plants/bulk_update";
 import { equals } from "../util/util";
 import type { GetState } from "../redux/interfaces";
 import { Collapse } from "@blueprintjs/core";
@@ -87,25 +87,18 @@ const approveWeeds = (items: TaggedWeedPointer[]) =>
         && weed.body.pointer_type == "Weed"
         && weed.body.plant_stage == "pending");
     if (!pending.length) { return; }
-    // Mark all approved weeds as saving in one store update.
-    const payload: TaggedWeedPointer[] = pending.map(weed => ({
-      ...weed,
-      body: { ...weed.body, plant_stage: "active" },
-      specialStatus: SpecialStatus.SAVING,
-    }));
-    dispatch({ type: Actions.BATCH_INIT, payload });
-    const accepted = getState().resources.index.references;
-    const results = await Promise.allSettled(payload.map(weed =>
-      accepted[weed.uuid] === weed
-        && dispatch(savePending(weed.uuid, SpecialStatus.DIRTY))));
+    const rejected = await bulkUpdatePoints(pending, { plant_stage: "active" })(
+      dispatch, getState);
 
     // Return failed approvals to Pending without overwriting later edits.
     const current = getState().resources.index.references;
-    const failed = pending.filter(({ uuid }, i) => {
-      const weed = current[uuid];
-      return results[i].status == "rejected"
-        && weed?.specialStatus == SpecialStatus.DIRTY
-        && equals(weed.body, payload[i].body);
+    const failed = rejected.flatMap(point => {
+      const weed = current[point.uuid];
+      const original = references[point.uuid];
+      return original && weed?.specialStatus == SpecialStatus.DIRTY
+        && equals(weed.body, point.body)
+        ? [original]
+        : [];
     });
     if (failed.length) {
       dispatch({ type: Actions.BATCH_INIT, payload: failed });
