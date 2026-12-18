@@ -64,7 +64,7 @@ export const createOrderLabels = (font: Font, count: number) => {
   const update = (camera: Camera, positions: Positions) => {
     group.getWorldQuaternion(rotation).invert()
       .multiply(camera.getWorldQuaternion(cameraRotation));
-    if (lastPositions === positions && previous.equals(rotation)) { return; }
+    if (lastPositions === positions && previous.angleTo(rotation) < 1e-7) { return; }
     lastPositions = positions;
     previous.copy(rotation);
     matrix.makeRotationFromQuaternion(rotation);

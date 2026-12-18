@@ -60,8 +60,12 @@ describe("createOrderLabels()", () => {
     const size = ten().getSize(new Vector3());
     expect(ten().getCenter(new Vector3()).x).toBeCloseTo(900);
     const version = meshes[0].instanceMatrix.version;
+    camera.rotation.z = 1e-8;
     labels.update(camera, positions);
     expect(meshes[0].instanceMatrix.version).toEqual(version);
+    camera.rotation.z = 1e-5;
+    labels.update(camera, positions);
+    expect(meshes[0].instanceMatrix.version).toBeGreaterThan(version);
     const reverse = positions.slice().reverse();
     labels.update(camera, reverse);
     expect(ten().getCenter(new Vector3()).x).toBeCloseTo(0);
