@@ -20,6 +20,8 @@ import {
 } from "../group_order_visual";
 import { INITIAL } from "../config";
 import { clone, range } from "lodash";
+import * as drei from "@react-three/drei";
+import { Line2 } from "three-stdlib";
 import { loadFontForTests } from "../../__test_support__/three_d_mocks";
 import { Box3, InstancedMesh, Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { ASSETS } from "../constants";
@@ -113,6 +115,29 @@ describe("<GroupOrderVisual />", () => {
     const { container } = render(<GroupOrderVisual {...p} />);
     expect(container).toContainHTML("group-order");
     expect(sortGroupBySpy).toHaveBeenCalledWith("nn", mockGroupPoints);
+  });
+
+  it("reorders the dashed path when previewing a different sort", () => {
+    mockGroup = fakePointGroup();
+    mockGroupPoints = [fakePlant(), fakePlant()];
+    mockGroupPoints[0].body.x = 100;
+    mockGroupPoints[1].body.x = 300;
+    const lines = jest.spyOn(drei, "Line");
+    const p = fakeProps();
+    const { rerender } = render(<GroupOrderVisual {...p} />);
+    const props = lines.mock.calls[0][0];
+    const line = new Line2();
+    const ref = props.ref as React.RefObject<Line2>;
+    ref.current = line;
+    sortGroupBySpy.mockReturnValueOnce(mockGroupPoints.slice().reverse());
+    rerender(<GroupOrderVisual {...p} tryGroupSortType={"xy_descending"} />);
+    const { instanceStart, instanceEnd } = line.geometry.attributes;
+    const [a, b] = props.points as [number, number, number][];
+    expect(instanceStart.getX(0)).toBeCloseTo(b[0]);
+    expect(instanceEnd.getX(0)).toBeCloseTo(a[0]);
+    line.geometry.dispose();
+    line.material.dispose();
+    lines.mockRestore();
   });
 
   it("reuses selected group points across unchanged rerenders", () => {

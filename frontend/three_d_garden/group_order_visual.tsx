@@ -1,4 +1,4 @@
-import { Line } from "@react-three/drei";
+import { DynamicLine } from "./dynamic_line";
 import React from "react";
 import { getWorldPositionFunc } from "./helpers";
 import { Config } from "./config";
@@ -134,7 +134,7 @@ const GroupOrder = (props: GroupOrderProps) => {
       });
     });
   return <Group name={"group-order"}>
-    <Line name={"group-order-line"}
+    <DynamicLine name={"group-order-line"}
       color={"orange"}
       worldUnits={true}
       dashed={true}
