@@ -110,7 +110,7 @@ import * as toast from "../../toast/toast";
 import { tagAsSoilHeight } from "../../points/soil_height";
 import {
   Color, Group as ThreeGroup, TextureLoader,
-  PerspectiveCamera as ThreePerspectiveCamera, Vector3,
+  PerspectiveCamera as ThreePerspectiveCamera, Raycaster, Vector3,
 } from "three";
 import { SceneObjects, staticSceneObjects } from "../scene_objects";
 import * as sceneObjectActions from "../../scene_objects/actions";
@@ -2508,6 +2508,23 @@ describe("<GardenModel />", () => {
       plants?.props.onPointerEnter && plants.props.onPointerEnter(e);
     });
     expect(e.stopPropagation).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("picks children directly with eventDebug=%s", debug => {
+    const p = fakeProps();
+    p.config.eventDebug = debug;
+    const wrapper = createWrapper(p);
+    const root = wrapper.root.findAll(node => !!node.props.onPointerMove)[0];
+    const garden = new ThreeGroup();
+    garden.raycast = root.props.raycast;
+    const child = new ThreeGroup();
+    child.raycast = jest.fn();
+    garden.add(child);
+    const pointer = new Raycaster();
+    pointer.intersectObject(garden);
+    expect(child.raycast).toHaveBeenCalledTimes(debug ? 1 : 0);
+    pointer.intersectObject(child);
+    expect(child.raycast).toHaveBeenCalledTimes(debug ? 2 : 1);
   });
 
   it("logs debug event", () => {

@@ -1664,6 +1664,10 @@ const isPlantIntersectionObject = (object: Object3D | undefined) => {
   return Array.isArray(plantIndexes);
 };
 
+// Fiber raycasts interactive children directly and bubbles their hits here.
+// Returning false stops Three from also traversing the entire garden.
+const bubbleOnly = () => false;
+
 const hasPlantIntersection = (event: ThreeEvent<PointerEvent>) =>
   event.intersections.some(intersection =>
     isPlantIntersectionObject(intersection.object));
@@ -4256,6 +4260,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
       {/* eslint-disable-next-line no-null/no-null */}
       <Group dispose={null}
         ref={setModelRootRef}
+        raycast={config.eventDebug ? ThreeGroup.prototype.raycast : bubbleOnly}
         onPointerMove={handleScenePointerMove}
         onPointerLeave={handleScenePointerLeave}>
         <FPSProbe />
