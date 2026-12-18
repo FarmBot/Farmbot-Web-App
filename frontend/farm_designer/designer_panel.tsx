@@ -17,11 +17,35 @@ interface DesignerPanelProps {
   children?: React.ReactNode;
 }
 
+const panelHeights = new WeakMap<HTMLElement, number>();
+
+const animatePanelHeight: React.RefCallback<HTMLDivElement> = panel => {
+  const viewport = panel?.parentElement;
+  if (!panel || !viewport?.classList.contains("farm-designer-panels")) { return; }
+  const visibleHeight = () => Math.min(panel.offsetHeight, viewport.clientHeight);
+  const from = panelHeights.get(viewport);
+  const to = visibleHeight();
+  // Grow the scroll viewport so long inventories are immediately scrollable.
+  // Shrink the panel itself so its background follows the bottom edge.
+  const target = from && from > to ? panel : viewport;
+  if (from && to && from != to) {
+    target.style.setProperty("--panel-from", from + "px");
+    target.style.setProperty("--panel-to", to + "px");
+    target.dataset.resizing = "true";
+  }
+  return () => {
+    panelHeights.set(viewport, visibleHeight());
+    delete target.dataset.resizing;
+    target.style.removeProperty("--panel-from");
+    target.style.removeProperty("--panel-to");
+  };
+};
+
 export const DesignerPanel = (props: DesignerPanelProps) => {
   const color = props.panel ? TAB_COLOR[props.panel] : props.panelColor;
   const [beacon, setBeacon] = React.useState(maybeBeacon(props.panelName, "soft"));
   beacon && setTimeout(() => setBeacon(""), 1000);
-  return <div
+  return <div ref={animatePanelHeight}
     className={[
       "panel-container",
       `${color || PanelColor.gray}-panel`,

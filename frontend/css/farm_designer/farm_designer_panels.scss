@@ -17,6 +17,7 @@
     --panel-horizontal-margin: 0rem;
 
     top: 13rem;
+    max-height: calc(100% - 13rem);
     width: 100vw;
     margin: 0;
     border-bottom-left-radius: 0px;
@@ -93,11 +94,11 @@
 .farm-designer-panels {
   bottom: 0;
   z-index: 5;
-  animation: panel-show 0.3s ease forwards;
+  animation: panel-show 0.3s ease forwards, var(--panel-resize, none);
   pointer-events: none;
   &.panel-closed-mobile,
   &.panel-closed {
-    animation: panel-hide 0.3s ease forwards;
+    animation: panel-hide 0.3s ease forwards, var(--panel-resize, none);
   }
 
   .panel-container {
@@ -119,6 +120,38 @@
     label {
       font-size: 1.3rem;
     }
+  }
+}
+
+@keyframes panel-resize {
+  from {
+    height: var(--panel-from);
+  }
+  to {
+    height: var(--panel-to);
+  }
+}
+
+@keyframes panel-shrink {
+  from {
+    min-height: var(--panel-from);
+  }
+  to {
+    min-height: var(--panel-to);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @media screen and (max-width: $mobile_max_width) {
+    .farm-designer-panels {
+      transition: max-height 0.5s ease;
+    }
+  }
+  .farm-designer-panels[data-resizing] {
+    --panel-resize: panel-resize 0.5s ease;
+  }
+  .farm-designer-panels .panel-container[data-resizing] {
+    animation: panel-shrink 0.5s ease;
   }
 }
 

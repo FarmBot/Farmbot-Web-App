@@ -12,11 +12,11 @@ import {
 import { SpecialStatus } from "farmbot";
 import { Panel } from "../panel_header";
 import { BooleanSetting } from "../../session_keys";
+import * as tours from "../../help/tours";
 import * as configStorageActions from "../../config_storage/actions";
 
 describe("<DesignerPanel />", () => {
   const wrappers: Array<{ unmount: () => void }> = [];
-  const originalUrl = `${location.pathname}${location.search}${location.hash}`;
   const track = <T extends { unmount: () => void }>(wrapper: T): T => {
     wrappers.push(wrapper);
     return wrapper;
@@ -32,7 +32,6 @@ describe("<DesignerPanel />", () => {
         wrapper.unmount();
       } catch { /* noop */ }
     });
-    history.pushState({}, "", originalUrl);
   });
 
   it("renders default panel", () => {
@@ -46,24 +45,44 @@ describe("<DesignerPanel />", () => {
     }
   });
 
+  it("animates between visible panel heights across navigations", () => {
+    const viewport = document.body.appendChild(document.createElement("div"));
+    viewport.className = "farm-designer-panels";
+    Object.defineProperty(viewport, "clientHeight", { value: 600 });
+    const panel = (name: string, height: number) =>
+      <DesignerPanel key={name} panelName={name}>
+        <div ref={child => {
+          if (child) {
+            Object.defineProperty(child.parentElement, "offsetHeight", {
+              value: height,
+            });
+          }
+        }} />
+      </DesignerPanel>;
+    const { rerender } = track(render(panel("plants", 40000),
+      { container: viewport }));
+    expect(viewport.querySelector("[data-resizing]")).toBeNull();
+    rerender(panel("details", 300));
+    const details = viewport.querySelector<HTMLElement>(".panel-container")!;
+    expect(details.style.getPropertyValue("--panel-from")).toEqual("600px");
+    expect(details.style.getPropertyValue("--panel-to")).toEqual("300px");
+
+    rerender(panel("plants", 40000));
+    expect(viewport.style.getPropertyValue("--panel-from")).toEqual("300px");
+    expect(viewport.style.getPropertyValue("--panel-to")).toEqual("600px");
+    rerender(panel("weeds", 50000));
+    expect(viewport.dataset.resizing).toBeUndefined();
+    expect(viewport.querySelector("[data-resizing]")).toBeNull();
+  });
+
   it("removes beacon", () => {
     jest.useFakeTimers();
-    history.pushState(
-      {},
-      "",
-      "/app/designer?tour=gettingStarted&tourStep=plants");
-    const { container, rerender } = track(render(
-      <DesignerPanel panelName={"plants"} />));
-    const hasBeaconClass = () =>
-      (container.firstElementChild?.className || "").split(" ").includes("beacon");
-    const initiallyHasBeacon = hasBeaconClass();
+    const beacon = jest.spyOn(tours, "maybeBeacon").mockReturnValue("beacon");
+    const { container } = track(render(<DesignerPanel panelName={"plants"} />));
+    expect(container.querySelector(".beacon")).toBeTruthy();
     act(() => { jest.runAllTimers(); });
-    rerender(<DesignerPanel panelName={"plants"} />);
-    if (initiallyHasBeacon) {
-      expect(hasBeaconClass()).toBeFalsy();
-    } else {
-      expect(hasBeaconClass()).toEqual(false);
-    }
+    expect(container.querySelector(".beacon")).toBeNull();
+    beacon.mockRestore();
   });
 });
 
