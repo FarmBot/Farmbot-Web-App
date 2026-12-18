@@ -85,6 +85,7 @@ describe("<FarmDesigner />", () => {
     toolSlots: [],
     crops: [],
     botLocationData: fakeBotLocationData(),
+    bot,
     botMcuParams: bot.hardware.mcu_params,
     botSize: fakeBotSize(),
     peripheralValues: [],

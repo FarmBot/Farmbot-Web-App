@@ -252,7 +252,7 @@ export class RawFarmDesigner
             resources={this.props.resources}
             device={this.props.device}
             deviceAccount={this.props.deviceAccount}
-            deviceTarget={this.props.deviceTarget}
+            bot={this.props.bot}
             plants={this.props.plants}
             gardenSize={this.mapTransformProps.gridSize}
             firmwareHardware={

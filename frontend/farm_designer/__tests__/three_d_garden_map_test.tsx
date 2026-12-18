@@ -102,6 +102,7 @@ describe("<ThreeDGardenMap />", () => {
     resources: buildResourceIndex().index,
     device: fakeDevice().body,
     firmwareHardware: 0,
+    bot: fakeBot,
     firmwareSettings: fakeBot.hardware.mcu_params,
     gantryHeight: 0,
     soilHeight: 0,
@@ -523,7 +524,8 @@ describe("<ThreeDGardenMap />", () => {
 
   it("uses the production camera-operation duration on an rpi", () => {
     const p = fakeProps();
-    p.deviceTarget = "rpi";
+    p.bot = cloneDeep(fakeBot);
+    p.bot.hardware.informational_settings.target = "rpi";
     render(<ThreeDGardenMap {...p} />);
     expect(lastThreeDGardenProps().config.cameraOperationDurationMs)
       .toEqual(CAMERA_OPERATION_RPI_DURATION_MS);

@@ -29,7 +29,7 @@ import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
 import { TaggedPlant } from "../farm_designer/map/interfaces";
 import { ThreeDGardenPlant, usePreloadGarden } from "./garden";
 import { perfMark, usePerfRenderCount } from "../performance/perf";
-import { UserEnv } from "../devices/interfaces";
+import { BotState, UserEnv } from "../devices/interfaces";
 import { Everything, MovementState, TimeSettings } from "../interfaces";
 import { PeripheralValues } from
   "../farm_designer/map/layers/farmbot/bot_trail";
@@ -55,6 +55,7 @@ const sectionAwareEvents: typeof ReactThreeFiber.events = store => ({
 });
 
 export interface ThreeDGardenProps {
+  bot: BotState;
   config: Config;
   resources: ResourceIndex;
   panelCameraStore: PanelCameraStore;
@@ -121,10 +122,17 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
   </div>;
 };
 
-// Only the model needs live coordinates. Keep motion inside the canvas.
-const DesignerGardenModel = (props: Omit<GardenModelProps, "configPosition">) => {
-  const bot = useSelector((state: Everything) => state.bot);
-  const { location_data } = bot.hardware;
+type DesignerModelProps = Omit<GardenModelProps, "configPosition"> & {
+  bot: BotState;
+};
+
+const DesignerGardenModel = (props: DesignerModelProps) => {
+  // Other bot updates already arrive with the scene props, including pin changes.
+  const location_data = useSelector((state: Everything) =>
+    state.bot.hardware.location_data);
+  const bot = React.useMemo(() => ({
+    ...props.bot, hardware: { ...props.bot.hardware, location_data },
+  }), [props.bot, location_data]);
   const { x, y, z } = validBotLocationData(location_data).position;
   const current = React.useMemo(() => ({ x, y, z }), [x, y, z]);
   const { config } = props;
@@ -174,6 +182,7 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
         <HighlightProvider highlighted3DObject={
           props.addPlantProps.designer.highlighted3DObject}>
           <DesignerGardenModel
+            bot={props.bot}
             config={props.config}
             resources={props.resources}
             panelCamera={true}

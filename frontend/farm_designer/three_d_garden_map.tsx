@@ -5,7 +5,7 @@ import {
   cameraOperationDurationMs, CameraOperation, Config, INITIAL,
 } from "../three_d_garden/config";
 import { AxisNumberProperty, TaggedPlant } from "./map/interfaces";
-import { UserEnv } from "../devices/interfaces";
+import { BotState, UserEnv } from "../devices/interfaces";
 import {
   McuParams, TaggedCurve, TaggedFarmwareEnv, TaggedGenericPointer,
   TaggedImage, TaggedLog, TaggedPoint,
@@ -73,7 +73,7 @@ export interface ThreeDGardenMapProps {
   defaultAxes?: string;
   noUTM?: boolean;
   deviceAccount?: TaggedDevice;
-  deviceTarget?: string;
+  bot: BotState;
   toolSlots?: SlotWithTool[];
   mountedToolId: number | undefined;
   mountedToolType: ToolType | undefined;
@@ -294,7 +294,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     () => latestCameraOperation(props.logs),
     [props.logs]);
   const cameraOperationDuration = cameraOperationDurationMs(
-    props.deviceTarget,
+    props.bot.hardware.informational_settings.target,
     cameraOperation.type,
     forceOnline(),
   );
@@ -547,6 +547,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   ]);
 
   return <ThreeDGarden
+    bot={props.bot}
     config={config}
     resources={props.resources}
     panelCameraStore={props.panelCameraStore}

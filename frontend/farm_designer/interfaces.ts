@@ -29,7 +29,7 @@ import type {
 } from "farmbot";
 import type { SlotWithTool, ResourceIndex, UUID } from "../resources/interfaces";
 import type {
-  BotPosition, BotLocationData, SourceFbosConfig, UserEnv,
+  BotPosition, BotLocationData, BotState, SourceFbosConfig, UserEnv,
 } from "../devices/interfaces";
 import { isNumber } from "lodash";
 import type {
@@ -92,6 +92,7 @@ export interface MountedToolInfo {
 }
 
 export interface FarmDesignerProps {
+  bot: BotState;
   dispatch: Function;
   resources: ResourceIndex;
   device: DeviceAccountSettings;

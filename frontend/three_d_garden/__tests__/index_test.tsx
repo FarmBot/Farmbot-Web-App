@@ -49,6 +49,7 @@ describe("<ThreeDGarden />", () => {
   const fakeProps = (): ThreeDGardenProps => ({
     config: { ...clone(INITIAL), viewCube: true },
     resources: buildResourceIndex().index,
+    bot,
     firmwareSettings: bot.hardware.mcu_params,
     panelCameraStore: createPanelCameraStore(true),
     addPlantProps: fakeAddPlantProps(),
@@ -218,10 +219,28 @@ describe("<ThreeDGarden />", () => {
     const next = { ...bot, hardware: { ...bot.hardware, location_data } };
     canvas.mockClear();
     act(() => { store.dispatch({ type: "move", bot: next }); });
-    expect(frame()?.bot).toBe(next);
+    expect(frame()?.bot).toEqual(next);
     expect(frame()?.currentBotLocation).toEqual(position);
     expect(frame()?.configPosition).toEqual({ x: 2990, y: 1480, z: -30 });
     expect(canvas).not.toHaveBeenCalled();
+  });
+
+  it("applies pin changes with the scene and keeps live coordinates", () => {
+    const model = jest.spyOn(garden, "GardenModel").mockReturnValue(<div />);
+    const p = fakeProps();
+    const { store, rerender } = render(<ThreeDGarden {...p} />);
+    const position = { x: 30, y: 10, z: -5 };
+    const location_data = { ...bot.hardware.location_data, position };
+    const moved = { ...bot, hardware: { ...bot.hardware, location_data } };
+    act(() => { store.dispatch({ type: "move", bot: moved }); });
+    const pins = { 8: { mode: 0, value: 1 } };
+    const watering = { ...moved, hardware: { ...moved.hardware, pins } };
+    model.mockClear();
+    act(() => { store.dispatch({ type: "water", bot: watering }); });
+    expect(model).not.toHaveBeenCalled();
+    rerender(<ThreeDGarden {...p}
+      bot={{ ...bot, hardware: { ...bot.hardware, pins } }} />);
+    expect(last(model.mock.calls)?.[0].bot).toEqual(watering);
   });
 
   it("skips rerenders when canvas props are unchanged", () => {

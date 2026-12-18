@@ -192,6 +192,7 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     resources: props.resources.index,
     device,
     deviceAccount,
+    bot: props.bot,
     selectedPlant,
     designer: props.resources.consumers.farm_designer,
     genericPoints,
