@@ -4,6 +4,7 @@
 
 .farm-designer-panels {
   --panel-horizontal-margin: 2rem;
+  --panel-duration: 0.3s;
 
   position: absolute;
   top: 7.5rem;
@@ -94,11 +95,11 @@
 .farm-designer-panels {
   bottom: 0;
   z-index: 5;
-  animation: panel-show 0.3s ease forwards, var(--panel-resize, none);
+  animation: panel-show var(--panel-duration) ease forwards, var(--panel-resize, none);
   pointer-events: none;
   &.panel-closed-mobile,
   &.panel-closed {
-    animation: panel-hide 0.3s ease forwards, var(--panel-resize, none);
+    animation: panel-hide var(--panel-duration) ease forwards, var(--panel-resize, none);
   }
 
   .panel-container {
@@ -144,14 +145,14 @@
 @media (prefers-reduced-motion: no-preference) {
   @media screen and (max-width: $mobile_max_width) {
     .farm-designer-panels {
-      transition: max-height 0.5s ease;
+      transition: max-height var(--panel-duration) ease;
     }
   }
   .farm-designer-panels[data-resizing] {
-    --panel-resize: panel-resize 0.5s ease;
+    --panel-resize: panel-resize var(--panel-duration) ease;
   }
   .farm-designer-panels .panel-container[data-resizing] {
-    animation: panel-shrink 0.5s ease;
+    animation: panel-shrink var(--panel-duration) ease;
   }
 }
 
