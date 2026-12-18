@@ -9,6 +9,8 @@ import {
   VacuumPumpCoverMaterial,
 } from "../three_d_garden/constants";
 import * as THREE from "three";
+import { Font } from "three-stdlib";
+import { readFileSync } from "fs";
 import React, { type ReactNode } from "react";
 import type { UseSpringProps } from "@react-spring/three";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
@@ -16,6 +18,9 @@ import type {
   Billboard, Cloud, Clouds, Cone, Cylinder, Extrude, Image, Instance,
   Instances, Plane, Sphere, Torus, Trail, Tube,
 } from "@react-three/drei";
+
+export const loadFontForTests = (url: string) =>
+  new Font(JSON.parse(readFileSync("public" + url, "utf8")) as Font["data"]);
 
 const GroupForTests = React.forwardRef<THREE.Group, ThreeElements["group"]>(
   (props, ref) => {
@@ -977,7 +982,7 @@ jest.mock("@react-three/drei", () => {
     PerspectiveCamera: ({ name }: { name: string }) =>
       <div className={"perspective-camera"}>{name}</div>,
     useCursor: jest.fn(),
-    useFont: { preload: jest.fn() },
+    useFont: Object.assign(loadFontForTests, { preload: jest.fn() }),
     useTexture: Object.assign(jest.fn(url => {
       const makeTexture = () => {
         const texture = {
