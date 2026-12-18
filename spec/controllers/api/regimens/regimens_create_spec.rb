@@ -36,7 +36,7 @@ describe Api::RegimensController do
 
     it "creates a regimen that uses variables" do
       sign_in user
-      s = FakeSequence.with_parameters
+      s = FakeSequence.with_parameters(device: user.device)
       payload = { device: s.device,
                  name: "specs",
                  color: "red",
@@ -86,7 +86,7 @@ describe Api::RegimensController do
 
     it "creates a regimen that uses unbound variables" do
       sign_in user
-      s = FakeSequence.with_parameters
+      s = FakeSequence.with_parameters(device: user.device)
       payload = { device: s.device,
                   name: "specs",
                   color: "red",
@@ -113,7 +113,7 @@ describe Api::RegimensController do
 
     it "handles CeleryScript::TypeCheckError" do
       sign_in user
-      s = FakeSequence.with_parameters
+      s = FakeSequence.with_parameters(device: user.device)
       payload = { device: s.device,
                  name: "specs",
                  color: "red",
@@ -135,6 +135,29 @@ describe Api::RegimensController do
       expect(msg).to include("but got safe_z")
       # Make sure corpus entries are properly formatted.
       expect(msg).to include('"coordinate",')
+    end
+
+    ["foreign", "missing"].each do |kind|
+      it "rejects a #{kind} sequence without creating a regimen" do
+        other_sequence = FakeSequence.create
+        sequence_id = other_sequence.id
+        other_sequence.destroy! if kind == "missing"
+        payload = {
+          name: "Invalid regimen",
+          color: "red",
+          regimen_items: [
+            { time_offset: 0, sequence_id: sequence.id },
+            { time_offset: 100, sequence_id: sequence_id },
+          ],
+        }
+        sign_in user
+        expect do
+          post :create, body: payload.to_json, format: :json
+        end.not_to change(Regimen, :count)
+
+        expect(response.status).to eq(422)
+        expect(json[:regimen_items]).to eq(Regimens::Helpers::BAD_SEQUENCE_IDS)
+      end
     end
 
     it "limits the number of regimen items" do

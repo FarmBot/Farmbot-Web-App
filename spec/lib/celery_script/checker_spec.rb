@@ -10,7 +10,7 @@ describe CeleryScript::Checker do
         version: 0,
       },
       comment: "Properly formatted, syntactically valid sequence.",
-      body: sequence_body_for(FakeSequence.create()),
+      body: sequence_body_for(device),
     }.deep_symbolize_keys
   end
 

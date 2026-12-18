@@ -52,7 +52,7 @@ module Points
 
     def point_group_items
       @point_group_items ||=
-        PointGroupItem.where(point_id: point_ids || point.id)
+        PointGroupItem.where(point_id: points.select(:id))
     end
 
     def clean_up_groups
@@ -73,7 +73,7 @@ module Points
     end
 
     def points
-      @points ||= Point.where(id: point_ids)
+      @points ||= Point.where(id: point_ids, device: device)
     end
 
     def every_tool_id_as_json
@@ -95,7 +95,7 @@ module Points
     def resource_update_seq
       @resource_update_seq ||= ResourceUpdateStep
         .includes(:point)
-        .where(point_id: point_ids)
+        .where(point_id: points.select(:id))
     end
 
     def tool_seq

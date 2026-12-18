@@ -38,6 +38,70 @@ describe Api::FbosConfigsController do
   end
 
   describe "#update" do
+    it "assigns an owned boot sequence" do
+      sequence = FakeSequence.create(device: device)
+      sign_in user
+      put :update, body: { boot_sequence_id: sequence.id }.to_json, format: :json
+      expect(response.status).to eq(200)
+      expect(device.fbos_config.reload.boot_sequence_id).to eq(sequence.id)
+    end
+
+    ["foreign", "missing"].each do |kind|
+      it "rejects a #{kind} boot sequence without changing the config" do
+        sequence = FakeSequence.create(device: device)
+        config = device.fbos_config
+        config.update!(boot_sequence_id: sequence.id, network_not_found_timer: 10)
+        other_sequence = FakeSequence.create
+        sequence_id = other_sequence.id
+        other_sequence.destroy! if kind == "missing"
+        sign_in user
+        put :update,
+            body: { boot_sequence_id: sequence_id, network_not_found_timer: 20 }.to_json,
+            format: :json
+
+        expect(response.status).to eq(422)
+        expect(json[:boot_sequence_id]).to eq(Configs::Update::BAD_BOOT_SEQUENCE_ID)
+        expect(config.reload.boot_sequence_id).to eq(sequence.id)
+        expect(config.network_not_found_timer).to eq(10)
+      end
+    end
+
+    {
+      "array" => [1],
+      "empty array" => [],
+      "hash" => { id: 1 },
+      "empty hash" => {},
+      "boolean" => false,
+      "fraction" => 1.5,
+      "numeric string" => "1",
+    }.each do |kind, value|
+      it "rejects a #{kind} boot sequence ID without changing the config" do
+        sequence = FakeSequence.create(device: device)
+        config = device.fbos_config
+        config.update!(boot_sequence_id: sequence.id, network_not_found_timer: 10)
+        sign_in user
+        put :update,
+            body: { boot_sequence_id: value, network_not_found_timer: 20 }.to_json,
+            format: :json
+
+        expect(response.status).to eq(422)
+        expect(json[:boot_sequence_id]).to eq(Configs::Update::INVALID_BOOT_SEQUENCE_ID)
+        expect(config.reload.boot_sequence_id).to eq(sequence.id)
+        expect(config.network_not_found_timer).to eq(10)
+      end
+    end
+
+    { "null" => nil, "empty dropdown value" => "" }.each do |kind, value|
+      it "clears the boot sequence with a #{kind}" do
+        sequence = FakeSequence.create(device: device)
+        device.fbos_config.update!(boot_sequence_id: sequence.id)
+        sign_in user
+        put :update, body: { boot_sequence_id: value }.to_json, format: :json
+        expect(response.status).to eq(200)
+        expect(device.fbos_config.reload.boot_sequence_id).to be_nil
+      end
+    end
+
     it "raise integer overflow errors" do
       way_too_big = 123456789013333333332345
       sign_in user

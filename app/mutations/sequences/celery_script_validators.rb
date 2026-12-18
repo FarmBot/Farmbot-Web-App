@@ -43,7 +43,8 @@ module Sequences
       # first level, though. Because of how EdgeNode and PrimaryNode work,
       # superfluous attributes will disappear on save and that's OK.
       (inputs[:body] || []).map! { |x| x.slice(*ALLOWED_NODE_KEYS) }
-      add_error :body, :syntax_error, checker.error.message unless checker.valid?
+      error = checker.error
+      add_error :body, :syntax_error, error.message if error
       validate_step_count
       validate_sequence_count
     end

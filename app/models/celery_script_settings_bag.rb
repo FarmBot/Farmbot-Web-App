@@ -9,10 +9,6 @@ module CeleryScriptSettingsBag
     def self.name
       "Raspberry Pi Box LED"
     end
-
-    def self.exists?(_id)
-      true # Not super important right now. - RC 22 JUL 18
-    end
   end
 
   PIN_TYPE_MAP = {
@@ -200,11 +196,11 @@ module CeleryScriptSettingsBag
     rhs: { defn: [v(:integer)] },
     sequence_id: {
       defn: [v(:integer)],
-      blk: ->(node) do
+      blk: ->(node, device) do
         if (node.value.zero?)
           node.invalidate!(NO_SUB_SEQ)
         else
-          missing = !Sequence.exists?(node.value)
+          missing = !resource_exists?(Sequence, node.value, device)
           node.invalidate!(format(BAD_SUB_SEQ, node.value)) if missing
         end
       end,
@@ -232,8 +228,10 @@ module CeleryScriptSettingsBag
     },
     tool_id: {
       defn: [v(:integer)],
-      blk: ->(node) do
-        node.invalidate!(BAD_TOOL_ID % node.value) unless Tool.exists?(node.value)
+      blk: ->(node, device) do
+        unless resource_exists?(Tool, node.value, device)
+          node.invalidate!(BAD_TOOL_ID % node.value)
+        end
       end,
     },
     package: {
@@ -481,7 +479,7 @@ module CeleryScriptSettingsBag
         klass = PIN_TYPE_MAP.fetch(args[:pin_type].value)
         id = args[:pin_id].value
         node.invalidate!(format(NO_PIN_ID, klass.name)) if (id.zero?)
-        bad_node = !klass.exists?(id)
+        bad_node = klass != BoxLed && !resource_exists?(klass, id, Device.current)
         no_resource(node, klass, id) if bad_node
       end,
     },
@@ -534,10 +532,6 @@ module CeleryScriptSettingsBag
     point_group: {
       args: [:point_group_id],
       tags: [:data, :list_like],
-      blk: ->(n) do
-        resource_id = n.args.fetch(:point_group_id).value
-        check_resource_type(n, "PointGroup", resource_id, Device.current)
-      end,
     },
     numeric: {
       args: [:number],
@@ -599,6 +593,10 @@ module CeleryScriptSettingsBag
     node.invalidate!(format(BAD_RESOURCE_ID, klass.name, resource_id))
   end
 
+  def self.resource_exists?(klass, resource_id, device)
+    device && klass.exists?(id: resource_id, device_id: device.id)
+  end
+
   def self.check_resource_type(node, resource_type, resource_id, owner)
     raise "OPPS!" unless owner
 
@@ -608,11 +606,9 @@ module CeleryScriptSettingsBag
       # the current_device.
       # For convenience, we try to set it here, defaulting to owner.id.
       node.args[:resource_id].instance_variable_set("@value", owner.id)
-    when "PointGroup"
-      no_resource(node, PointGroup, resource_id) unless PointGroup.exists?(resource_id)
     when *ALLOWED_RESOURCE_TYPE.without("Device")
       klass = Kernel.const_get(resource_type)
-      resource_ok = klass.exists?(resource_id)
+      resource_ok = resource_exists?(klass, resource_id, owner)
       no_resource(node, klass, resource_id) unless resource_ok
     end
   end

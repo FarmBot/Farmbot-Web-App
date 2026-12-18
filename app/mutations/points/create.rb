@@ -67,7 +67,7 @@ module Points
       return unless safe_pointer_kind? # Security critical always goes first.
 
       validate_resource_count
-      validate_tool if klass_ == ToolSlot
+      validate_tool
       validate_water_curve_id
       validate_spread_curve_id
       validate_height_curve_id

@@ -300,6 +300,76 @@ describe Points::Destroy do
     expect(Point.where(id: ids).length).to eq(0)
   end
 
+  context "with another device's point" do
+    let(:other_device) { FactoryBot.create(:device) }
+    let(:other_point) { FactoryBot.create(:generic_pointer, device: other_device) }
+    let(:other_group) do
+      PointGroups::Create.run!(device: other_device,
+                                point_ids: [other_point.id],
+                                name: "Other group")
+    end
+
+    it "preserves the point and its group membership" do
+      old_ts = other_group.reload.updated_at
+      membership = other_group.point_group_items.first
+
+      result = Points::Destroy.run(device: device, point_ids: [other_point.id])
+
+      expect(result.success?).to be(true)
+      expect(Point.exists?(other_point.id)).to be(true)
+      expect(PointGroupItem.exists?(membership.id)).to be(true)
+      expect(other_group.reload.updated_at).to eq(old_ts)
+    end
+
+    it "preserves the point and membership when passed a point model" do
+      old_ts = other_group.reload.updated_at
+      membership = other_group.point_group_items.first
+
+      result = Points::Destroy.run(device: device, point: other_point)
+
+      expect(result.success?).to be(true)
+      expect(Point.exists?(other_point.id)).to be(true)
+      expect(PointGroupItem.exists?(membership.id)).to be(true)
+      expect(other_group.reload.updated_at).to eq(old_ts)
+    end
+
+    it "only deletes owned points and memberships in a mixed batch" do
+      point = FactoryBot.create(:generic_pointer, device: device)
+      group = PointGroups::Create.run!(device: device,
+                                       point_ids: [point.id],
+                                       name: "Own group")
+      old_ts = other_group.reload.updated_at
+      membership = other_group.point_group_items.first
+
+      result = Points::Destroy.run(device: device,
+                                   point_ids: [point.id, other_point.id])
+
+      expect(result.success?).to be(true)
+      expect(Point.exists?(point.id)).to be(false)
+      expect(group.reload.point_group_items.count).to eq(0)
+      expect(Point.exists?(other_point.id)).to be(true)
+      expect(PointGroupItem.exists?(membership.id)).to be(true)
+      expect(other_group.reload.updated_at).to eq(old_ts)
+    end
+
+    it "ignores foreign resource update usage in a mixed batch" do
+      point = FactoryBot.create(:generic_pointer, device: device)
+      sequence = Sequences::Create.run!(device: other_device,
+                                        name: "Other sequence",
+                                        body: [mark_as(other_point)])
+      expect(ResourceUpdateStep.where(point_id: other_point.id).exists?).to be(true)
+
+      result = Points::Destroy.run(device: device,
+                                   point_ids: [point.id, other_point.id])
+
+      expect(result.success?).to be(true)
+      expect(result.errors).to be_nil
+      expect(Point.exists?(point.id)).to be(false)
+      expect(Point.exists?(other_point.id)).to be(true)
+      expect(Sequence.exists?(sequence.fetch(:id))).to be(true)
+    end
+  end
+
   def mark_as(resource)
     {
       kind: "update_resource",
