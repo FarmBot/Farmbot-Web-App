@@ -258,6 +258,24 @@ describe("<ToolGraphic3D />", () => {
     expect(getModel()?.inToolbay).toEqual(false);
   });
 
+  it.each([false, true])("checks the garden context (lost: %s)", lost => {
+    const { container } = render(<div className="three-d-garden">
+      <canvas data-engine="three.js" />
+    </div>);
+    const context = jest.fn(() => ({ isContextLost: () => lost }));
+    Object.defineProperty(container.querySelector("canvas"), "getContext", {
+      value: context,
+    });
+    const probe = jest.spyOn(HTMLCanvasElement.prototype, "getContext")
+      // eslint-disable-next-line no-null/no-null
+      .mockImplementation((() => null) as never);
+    render(<ToolGraphic3D {...fakeProps()} />);
+    expect(context).toHaveBeenCalledWith("webgl2");
+    expect(probe).toHaveBeenCalledTimes(lost ? 1 : 0);
+    expect(canvas).toHaveBeenCalledTimes(lost ? 0 : 1);
+    probe.mockRestore();
+  });
+
   it("shows a fallback when WebGL throws during initialization", () => {
     const context = jest.spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockImplementation(() => { throw new Error("WebGL unavailable"); });
