@@ -1,3 +1,5 @@
+import React from "react";
+import { render } from "@testing-library/react";
 import {
   allMatchedItems, FilterSearch, FilterSearchProps,
 } from "../filter_search";
@@ -84,6 +86,26 @@ describe("<FilterSearch />", () => {
     instance.state.query = "stress";
     instance.render();
     expect(itemListFilter).toHaveBeenLastCalledWith(p.items, "stress");
+  });
+
+  it("shows a new selectedItem passed in after mount", () => {
+    const p = fakeProps();
+    p.selectedItem = fakeItem({ label: "Planned", value: "planned" });
+    const { container, rerender } = render(<FilterSearch {...p} />);
+    expect(container.textContent).toContain("Planned");
+    rerender(<FilterSearch {...p}
+      selectedItem={fakeItem({ label: "Planted", value: "planted" })} />);
+    expect(container.textContent).toContain("Planted");
+    expect(container.textContent).not.toContain("Planned");
+  });
+
+  it("keeps a picked item while selectedItem is unchanged", () => {
+    const p = fakeProps();
+    const instance = createInstance(p);
+    const picked = fakeItem({ label: "picked", value: "picked" });
+    instance["handleValueChange"](picked);
+    instance.componentDidUpdate({ ...p, selectedItem: fakeItem() });
+    expect(instance.state.item).toEqual(picked);
   });
 
   it("updates the search query", () => {
