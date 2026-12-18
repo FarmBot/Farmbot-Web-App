@@ -120,11 +120,6 @@ export function variableFormList(
   displayGroups?: boolean,
   variableType?: VariableType,
 ): DropDownItem[] {
-  const allPoints = selectAllActivePoints(resources);
-  const plantDDI = points2ddi(allPoints, "Plant");
-  const genericPointerDDI = points2ddi(allPoints, "GenericPointer");
-  const weedDDI = points2ddi(allPoints, "Weed");
-  const toolDDI = activeToolDDIs(resources);
   const addItems = additionalItems
     .concat((variableItems && variableItems.length > 0)
       ? heading((variableItems[0].headingId as DropdownHeadingId) || "Variable")
@@ -139,6 +134,11 @@ export function variableFormList(
   if (variableType == VariableType.Resource) {
     return [];
   }
+  const allPoints = selectAllActivePoints(resources);
+  const plantDDI = points2ddi(allPoints, "Plant");
+  const genericPointerDDI = points2ddi(allPoints, "GenericPointer");
+  const weedDDI = points2ddi(allPoints, "Weed");
+  const toolDDI = activeToolDDIs(resources);
   const allGroups = selectAllPointGroups(resources);
   return [COORDINATE_DDI()]
     .concat(addItems)

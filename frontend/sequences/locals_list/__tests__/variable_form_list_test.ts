@@ -107,6 +107,24 @@ describe("variableFormList()", () => {
       ]);
   });
 
+  it("offers custom values and variables for number and text fields", () => {
+    const resources = buildResourceIndex([fakePlant(), fakePoint()]).index;
+    const variable = { label: "Dose", value: "dose", headingId: "Variable" };
+    const list = (type: VariableType) =>
+      variableFormList(resources, [], [variable], true, type);
+    const heading = {
+      label: "Variables", value: 0, heading: true, headingId: "Variable",
+    };
+    expect(list(VariableType.Number)).toEqual([
+      { label: "Custom number", value: 0, headingId: "Numeric" },
+      heading, variable,
+    ]);
+    expect(list(VariableType.Text)).toEqual([
+      { label: "Custom text", value: "", headingId: "Text" },
+      heading, variable,
+    ]);
+  });
+
   it("returns resource dropdown list", () => {
     const resources = buildResourceIndex([]).index;
     expect(variableFormList(resources, [], [], false, VariableType.Resource))
