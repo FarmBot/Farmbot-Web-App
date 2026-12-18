@@ -33,9 +33,10 @@ describe("<LocationSelection />", () => {
       node.props.axis == "x"
       && typeof node.props.onChange == "function");
     actRenderer(() => {
-      axisInput.props.onChange("x", 10);
+      axisInput.props.onChange("x", 15);
     });
-    expect(p.setLocation).toHaveBeenCalledWith({ x: 10, y: 20, z: 30 });
+    expect(p.setLocation).toHaveBeenCalledWith({ x: 15, y: 20, z: 30 });
+    expect(p.xyzLocation?.x).toEqual(10);
     unmountRenderer(wrapper);
   });
 

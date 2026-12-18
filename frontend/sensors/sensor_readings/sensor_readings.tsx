@@ -18,7 +18,7 @@ import { destroy } from "../../api/crud";
 import { busy } from "../../toast/toast";
 
 export class SensorReadings
-  extends React.Component<SensorReadingsProps, SensorReadingsState> {
+  extends React.PureComponent<SensorReadingsProps, SensorReadingsState> {
   state: SensorReadingsState = {
     sensor: undefined,
     timePeriod: 3600 * 24,

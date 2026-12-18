@@ -1,3 +1,4 @@
+import { memoizeLast } from "../util/memoize_last";
 import { Everything } from "../interfaces";
 import {
   selectAllGenericPointers,
@@ -52,29 +53,6 @@ import { selectPeripheralValues } from "./peripheral_values";
 const plantFinder = (plants: TaggedPlant[]) =>
   (uuid: string | undefined): TaggedPlant =>
     plants.filter(x => x.uuid === uuid)[0];
-
-const memoizeLast = <Args extends unknown[], Result>(
-  fn: (...args: Args) => Result,
-) => {
-  let lastArgs: Args | undefined;
-  let lastResult: Result;
-  return (...args: Args): Result => {
-    if (lastArgs && args.every((arg, index) => arg === lastArgs?.[index])) {
-      return lastResult;
-    }
-    const result = fn(...args);
-    lastArgs = args;
-    // A new log changes the index without changing the selected garden data.
-    const previous = lastResult;
-    if (Array.isArray(result) && Array.isArray(previous)
-      && result.length == previous.length
-      && result.every((item, i) => item === previous[i])) {
-      return previous;
-    }
-    lastResult = result;
-    return result;
-  };
-};
 
 const selectCrops = memoizeLast(selectAllCrops);
 const selectGenericPoints = memoizeLast(selectAllGenericPointers);

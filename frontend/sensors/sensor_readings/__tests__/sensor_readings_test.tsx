@@ -1,5 +1,5 @@
 import React from "react";
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent } from "@testing-library/react";
 import moment from "moment";
 import { SensorReadings } from "../sensor_readings";
 import { SensorReadingsProps } from "../interfaces";
@@ -49,6 +49,33 @@ describe("<SensorReadings />", () => {
     expect(ref.current?.state.showPreviousPeriod).toEqual(false);
     act(() => { ref.current?.togglePrevious(); });
     expect(ref.current?.state.showPreviousPeriod).toEqual(true);
+  });
+
+  it("shows new readings in the selected period", () => {
+    const props = fakeProps();
+    const { container, rerender } = render(<SensorReadings {...props} />);
+    const rows = () => container.querySelectorAll(".table-row.current");
+    expect(rows()).toHaveLength(1);
+    rerender(<SensorReadings {...props}
+      sensorReadings={[...props.sensorReadings, fakeSensorReading()]} />);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("filters readings on each location edit", () => {
+    const { container } = render(<SensorReadings {...fakeProps()} />);
+    const inputs = container.querySelectorAll(".grid-4-col input[type=number]");
+    const setAxis = (i: number, value: string) => {
+      fireEvent.focus(inputs[i]);
+      fireEvent.change(inputs[i], { target: { value } });
+      fireEvent.blur(inputs[i]);
+    };
+    const rows = () => container.querySelectorAll(".table-row.current");
+    setAxis(0, "10");
+    expect(rows()).toHaveLength(1);
+    setAxis(1, "30");
+    expect(rows()).toHaveLength(0);
+    setAxis(1, "20");
+    expect(rows()).toHaveLength(1);
   });
 
   it("toggles add reading menu", () => {
