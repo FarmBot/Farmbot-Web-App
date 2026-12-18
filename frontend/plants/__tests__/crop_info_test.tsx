@@ -204,6 +204,18 @@ describe("<CropInfo />", () => {
     expect(p.dispatch).not.toHaveBeenCalled();
   });
 
+  it("ignores the grid shortcut while the panel is closing", () => {
+    location.pathname = Path.mock(Path.cropSearch("mint"));
+    const p = fakeProps();
+    p.designer.panelOpen = false;
+    p.getConfigValue = setting => setting == BooleanSetting.three_d_garden;
+    render(<CropInfo {...p} />);
+    fireEvent.keyDown(window, { key: "g" });
+    expect(p.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({
+      type: Actions.SET_GRID_PLANTING,
+    }));
+  });
+
   it("toggles from grid to individual planting with the G key", () => {
     location.pathname = Path.mock(Path.cropSearch("mint"));
     const p = fakeProps();

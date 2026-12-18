@@ -1,4 +1,5 @@
 import React from "react";
+import { navigateToMap } from "../farm_designer/panel_navigation";
 import { isNumber, startCase } from "lodash";
 import { NavigateFunction } from "react-router";
 import {
@@ -264,7 +265,7 @@ const panelCommands = (props: BuildCommandProps): Command[] => {
     const open = () => {
       if (isMap) {
         props.dispatch(setPanelOpen(false));
-        props.navigate(Path.designer());
+        navigateToMap(props.navigate);
       } else {
         openPanel(props, panel);
       }
@@ -795,7 +796,7 @@ const selectionCommand = (props: BuildCommandProps): Command => {
       && Path.getSlug(Path.plants()) == "select";
     if (selectionPanelOpen) {
       props.dispatch(setPanelOpen(false));
-      props.navigate(Path.designer());
+      navigateToMap(props.navigate);
     }
   };
   const actions: CommandAction[] = [
@@ -2382,7 +2383,7 @@ const sequenceCommands = (props: BuildCommandProps): Command[] => {
         execute: () => {
           props.dispatch(visualizeInMap(sequence.uuid));
           props.dispatch(setPanelOpen(false));
-          props.navigate(Path.designer());
+          navigateToMap(props.navigate);
         },
       },
       {

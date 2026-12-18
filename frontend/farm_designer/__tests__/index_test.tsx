@@ -160,6 +160,8 @@ describe("<FarmDesigner />", () => {
     const p = fakeProps();
     p.designer.panelOpen = false;
     const { container } = render(<FarmDesigner {...p} />);
+    expect(container.querySelector(".farm-designer-panels"))
+      .toHaveAttribute("inert");
     expect(container.querySelector(".panel-nav")?.classList.contains("hidden"))
       .toBeFalsy();
     expect(container.querySelector(".farm-designer-panels")?.classList.contains("panel-open"))

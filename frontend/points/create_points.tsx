@@ -223,7 +223,7 @@ export class RawCreatePoints extends React.Component<CreatePointsProps> {
       && (target.matches("input, textarea, select")
         || target.isContentEditable);
     if (!this.props.is3D
-      || this.panel != "points"
+      || getMode() != Mode.createPoint
       || event.repeat
       || event.defaultPrevented
       || event.ctrlKey

@@ -8,6 +8,7 @@ import {
 import { trim } from "../../util";
 import { store } from "../../redux/store";
 import { Path } from "../../internal_urls";
+import { isClosingPanel } from "../panel_navigation";
 import { isMobile } from "../../screen_size";
 
 /*
@@ -308,6 +309,7 @@ export const getMode = (): Mode => {
   if (store.getState().resources.consumers.farm_designer.threeDCameraSelection) {
     return Mode.cameraSelection;
   }
+  if (isClosingPanel()) { return Mode.none; }
   const panelSlug = Path.getSlug(Path.designer());
   if ((panelSlug === "groups" || panelSlug === "zones")
     && Path.getSlug(Path.groups())) { return Mode.editGroup; }

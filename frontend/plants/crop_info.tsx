@@ -331,7 +331,7 @@ export const RawCropInfo = (props: CropInfoProps) => {
     });
   }, [activeGridRequest, crop.name, crop.spread, dispatch, slug]);
   React.useEffect(() => {
-    if (!threeDGrid) { return; }
+    if (!threeDGrid || !designer.panelOpen) { return; }
     const toggleGridWithKeyboard = (event: KeyboardEvent) => {
       const target = event.target;
       const enteringText = target instanceof HTMLElement
@@ -352,7 +352,7 @@ export const RawCropInfo = (props: CropInfoProps) => {
     window.addEventListener("keydown", toggleGridWithKeyboard);
     return () =>
       window.removeEventListener("keydown", toggleGridWithKeyboard);
-  }, [threeDGrid, toggleThreeDGrid]);
+  }, [threeDGrid, designer.panelOpen, toggleThreeDGrid]);
   const activeGridTokenRef = React.useRef(activeGridToken);
   const legacyGridCropRef = React.useRef(
     legacyGridRequested ? slug : undefined);

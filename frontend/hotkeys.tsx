@@ -1,4 +1,5 @@
 import React from "react";
+import { navigateToMap } from "./farm_designer/panel_navigation";
 import { getLinks } from "./nav/nav_links";
 import { sync } from "./devices/actions";
 import { HotkeyConfig, useHotkeys } from "@blueprintjs/core";
@@ -154,8 +155,8 @@ export const hotkeysWithActions = (props: HotkeysWithActionsProps) => {
         if (!isUndefined(designer.drawnPoint?.cx)) {
           dispatch(resetDrawnPointDataAction());
         } else {
-          navigate(Path.designer());
           dispatch(setPanelOpen(false));
+          navigateToMap(navigate);
         }
       },
     },

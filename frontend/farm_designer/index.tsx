@@ -230,7 +230,8 @@ export class RawFarmDesigner
           MapPanelStatus.closed,
           MapPanelStatus.mobileClosed,
         ].includes(getPanelStatus(this.props.designer))} />
-      <div className={`farm-designer-panels ${this.mapPanelClassName}`}>
+      <div className={`farm-designer-panels ${this.mapPanelClassName}`}
+        inert={!this.props.designer.panelOpen}>
         <ErrorBoundary>
           <React.Suspense>
             <Outlet />

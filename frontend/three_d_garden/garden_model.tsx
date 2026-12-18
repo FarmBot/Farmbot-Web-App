@@ -1,4 +1,5 @@
 import React from "react";
+import { navigateToMap } from "../farm_designer/panel_navigation";
 import { ToolType } from "farmbot/dist/resources/api_resources";
 import { resolveMountPosition } from "../tools/mount_stage";
 import {
@@ -3141,7 +3142,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const exitObjectSelectionMode = React.useCallback(() => {
     if (!objectSelectionMode) { return; }
     dispatch?.(setPanelOpen3D(false));
-    navigate(Path.designer());
+    navigateToMap(navigate);
   }, [dispatch, navigate, objectSelectionMode]);
   const selectionPointType = addPlantProps?.designer.selectionPointType;
   const kindSelectable = (kind: ThreeDObjectSelection["kind"]) =>
