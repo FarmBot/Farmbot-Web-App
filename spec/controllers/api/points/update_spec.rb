@@ -92,6 +92,43 @@ describe Api::PointsController do
       body.each { |key, value| expect(json[key]).to eq(value) }
     end
 
+    it "assigns an owned tool to a tool slot" do
+      tool = FactoryBot.create(:tool, device: device)
+      sign_in user
+      put :update, body: { tool_id: tool.id }.to_json,
+                   params: { id: slot.id, format: :json }
+      expect(response.status).to eq(200)
+      expect(slot.reload.tool_id).to eq(tool.id)
+    end
+
+    ["foreign", "missing"].each do |kind|
+      it "rejects a #{kind} tool without changing the slot" do
+        original_tool = FactoryBot.create(:tool, device: device)
+        slot.update!(tool: original_tool)
+        other_tool = FactoryBot.create(:tool)
+        tool_id = other_tool.id
+        other_tool.destroy! if kind == "missing"
+
+        sign_in user
+        put :update, body: { tool_id: tool_id, x: 99 }.to_json,
+                     params: { id: slot.id, format: :json }
+
+        expect(response.status).to eq(422)
+        expect(json[:tool_id]).to include("Can't find tool")
+        expect(slot.reload.tool_id).to eq(original_tool.id)
+        expect(slot.x).to eq(0)
+      end
+    end
+
+    it "clears an unused tool from a slot" do
+      slot.update!(tool: FactoryBot.create(:tool, device: device))
+      sign_in user
+      put :update, body: { tool_id: nil }.to_json,
+                   params: { id: slot.id, format: :json }
+      expect(response.status).to eq(200)
+      expect(slot.reload.tool_id).to be_nil
+    end
+
     it "logs failed updates" do
       ua = "FarmbotOS/17.0.0 (host) host ()"
       allow(request).to receive(:user_agent).and_return(ua)

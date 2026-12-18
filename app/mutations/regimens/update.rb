@@ -23,6 +23,7 @@ module Regimens
 
     def validate
       validate_regimen_items!
+      validate_sequence_ids
     end
 
     def execute

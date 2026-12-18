@@ -107,7 +107,32 @@ describe Api::RegimensController do
       put :update, body: payload.to_json, params: { id: existing.id }, format: :json
       expect(response.status).to eq(422)
       expect(json[:regimen_items]).to be
-      expect(json[:regimen_items]).to include("Failed to instantiate nested RegimenItem.")
+      expect(json[:regimen_items]).to eq(Regimens::Helpers::BAD_SEQUENCE_IDS)
+    end
+
+    it "rejects a foreign sequence without changing the regimen or its items" do
+      existing = Regimens::Create.run!(device: user.device,
+                                       name: "Original",
+                                       color: "red",
+                                       regimen_items: [{ time_offset: 0, sequence_id: sequence.id }])
+      original_items = existing.regimen_items.pluck(:id, :time_offset, :sequence_id)
+      other_sequence = FakeSequence.create
+      payload = {
+        name: "Changed",
+        color: "blue",
+        regimen_items: [
+          { time_offset: 0, sequence_id: sequence.id },
+          { time_offset: 100, sequence_id: other_sequence.id },
+        ],
+      }
+      sign_in user
+      put :update, body: payload.to_json, params: { id: existing.id }, format: :json
+
+      expect(response.status).to eq(422)
+      expect(json[:regimen_items]).to eq(Regimens::Helpers::BAD_SEQUENCE_IDS)
+      expect(existing.reload.name).to eq("Original")
+      expect(existing.color).to eq("red")
+      expect(existing.regimen_items.pluck(:id, :time_offset, :sequence_id)).to eq(original_items)
     end
 
     it "limits the number of regimen items" do

@@ -46,8 +46,9 @@ describe Sequences::Create do
     expect(seq.errors["body"].message).to include(expectation)
   end
 
-  it 'Gives validation errors for malformed sequence_id' do
+  it 'validates a malformed sequence_id once and returns its error' do
     body[7]["args"]["_then"]["args"]["sequence_id"] = -1
+    expect(CeleryScript::TreeClimber).to receive(:travel).once.and_call_original
     seq = Sequences::Create.run(sequence_params)
     expect(seq.success?).to be(false)
     expectation = "Sequence #-1 does not exist."
