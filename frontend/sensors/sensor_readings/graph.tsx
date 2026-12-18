@@ -2,7 +2,7 @@ import React from "react";
 import moment from "moment";
 import { range, clamp } from "lodash";
 import { SensorReadingPlotProps } from "./interfaces";
-import { calcEndOfPeriod } from "./filter_readings";
+import { calcEndOfPeriod, readingTime } from "./filter_readings";
 import { t } from "../../i18next_wrapper";
 import { TimeSettings } from "../../interfaces";
 import { timeFormatString } from "../../util";
@@ -136,13 +136,11 @@ const DataPoints = ({ plotProps, parentProps }: {
     {(["previous", "current"] as const).map(period =>
       <g id={period} key={period}>
         {parentProps.readingsForPeriod(period).map(r => {
-          const read_at =
-            moment(r.body.read_at).utcOffset(parentProps.timeSettings.utcOffset);
           const unixMax = calcEndOfPeriod(plotProps.timePeriod,
             plotProps.timeMax.unix(), period);
           /** calculated using scaled plot distance from x-axis end */
           const cx = plotProps.xMax
-            - (unixMax - read_at.unix()) / plotProps.timeScale;
+            - (unixMax - readingTime(r)) / plotProps.timeScale;
           const cy = plotProps.yZero - clamp(r.body.value
             * (r.body.mode == 0 && r.body.value <= 1 ? 1023 : 1), 0, 1023);
           const color = period === "current" ? "#ccc" : "#777";

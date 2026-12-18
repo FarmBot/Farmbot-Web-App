@@ -45,6 +45,19 @@ describe("filterSensorReadings()", () => {
     addReadingMenuOpen: false,
   });
 
+  it("includes the start and excludes the end of a day across offsets", () => {
+    const state = sensorReadingsState();
+    state.timePeriod = 86400;
+    state.endDate = Date.parse("2018-01-10T00:00:00Z") / 1000;
+    const readings = createDatedReading([
+      "2018-01-09T19:00:00.000-05:00",
+      "2018-01-10T23:59:59.999Z",
+      "2018-01-11T01:00:00.000+01:00",
+    ]);
+    expect(filterSensorReadings(readings, state)("current"))
+      .toEqual(readings.slice(0, 2));
+  });
+
   it("filters by date", () => {
     const expected = "2018-01-10T20:00:00.000Z";
     const timestamps = [expected, "2018-01-12T20:00:00.000Z"];

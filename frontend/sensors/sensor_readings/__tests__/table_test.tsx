@@ -79,14 +79,20 @@ describe("<SensorReadingsTable />", () => {
     expect(p.hover).toHaveBeenCalledWith(undefined);
   });
 
-  it("selects row", () => {
-    const sr = fakeSensorReading();
-    const p = fakeProps(sr);
-    p.hovered = sr.uuid;
-    const { container } = render(<SensorReadingsTable {...p} />);
-    const rows = container.querySelectorAll("tr");
-    const row = rows.item(rows.length - 1);
-    expect(row.classList.contains("selected")).toEqual(true);
+  it("moves the selection between readings and clears it on leave", () => {
+    const a = fakeSensorReading();
+    const b = fakeSensorReading();
+    const p = fakeProps();
+    p.readingsForPeriod = period => period == "current" ? [a, b] : [];
+    const { container, rerender } =
+      render(<SensorReadingsTable {...p} hovered={a.uuid} />);
+    const rows = container.querySelectorAll(".table-row");
+    const selected = () => Array.from(rows, row => row.matches(".selected"));
+    expect(selected()).toEqual([false, true]);
+    rerender(<SensorReadingsTable {...p} hovered={b.uuid} />);
+    expect(selected()).toEqual([true, false]);
+    rerender(<SensorReadingsTable {...p} />);
+    expect(selected()).toEqual([false, false]);
   });
 
   it("deletes reading", () => {

@@ -56,7 +56,7 @@ export const TableHeader = () =>
   </table>;
 
 /** Sensor reading. */
-export const TableRow = (props: TableRowProps) => {
+export const TableRow = React.memo((props: TableRowProps) => {
   const {
     sensorReading, timeSettings, period, sensorName, hover, hovered,
   } = props;
@@ -88,7 +88,9 @@ export const TableRow = (props: TableRowProps) => {
         onClick={() => props.dispatch(destroy(uuid))} />
     </td>
   </tr>;
-};
+});
+
+TableRow.displayName = "TableRow";
 
 export class SensorReadingsTable
   extends React.Component<SensorReadingsTableProps, {}> {
@@ -115,7 +117,9 @@ export class SensorReadingsTable
                   timeSettings={this.props.timeSettings}
                   period={period}
                   hover={this.props.hover}
-                  hovered={this.props.hovered} />;
+                  hovered={this.props.hovered == sensorReading.uuid
+                    ? sensorReading.uuid
+                    : undefined} />;
               });
           })}
         </tbody>

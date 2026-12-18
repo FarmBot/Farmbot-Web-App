@@ -34,6 +34,16 @@ describe("<SensorReadingPlot />", () => {
     expect(container.textContent).toContain("2017");
   });
 
+  it("positions readings by whole seconds within the plotted day", () => {
+    const sr = fakeSensorReading();
+    sr.body.read_at = new Date(2018, 0, 10, 12, 0, 0, 999).toISOString();
+    const p = fakeProps(sr);
+    p.endDate = new Date(2018, 0, 10).getTime() / 1000;
+    const { container } = render(<SensorReadingsPlot {...p} />);
+    expect(container.querySelector("#current circle")?.getAttribute("cx"))
+      .toEqual("1080");
+  });
+
   it("renders digital reading", () => {
     const sr = fakeSensorReading();
     sr.body.mode = 0;
