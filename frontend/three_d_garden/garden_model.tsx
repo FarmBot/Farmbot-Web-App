@@ -891,6 +891,7 @@ export interface GardenModelProps {
 const EMPTY_GENERIC_POINTERS: TaggedGenericPointer[] = [];
 const EMPTY_WEEDS: TaggedWeedPointer[] = [];
 const EMPTY_POINTS: TaggedPoint[] = [];
+const EMPTY_UUIDS: string[] = [];
 const EMPTY_POINT_GROUPS: TaggedPointGroup[] = [];
 const EMPTY_PLANTS: TaggedPlant[] = [];
 const EMPTY_TOOLS: TaggedTool[] = [];
@@ -3755,7 +3756,9 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     dispatch(editGtLtCriteria(editedGroup, box));
   }, [dispatch, editedGroup]);
   const areaSelectedUuids = React.useMemo(() => {
-    if (!areaSelection || areaSelection.phase == "firstCorner") { return []; }
+    if (!areaSelection || areaSelection.phase == "firstCorner") {
+      return EMPTY_UUIDS;
+    }
     const selectablePoints = allPoints.map(point => {
       if (point.body.pointer_type != "ToolSlot") { return point; }
       return {

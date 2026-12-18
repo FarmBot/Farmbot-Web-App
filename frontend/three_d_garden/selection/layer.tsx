@@ -1,4 +1,5 @@
 import React from "react";
+import { INITIAL_POSITION } from "../config";
 import { ThreeDObjectSelectionLayerProps } from "./props";
 import {
   objectHasSelectionOverlay, ResolveSelectedObjectProps,
@@ -75,14 +76,16 @@ export const clearPendingSelectionLayerAnimation = (
   for (const id of frames) { window.cancelAnimationFrame(id); }
 };
 
-export const ThreeDObjectSelectionLayer = (
+const useResolverProps = (
   props: ThreeDObjectSelectionLayerProps,
+  trackBot = true,
 ) => {
-  const panelOpen = usePanelOpen(props.panelCameraStore);
-  const resolverProps = React.useMemo((): ResolveSelectedObjectProps => ({
+  const configPosition = trackBot ? props.configPosition : INITIAL_POSITION;
+  const currentBotLocation = trackBot ? props.currentBotLocation : INITIAL_POSITION;
+  return React.useMemo((): ResolveSelectedObjectProps => ({
     config: props.config,
-    configPosition: props.configPosition,
-    currentBotLocation: props.currentBotLocation,
+    configPosition,
+    currentBotLocation,
     deviceAccount: props.deviceAccount,
     getZ: props.getZ,
     plants: props.plants,
@@ -92,8 +95,8 @@ export const ThreeDObjectSelectionLayer = (
     weeds: props.weeds,
   }), [
     props.config,
-    props.configPosition,
-    props.currentBotLocation,
+    configPosition,
+    currentBotLocation,
     props.deviceAccount,
     props.getZ,
     props.plants,
@@ -102,22 +105,34 @@ export const ThreeDObjectSelectionLayer = (
     props.toolSlots,
     props.weeds,
   ]);
+};
+
+export const ThreeDObjectSelectionLayer = (
+  props: ThreeDObjectSelectionLayerProps,
+) => {
+  const panelOpen = usePanelOpen(props.panelCameraStore);
+  const resolverProps = useResolverProps(props);
   const selectedObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.selection),
     [props.selection, resolverProps]);
   const panelSelectedObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.panelSelection),
     [props.panelSelection, resolverProps]);
+  // Among objects with selection rings, only slots can move with the bot.
+  const hasSlots = React.useMemo(
+    () => !!props.selectedObjects?.some(item => item.kind == "slot"),
+    [props.selectedObjects]);
+  const ringProps = useResolverProps(props, hasSlots);
   const selectedOverlayObjects = React.useMemo(() => {
     const objects = [] as NonNullable<typeof selectedObject>[];
     props.selectedObjects?.forEach(selection => {
-      const object = resolveSelectedObject(resolverProps, selection);
+      const object = resolveSelectedObject(ringProps, selection);
       if (object && objectHasSelectionOverlay(object)) {
         objects.push(object);
       }
     });
     return objects;
-  }, [props.selectedObjects, resolverProps]);
+  }, [props.selectedObjects, ringProps]);
   const popupObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.popupSelection),
     [props.popupSelection, resolverProps]);

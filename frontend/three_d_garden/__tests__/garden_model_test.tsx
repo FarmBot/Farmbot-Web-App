@@ -3357,6 +3357,10 @@ describe("<GardenModel />", () => {
     const selectionLayer = wrapper.root.findByType(ThreeDObjectSelectionLayer);
     expect(selectionLayer.props.selectedObjects)
       .toEqual([{ kind: "point", id: 1 }]);
+    const selections = selectionLayer.props.selectedObjects;
+    actRenderer(() => wrapper.update(<GardenModel {...p}
+      currentBotLocation={{ x: 200, y: 100, z: 0 }} />));
+    expect(selectionLayer.props.selectedObjects).toBe(selections);
     expect(staticLayers.props.onSelectObject({ kind: "point", id: 1 }))
       .toBeTruthy();
     expect(staticLayers.props.onSelectObject({ kind: "weed", id: 999 }))

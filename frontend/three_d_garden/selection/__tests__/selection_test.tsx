@@ -32,7 +32,7 @@ import {
 import {
   LocationPopup, ObjectPopup, scaledObjectPopupPosition,
 } from "../popups";
-import { SelectedObjectOverlay } from "../overlay";
+import * as overlay from "../overlay";
 import {
   ThreeDObjectSelectionLayer,
   clearPendingSelectionLayerAnimation,
@@ -715,7 +715,7 @@ describe("selection overlay and popups", () => {
   it("renders selected object overlays", () => {
     const refSpy = jest.spyOn(React, "useRef")
       .mockReturnValue({ current: { rotation: { z: 0 } } });
-    const visible = render(<SelectedObjectOverlay
+    const visible = render(<overlay.SelectedObjectOverlay
       object={plantObject()}
       config={clone(INITIAL)}
       showCrosshairs={true} />);
@@ -725,7 +725,7 @@ describe("selection overlay and popups", () => {
     expect(visible.container).toContainHTML("selected-object-y-crosshair");
     visible.unmount();
     refSpy.mockRestore();
-    const hidden = render(<SelectedObjectOverlay
+    const hidden = render(<overlay.SelectedObjectOverlay
       object={plantObject()}
       config={clone(INITIAL)}
       showCrosshairs={false} />);
@@ -990,6 +990,36 @@ describe("selection overlay and popups", () => {
     const { container } = render(<ThreeDObjectSelectionLayer {...p} />);
 
     expect(container).toContainHTML("selected-object-ring");
+  });
+
+  it("reuses plant rings during motion and updates them on terrain changes", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    const selectedObjects: ThreeDObjectSelection[] = [{ kind: "plant", id: 1 }];
+    const layer = (x: number, getZ = p.getZ) =>
+      <ThreeDObjectSelectionLayer {...p} selectedObjects={selectedObjects}
+        configPosition={{ ...p.configPosition, x }} getZ={getZ} />;
+    const { rerender } = render(layer(100));
+    rerender(layer(200));
+    expect(p.getZ).toHaveBeenCalledTimes(1);
+    const newZ = jest.fn(() => 10);
+    rerender(layer(200, newZ));
+    expect(newZ).toHaveBeenCalledWith(p.plants[0].body.x, p.plants[0].body.y);
+  });
+
+  it("moves the ring of a gantry-mounted slot with the bot", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    const rings = jest.spyOn(overlay, "SelectedObjectRings");
+    const selectedObjects: ThreeDObjectSelection[] = [{ kind: "slot", id: 6 }];
+    const layer = (x: number) =>
+      <ThreeDObjectSelectionLayer {...p} selectedObjects={selectedObjects}
+        configPosition={{ ...p.configPosition, x }} />;
+    const { rerender } = render(layer(100));
+    const ringX = () => rings.mock.calls[rings.mock.calls.length - 1][0]
+      .objects[0].worldPosition[0];
+    const start = ringX();
+    rerender(layer(200));
+    expect(ringX()).toEqual(start + 100);
+    rings.mockRestore();
   });
 
   it("doesn't render scene object selection overlays", () => {
