@@ -1,10 +1,9 @@
 import React from "react";
-import { connect } from "react-redux";
 import {
   DesignerPanel, DesignerPanelContent, DesignerPanelHeader,
 } from "../../farm_designer/designer_panel";
 import { Panel } from "../../farm_designer/panel_header";
-import { mapStateToProps } from "../state_to_props";
+import { connectSequences } from "../state_to_props";
 import { SequencesProps } from "../interfaces";
 import { t } from "../../i18next_wrapper";
 import {
@@ -243,5 +242,5 @@ export const AutoGenerateButton = (props: AutoGenerateButtonProps) => {
 };
 
 export const DesignerSequenceEditor =
-  connect(mapStateToProps)(RawDesignerSequenceEditor);
+  connectSequences(RawDesignerSequenceEditor);
 export default DesignerSequenceEditor;

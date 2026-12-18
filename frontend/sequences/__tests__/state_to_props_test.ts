@@ -1,4 +1,4 @@
-import { mapStateToProps } from "../state_to_props";
+import { mapStateToProps, sequenceStateEqual } from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
   fakeSequence, fakeWebAppConfig, fakeFarmwareEnv, fakeFarmwareInstallation,
@@ -9,19 +9,41 @@ import {
 import { TaggedSequence } from "farmbot";
 import { fakeFarmwareManifestV2 } from "../../__test_support__/fake_farmwares";
 import { BooleanSetting } from "../../session_keys";
-import * as configStorageActions from "../../config_storage/actions";
 
-let getWebAppConfigValueSpy: jest.SpyInstance;
-let configValues: Record<string, boolean | undefined>;
+describe("sequenceStateEqual()", () => {
+  it("keeps the editor stable as the bot moves", () => {
+    const state = fakeState();
+    const { hardware } = state.bot;
+    const location_data = {
+      ...hardware.location_data, position: { x: 20, y: 30, z: 0 },
+    };
+    const bot = { ...state.bot, hardware: { ...hardware, location_data } };
+    expect(sequenceStateEqual({ ...state, bot }, state)).toBe(true);
+  });
 
-beforeEach(() => {
-  configValues = {};
-  getWebAppConfigValueSpy = jest.spyOn(configStorageActions, "getWebAppConfigValue")
-    .mockImplementation(() => key => configValues[String(key)]);
-});
-
-afterEach(() => {
-  getWebAppConfigValueSpy.mockRestore();
+  it("refreshes the editor for each of its data sources", () => {
+    const state = fakeState();
+    const { bot, app } = state;
+    const { hardware } = bot;
+    const matches = (change: Partial<typeof hardware>) =>
+      sequenceStateEqual({
+        ...state, bot: { ...bot, hardware: { ...hardware, ...change } },
+      }, state);
+    expect(matches({ mcu_params: { movement_home_up_x: 1 } })).toBe(false);
+    expect(matches({ process_info: {
+      ...hardware.process_info, farmwares: { camera: fakeFarmwareManifestV2() },
+    } })).toBe(false);
+    expect(matches({ informational_settings: {
+      ...hardware.informational_settings, sync_status: "syncing",
+    } })).toBe(false);
+    expect(sequenceStateEqual({
+      ...state, resources: buildResourceIndex([fakeSequence()]),
+    }, state)).toBe(false);
+    expect(sequenceStateEqual({
+      ...state,
+      app: { ...app, sequencesPanelState: { sequences: false, featured: true } },
+    }, state)).toBe(false);
+  });
 });
 
 describe("mapStateToProps()", () => {
@@ -32,7 +54,6 @@ describe("mapStateToProps()", () => {
     config.body.show_pins = true;
     state.resources = buildResourceIndex([config, sequence]);
     state.resources.consumers.sequences.current = sequence.uuid;
-    configValues[String(BooleanSetting.show_pins)] = true;
     const props = mapStateToProps(state);
     expect(props.sequence).toEqual(expect.objectContaining({ uuid: sequence.uuid }));
     expect(props.syncStatus).toEqual("unknown");
@@ -102,7 +123,6 @@ describe("mapStateToProps()", () => {
     conf.body.show_first_party_farmware = true;
     state.resources = buildResourceIndex([conf]);
     state.resources.consumers.sequences.current = undefined;
-    configValues[String(BooleanSetting.show_first_party_farmware)] = true;
     const props = mapStateToProps(state);
     expect(props.farmwareData.farmwareNames).toEqual(["My Fake Farmware"]);
     expect(props.farmwareData.showFirstPartyFarmware).toEqual(true);
