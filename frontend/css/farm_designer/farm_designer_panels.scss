@@ -110,6 +110,7 @@
     overflow: hidden;
     box-shadow: var(--box-shadow);
     background-color: var(--main-bg);
+    opacity: var(--panel-opacity, 1);
     backdrop-filter: var(--blur);
     color: var(--text-color);
     div[class*="search-item"] {
@@ -146,6 +147,12 @@
   @media screen and (max-width: $mobile_max_width) {
     .farm-designer-panels {
       transition: max-height var(--panel-duration) ease;
+      &.panel-closed-mobile {
+        transition: max-height 0s var(--panel-duration);
+      }
+      &:empty {
+        max-height: none;
+      }
     }
   }
   .farm-designer-panels[data-resizing] {

@@ -45,7 +45,7 @@ describe("<DesignerPanel />", () => {
     }
   });
 
-  it("animates between visible panel heights across navigations", () => {
+  const setupPanels = () => {
     const viewport = document.body.appendChild(document.createElement("div"));
     viewport.className = "farm-designer-panels";
     Object.defineProperty(viewport, "clientHeight", { value: 600 });
@@ -61,6 +61,11 @@ describe("<DesignerPanel />", () => {
       </DesignerPanel>;
     const { rerender } = track(render(panel("plants", 40000),
       { container: viewport }));
+    return { viewport, panel, rerender };
+  };
+
+  it("animates between visible panel heights across navigations", () => {
+    const { viewport, panel, rerender } = setupPanels();
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
     rerender(panel("details", 300));
     const details = viewport.querySelector<HTMLElement>(".panel-container")!;
@@ -73,6 +78,27 @@ describe("<DesignerPanel />", () => {
     rerender(panel("weeds", 50000));
     expect(viewport.dataset.resizing).toBeUndefined();
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
+  });
+
+  it("opens at the target height after the previous panel closed", () => {
+    const { viewport, panel, rerender } = setupPanels();
+    viewport.setAttribute("inert", "");
+    rerender(<></>);
+    viewport.removeAttribute("inert");
+    rerender(panel("curves", 250));
+    expect(viewport.querySelector("[data-resizing]")).toBeNull();
+    rerender(panel("plants", 40000));
+    expect(viewport.style.getPropertyValue("--panel-from")).toEqual("250px");
+  });
+
+  it("opens at the target height when switching during a slide", () => {
+    const { viewport, panel, rerender } = setupPanels();
+    rerender(panel("curves", 250));
+    jest.spyOn(viewport, "getAnimations").mockReturnValue([
+      { animationName: "panel-show", playState: "running" } as CSSAnimation,
+    ]);
+    rerender(panel("plants", 40000));
+    expect(viewport.dataset.resizing).toBeUndefined();
   });
 
   it("removes beacon", () => {

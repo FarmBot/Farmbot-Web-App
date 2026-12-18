@@ -23,7 +23,10 @@ const animatePanelHeight: React.RefCallback<HTMLDivElement> = panel => {
   const viewport = panel?.parentElement;
   if (!panel || !viewport?.classList.contains("farm-designer-panels")) { return; }
   const visibleHeight = () => Math.min(panel.offsetHeight, viewport.clientHeight);
-  const from = panelHeights.get(viewport);
+  // Reopening can interrupt a close before the outgoing panel unmounts.
+  const opening = viewport.getAnimations().some(a =>
+    (a as CSSAnimation).animationName == "panel-show" && a.playState == "running");
+  const from = !opening && panelHeights.get(viewport);
   const to = visibleHeight();
   // Grow the scroll viewport so long inventories are immediately scrollable.
   // Shrink the panel itself so its background follows the bottom edge.
@@ -34,7 +37,11 @@ const animatePanelHeight: React.RefCallback<HTMLDivElement> = panel => {
     target.dataset.resizing = "true";
   }
   return () => {
-    panelHeights.set(viewport, visibleHeight());
+    if (viewport.hasAttribute("inert")) {
+      panelHeights.delete(viewport);
+    } else {
+      panelHeights.set(viewport, visibleHeight());
+    }
     delete target.dataset.resizing;
     target.style.removeProperty("--panel-from");
     target.style.removeProperty("--panel-to");
