@@ -306,6 +306,38 @@ interface AreaSelectionRectangleProps {
   soilSurfaceTriangles: TriangleData[];
 }
 
+// Drei disposes the line material whenever its points change. Keep the
+// material and replace only the buffers as the outline follows the terrain.
+const AreaOutline = (props: {
+  points: [number, number, number][];
+  name: string;
+  gridLayer?: boolean;
+}) => {
+  const [initial] = React.useState(props.points);
+  // eslint-disable-next-line no-null/no-null
+  const ref = React.useRef<React.ComponentRef<typeof Line>>(null);
+  React.useLayoutEffect(() => {
+    const line = ref.current;
+    if (!line) { return; }
+    line.geometry.dispose();
+    line.geometry.setPositions(props.points.flat());
+    line.computeLineDistances();
+  }, [props.points]);
+  return <Line ref={ref} name={props.name}
+    points={initial}
+    color={"white"}
+    dashed={true}
+    dashSize={25}
+    gapSize={20}
+    lineWidth={2}
+    transparent={true}
+    opacity={0.95}
+    depthTest={!!props.gridLayer}
+    depthWrite={true}
+    renderOrder={RenderOrder.default}
+    raycast={noControlRaycast} />;
+};
+
 const AreaSelectionRectangle = (props: AreaSelectionRectangleProps) => {
   const geometry = React.useMemo(() => getAreaSelectionGeometry(
     props.box,
@@ -336,22 +368,12 @@ const AreaSelectionRectangle = (props: AreaSelectionRectangleProps) => {
         side={DoubleSide} />
     </Mesh>
     {geometry.outlinePoints.length > 1 &&
-      <Line
+      <AreaOutline
         name={props.name || (props.ghost
           ? "area-selection-ghost"
           : "area-selection-rectangle")}
         points={geometry.outlinePoints}
-        color={"white"}
-        dashed={true}
-        dashSize={25}
-        gapSize={20}
-        lineWidth={2}
-        transparent={true}
-        opacity={0.95}
-        depthTest={!!props.gridLayer}
-        depthWrite={true}
-        renderOrder={RenderOrder.default}
-        raycast={noControlRaycast} />}
+        gridLayer={props.gridLayer} />}
   </>;
 };
 

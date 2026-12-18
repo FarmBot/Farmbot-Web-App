@@ -5,6 +5,7 @@ import {
 import * as threeDrei from "@react-three/drei";
 import { clone } from "lodash";
 import { DoubleSide, Vector3 } from "three";
+import { Line2 } from "three-stdlib";
 import * as ui from "../../../ui";
 import { INITIAL } from "../../config";
 import * as controls from "../../controls";
@@ -190,6 +191,31 @@ describe("<GardenAreaSelectionOverlay />", () => {
     expect(rectangle).toHaveAttribute("data-depth-write", "true");
     expect(rectangle).toHaveAttribute("data-render-order", "0");
     lineSpy.mockRestore();
+  });
+
+  it("updates the outline bounds and dash distances as the area changes", () => {
+    const lines = mockLine();
+    const area = (width: number) => <GroupAreaVisual
+      box={{ x0: 100, x1: 100 + width, y0: 200, y1: 600 }}
+      config={config}
+      soilSurfaceTriangles={soilSurfaceTriangles} />;
+    const { rerender } = render(area(100));
+    const line = new Line2();
+    const props = lines.mock.calls[0][0];
+    const ref = props.ref as React.RefObject<Line2>;
+    ref.current = line;
+    for (const width of [400, 100]) {
+      lines.mockClear();
+      rerender(area(width));
+      expect(lines.mock.calls[0][0].points).toBe(props.points);
+      const { boundingBox, attributes } = line.geometry;
+      expect(boundingBox?.getSize(new Vector3()).x).toBeCloseTo(width);
+      const ends = attributes.instanceDistanceEnd;
+      expect(ends.getX(ends.count - 1)).toBeCloseTo(2 * (width + 400));
+    }
+    line.geometry.dispose();
+    line.material.dispose();
+    lines.mockRestore();
   });
 
   it("shows and hides the shift-hover ghost", () => {
