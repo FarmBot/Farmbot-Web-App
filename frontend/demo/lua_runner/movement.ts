@@ -23,7 +23,16 @@ let renderedPosition: XyzNumber | undefined;
 let lastPositionPublishAt: number | undefined;
 
 const publishPosition = (position: XyzNumber) => {
-  lastPositionPublishAt = Date.now();
+  const now = Date.now();
+  // Adjacent moves can share a waypoint. After a dwell, the motor plot
+  // needs a fresh departure timestamp even if the position is unchanged.
+  if (lastPositionPublishAt !== undefined &&
+    now - lastPositionPublishAt < DEMO_POSITION_PUBLISH_INTERVAL_MS) {
+    const current = getStorePosition();
+    if (current && current.x === position.x && current.y === position.y &&
+      current.z === position.z) { return; }
+  }
+  lastPositionPublishAt = now;
   perfCount("bot.demoPositionPublish");
   store.dispatch({
     type: Actions.DEMO_SET_POSITION,

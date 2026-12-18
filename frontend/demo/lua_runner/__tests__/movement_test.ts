@@ -197,6 +197,42 @@ describe("demo movement coordinator", () => {
     });
   });
 
+  it("shares a waypoint sample and records departure after a dwell", () => {
+    const target = { x: 20, y: 40, z: -60 };
+    const reached = jest.fn();
+    const state = mockGetState();
+    (store as unknown as { getState: Function }).getState = () => state;
+    unregisterMovementDriver = registerDemoMovementDriver();
+    startDemoMovement(target, reached);
+    jest.advanceTimersByTime(Math.ceil(DEMO_POSITION_PUBLISH_INTERVAL_MS));
+    reportDemoMovementPosition(target);
+    state.bot.hardware.location_data.position = target;
+    mockDispatch.mockClear();
+    reportDemoMovementComplete(target);
+    startDemoMovement(target, reached);
+    jest.runAllTimers();
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(reached).toHaveBeenCalledTimes(2);
+    expect(demoMovementActive()).toBeFalsy();
+
+    jest.advanceTimersByTime(2000);
+    startDemoMovement({ ...target, x: 30 }, reached);
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: Actions.DEMO_SET_POSITION, payload: target,
+    });
+  });
+
+  it("publishes an exact target even within the completion tolerance", () => {
+    const target = { x: 0, y: 0.005, z: 0 };
+    const reached = jest.fn();
+    startDemoMovement(target, reached);
+    jest.runAllTimers();
+    expect(mockDispatch).toHaveBeenLastCalledWith({
+      type: Actions.DEMO_SET_POSITION, payload: target,
+    });
+    expect(reached).toHaveBeenCalledTimes(1);
+  });
+
   it("completes a zero-distance movement without waiting for a rerender", () => {
     const onStart = jest.fn();
     unregisterMovementDriver = registerDemoMovementDriver(onStart);
