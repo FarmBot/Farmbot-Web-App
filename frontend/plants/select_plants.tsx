@@ -220,9 +220,8 @@ export class RawSelectPlants
   };
 
   ActionButtons = () => {
-    const unsavedPoints = betterCompact(this.selected.map(uuid =>
-      this.props.allPoints.filter(p => p.uuid == uuid)[0])
-      .filter(p => p?.specialStatus == SpecialStatus.DIRTY));
+    const unsavedPoints = selectedByUuid(this.props.allPoints, this.selected)
+      .filter(point => point.specialStatus == SpecialStatus.DIRTY);
     const bulkUpdateProps = {
       pointerType: this.selectionPointType,
       allPoints: this.props.allPoints,
@@ -334,10 +333,9 @@ export class RawSelectPlants
 
   get selectedPointData() {
     const { plants, allPoints, selectionPointType } = this.props;
-    return getSelectedPoints({
-      plants, allPoints, selectionPointType,
-      selected: this.selected,
-    });
+    if (!this.selected.length) { return []; }
+    const points = getFilteredPoints({ plants, allPoints, selectionPointType });
+    return selectedByUuid(points, this.selected);
   }
 
   get allPointUuids() {
@@ -441,14 +439,13 @@ export const getFilteredPoints = (props: GetFilteredPointsProps) => {
   return uniq(plantsAndOtherPoints.concat(plants).concat(otherPoints));
 };
 
-interface GetSelectedPointsProps extends GetFilteredPointsProps {
-  selected: UUID[];
-}
-
-const getSelectedPoints = (props: GetSelectedPointsProps) =>
-  props.selected
-    .map(uuid => getFilteredPoints(props).filter(p => p.uuid == uuid)[0])
-    .filter(p => p);
+const selectedByUuid = <T extends TaggedPlant | TaggedPoint>(
+  points: T[], selected: UUID[],
+) => {
+  if (!selected.length) { return []; }
+  const byUuid = new Map(points.map(point => [point.uuid, point]));
+  return betterCompact(selected.map(uuid => byUuid.get(uuid)));
+};
 
 enum PointerType {
   Plant = "Plant",

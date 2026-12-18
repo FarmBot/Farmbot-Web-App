@@ -214,12 +214,15 @@ describe("<SelectPlants />", () => {
     });
   });
 
-  it("displays multiple selected plants", () => {
+  it("displays matching plants in selection order", () => {
     const p = fakeProps();
-    p.selected = ["plant.1", "plant.2"];
+    const point = fakePoint();
+    p.allPoints = [point];
+    p.selected = ["plant.2", point.uuid, "missing", "plant.1"];
     render(<SelectPlants {...p} />);
-    expect(screen.getByText("Strawberry")).toBeInTheDocument();
-    expect(screen.getByText("Blueberry")).toBeInTheDocument();
+    expect(screen.getAllByText(/^(Strawberry|Blueberry)$/)
+      .map(row => row.textContent)).toEqual(["Blueberry", "Strawberry"]);
+    expect(screen.queryByText(point.body.name)).not.toBeInTheDocument();
     expect(screen.getByTitle("Delete")).toBeInTheDocument();
   });
 
@@ -420,19 +423,23 @@ describe("<SelectPlants />", () => {
     expect(error).toHaveBeenCalledWith(Content.ERROR_PLANT_TEMPLATE_GROUP);
   });
 
-  it("saves points", () => {
+  it("saves only selected dirty points in selection order", () => {
     const p = fakeProps();
     const point0 = fakePoint();
     point0.specialStatus = SpecialStatus.DIRTY;
     const point1 = fakePoint();
     point1.specialStatus = SpecialStatus.DIRTY;
-    p.selected = [point0.uuid, point1.uuid];
-    p.allPoints = [point0, point1];
+    const saved = fakePoint();
+    saved.specialStatus = SpecialStatus.SAVED;
+    const unselected = fakePoint();
+    unselected.specialStatus = SpecialStatus.DIRTY;
+    p.selected = [point1.uuid, "missing", saved.uuid, point0.uuid];
+    p.allPoints = [point0, saved, unselected, point1];
     render(<SelectPlants {...p} />);
     fireEvent.click(screen.getByTitle("Save"));
     expect(plantActions.savePoints).toHaveBeenCalledWith({
       dispatch: p.dispatch,
-      points: p.allPoints,
+      points: [point1, point0],
     });
   });
 });
