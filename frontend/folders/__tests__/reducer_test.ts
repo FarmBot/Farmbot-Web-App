@@ -33,6 +33,7 @@ describe("Actions.FOLDER_TOGGLE", () => {
     const nextOpen = index.sequenceFolders.localMetaAttributes[f1.body.id || 0];
 
     expect(oldOpen.open).not.toEqual(nextOpen.open);
+    expect(index.references).toBe(state.index.references);
   });
 });
 
@@ -67,6 +68,24 @@ describe("Actions.FOLDER_TOGGLE_EDIT", () => {
 });
 
 describe("Actions.FOLDER_SEARCH", () => {
+  it("expands folders during search and restores their state on clear", () => {
+    const state = initialState();
+    const id = f1.body.id || 0;
+    const open = (s: RestResources) =>
+      s.index.sequenceFolders.localMetaAttributes[id].open;
+    state.index.sequenceFolders.localMetaAttributes[id].open = false;
+    const search = resourceReducer(state, {
+      type: Actions.FOLDER_SEARCH, payload: "&",
+    });
+    const cleared = resourceReducer(search, {
+      type: Actions.FOLDER_SEARCH, payload: "",
+    });
+    expect(open(state)).toBe(false);
+    expect(open(search)).toBe(true);
+    expect(open(cleared)).toBe(false);
+    expect(cleared.index.references).toBe(state.index.references);
+  });
+
   it("searches folderless sequences", () => {
     const state = initialState();
     const action = { type: Actions.FOLDER_SEARCH, payload: "!" };

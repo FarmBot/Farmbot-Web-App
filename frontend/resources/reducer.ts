@@ -131,6 +131,15 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
     return { ...state, index: { ...state.index } };
   }
   const { index } = state;
+  if (action.type == Actions.FOLDER_SEARCH
+    || action.type == Actions.FOLDER_TOGGLE
+    || action.type == Actions.FOLDER_TOGGLE_ALL
+    || action.type == Actions.FOLDER_TOGGLE_EDIT) {
+    return {
+      ...state,
+      index: { ...index, sequenceFolders: defensiveClone(index.sequenceFolders) },
+    };
+  }
   const kind = indexedWriteKind(state, action);
   if (kind) {
     const references = { ...index.references };
