@@ -1,5 +1,5 @@
 import {
-  mapStateToProps, getPlants, getWeedInventory, botSize,
+  designerStateEqual, mapStateToProps, getPlants, getWeedInventory, botSize,
 } from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
@@ -23,6 +23,48 @@ import {
 import { resourceReducer } from "../../resources/reducer";
 import { Actions } from "../../constants";
 import { generateUuid } from "../../resources/util";
+
+describe("designerStateEqual()", () => {
+  it("leaves location updates to the 3D scene and forwards other changes", () => {
+    const state = fakeState();
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = true;
+    state.resources = buildResourceIndex([config]);
+    const moved = {
+      ...state,
+      bot: {
+        ...state.bot,
+        hardware: {
+          ...state.bot.hardware,
+          location_data: {
+            ...state.bot.hardware.location_data,
+            position: { x: 123, y: 456, z: -100 },
+          },
+        },
+      },
+    };
+    expect(designerStateEqual(state, state)).toBe(true);
+    expect(designerStateEqual(moved, state)).toBe(true);
+    expect(designerStateEqual({ ...moved, resources: fakeState().resources },
+      state)).toBe(false);
+    moved.bot.hardware.pins = { ...moved.bot.hardware.pins };
+    expect(designerStateEqual(moved, state)).toBe(false);
+  });
+
+  it("forwards location changes when the 3D garden is disabled", () => {
+    const state = fakeState();
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = false;
+    state.resources = buildResourceIndex([config]);
+    const hardware = {
+      ...state.bot.hardware,
+      location_data: { ...state.bot.hardware.location_data },
+    };
+    expect(designerStateEqual({
+      ...state, bot: { ...state.bot, hardware },
+    }, state)).toBe(false);
+  });
+});
 
 describe("mapStateToProps()", () => {
   beforeEach(() => {
@@ -208,7 +250,7 @@ describe("mapStateToProps()", () => {
     state.bot.hardware.location_data.position.x = 123;
     const moved = mapStateToProps(state);
     expect(moved.toolSlots).toBe(props.toolSlots);
-    expect(moved.currentBotLocation?.x).toEqual(123);
+    expect(moved.botLocationData.position.x).toEqual(123);
 
     const otherSlot = fakeToolSlot();
     otherSlot.body.tool_id = tool.body.id;

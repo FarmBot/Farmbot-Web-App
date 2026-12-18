@@ -4,7 +4,7 @@ import { GardenMap } from "./map/garden_map";
 import {
   FarmDesignerProps, State, BotOriginQuadrant, isBotOriginQuadrant,
 } from "./interfaces";
-import { mapStateToProps } from "./state_to_props";
+import { designerStateEqual, mapStateToProps } from "./state_to_props";
 import { memoizeLast } from "../util/memoize_last";
 import { GardenMapLegend } from "./map/legend/garden_map_legend";
 import { NumericSetting, BooleanSetting } from "../session_keys";
@@ -252,7 +252,7 @@ export class RawFarmDesigner
             resources={this.props.resources}
             device={this.props.device}
             deviceAccount={this.props.deviceAccount}
-            bot={this.props.bot}
+            deviceTarget={this.props.deviceTarget}
             plants={this.props.plants}
             gardenSize={this.mapTransformProps.gridSize}
             firmwareHardware={
@@ -273,14 +273,12 @@ export class RawFarmDesigner
             timeSettings={this.props.timeSettings}
             botOnline={this.props.botOnline}
             arduinoBusy={this.props.arduinoBusy}
-            currentBotLocation={this.props.currentBotLocation}
             movementState={this.props.movementState}
             defaultAxes={this.props.defaultAxes}
             noUTM={this.props.mountedToolInfo.noUTM}
             toolSlots={this.props.toolSlots}
             mountedToolId={this.props.mountedToolInfo.id}
             mountedToolType={this.props.mountedToolInfo.type}
-            botPosition={this.props.botLocationData.position}
             peripheralValues={this.props.peripheralValues}
             peripherals={this.props.peripherals}
             allPoints={this.props.allPoints}
@@ -379,5 +377,7 @@ export class RawFarmDesigner
   }
 }
 
-export const FarmDesigner = connect(mapStateToProps)(RawFarmDesigner);
+export const FarmDesigner = connect(
+  mapStateToProps, undefined, undefined, { areStatesEqual: designerStateEqual },
+)(RawFarmDesigner);
 export default FarmDesigner;

@@ -29,7 +29,7 @@ import type {
 } from "farmbot";
 import type { SlotWithTool, ResourceIndex, UUID } from "../resources/interfaces";
 import type {
-  BotPosition, BotLocationData, BotState, SourceFbosConfig, UserEnv,
+  BotPosition, BotLocationData, SourceFbosConfig, UserEnv,
 } from "../devices/interfaces";
 import { isNumber } from "lodash";
 import type {
@@ -96,7 +96,6 @@ export interface FarmDesignerProps {
   resources: ResourceIndex;
   device: DeviceAccountSettings;
   deviceAccount?: TaggedDevice;
-  bot?: BotState;
   selectedPlant: TaggedPlant | undefined;
   designer: DesignerState;
   hoveredPlant: TaggedPlant | undefined;
@@ -120,7 +119,6 @@ export interface FarmDesignerProps {
   timeSettings: TimeSettings;
   botOnline?: boolean;
   arduinoBusy?: boolean;
-  currentBotLocation?: BotPosition;
   movementState?: MovementState;
   defaultAxes?: string;
   getConfigValue: GetWebAppConfigValue;

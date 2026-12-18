@@ -112,7 +112,6 @@ describe("<ThreeDGardenMap />", () => {
     curves: [],
     mapPoints: [],
     weeds: [],
-    botPosition: { x: 1, y: 2, z: 3 },
     negativeZ: false,
     mountedToolId: undefined,
     mountedToolType: undefined,
@@ -277,7 +276,6 @@ describe("<ThreeDGardenMap />", () => {
     expect(call).toEqual(expect.objectContaining({
       config: expectedConfig,
       resources: p.resources,
-      configPosition: { x: 2999, y: 1498, z: 3 },
       panelCameraStore: expect.objectContaining({
         getSnapshot: expect.any(Function),
         setOpen: expect.any(Function),
@@ -335,20 +333,6 @@ describe("<ThreeDGardenMap />", () => {
     expect(lastThreeDGardenProps().config.calibrationCardGrid).toEqual(false);
   });
 
-  it("converts props: unknown position", () => {
-    const p = fakeProps();
-    p.botPosition = { x: undefined, y: undefined, z: undefined };
-    p.plants = [];
-    render(<ThreeDGardenMap {...p} />);
-    const call = lastThreeDGardenProps();
-    expect(call).toEqual(expect.objectContaining({
-      configPosition: { x: 3000, y: 1500, z: 0 },
-      threeDPlants: [],
-      addPlantProps: expect.any(Object),
-      ...EMPTY_PROPS,
-    }));
-  });
-
   it("applies constellation custom settings", () => {
     const p = fakeProps();
     const constellation = p.farmwareEnvs.find(env =>
@@ -371,7 +355,6 @@ describe("<ThreeDGardenMap />", () => {
   it("isolates panel updates from the garden scene", () => {
     window.localStorage.setItem("FB_PERF_BENCHMARK", "true");
     const p = fakeProps();
-    p.currentBotLocation = { x: 1, y: 2, z: 3 };
     const { rerender } = render(<ThreeDGardenMap {...p} />);
     const firstGardenProps = lastThreeDGardenProps();
     expect(firstGardenProps.panelCameraStore.getSnapshot()).toBeTruthy();
@@ -422,43 +405,26 @@ describe("<ThreeDGardenMap />", () => {
     });
   });
 
-  it("reuses equivalent plants during motion and picks up new edits", () => {
+  it("reuses equivalent plants across scene updates and picks up new edits", () => {
     const p = fakeProps();
     const { rerender } = render(<ThreeDGardenMap {...p} />);
     const initial = lastThreeDGardenProps();
     const plants = cloneDeep(p.plants);
     const readName = jest.fn(() => p.plants[0].body.name);
     Object.defineProperty(plants[0].body, "name", { get: readName });
-    const move = (x: number) => rerender(<ThreeDGardenMap {...p}
-      plants={plants} botPosition={{ x, y: 2, z: 3 }} />);
-    move(10);
+    const resize = (x: number) => rerender(<ThreeDGardenMap {...p}
+      plants={plants} gardenSize={{ ...p.gardenSize, x }} />);
+    resize(3100);
     expect(lastThreeDGardenProps().plants).toBe(initial.plants);
     readName.mockClear();
-    move(20);
+    resize(3200);
     expect(readName).not.toHaveBeenCalled();
     expect(lastThreeDGardenProps().threeDPlants).toBe(initial.threeDPlants);
-    expect(lastThreeDGardenProps().addPlantProps.botPosition.x).toEqual(20);
 
     const edited = cloneDeep(plants);
     edited[0].body.name = "New label";
     rerender(<ThreeDGardenMap {...p} plants={edited} />);
     expect(lastThreeDGardenProps().threeDPlants[0].label).toEqual("New label");
-  });
-
-  it("keeps garden config stable across bot position updates", () => {
-    const p = fakeProps();
-    const { rerender } = render(<ThreeDGardenMap {...p} />);
-    const first = lastThreeDGardenProps();
-    p.botPosition = { x: 10, y: 20, z: 30 };
-    rerender(<ThreeDGardenMap {...p} />);
-    const second = lastThreeDGardenProps();
-    expect(second.config).toBe(first.config);
-    expect(second.threeDPlants).toBe(first.threeDPlants);
-    expect(second.addPlantProps).toBe(first.addPlantProps);
-    expect(second.addPlantProps.botPosition)
-      .toEqual({ x: 10, y: 20, z: 30 });
-    expect(second.configPosition).not.toBe(first.configPosition);
-    expect(second.configPosition).toEqual({ x: 2990, y: 1480, z: 30 });
   });
 
   it("preserves perspective and enables rotation in section view", () => {
@@ -485,14 +451,12 @@ describe("<ThreeDGardenMap />", () => {
 
   it("converts props: negative z", () => {
     const p = fakeProps();
-    p.botPosition = { x: undefined, y: undefined, z: -100 };
     p.negativeZ = true;
     p.plants = [];
     render(<ThreeDGardenMap {...p} />);
     const call = lastThreeDGardenProps();
     expect(call).toEqual(expect.objectContaining({
       config: expect.objectContaining({ negativeZ: true }),
-      configPosition: { x: 3000, y: 1500, z: -100 },
       threeDPlants: [],
       addPlantProps: expect.any(Object),
       ...EMPTY_PROPS,
@@ -559,8 +523,7 @@ describe("<ThreeDGardenMap />", () => {
 
   it("uses the production camera-operation duration on an rpi", () => {
     const p = fakeProps();
-    p.bot = cloneDeep(fakeBot);
-    p.bot.hardware.informational_settings.target = "rpi";
+    p.deviceTarget = "rpi";
     render(<ThreeDGardenMap {...p} />);
     expect(lastThreeDGardenProps().config.cameraOperationDurationMs)
       .toEqual(CAMERA_OPERATION_RPI_DURATION_MS);

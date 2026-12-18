@@ -25,7 +25,7 @@ import {
   selectAllSceneObjects,
 } from "../resources/selectors";
 import { validFwConfig, validFbosConfig } from "../util";
-import { validBotLocationData } from "../util/location";
+import { equalExceptLocation, validBotLocationData } from "../util/location";
 import {
   getWebAppConfigValue,
   getWebAppConfigValueFromResources,
@@ -119,6 +119,12 @@ export const getPointInventory = (index: RestResources["index"]) => ({
   genericPoints: selectGenericPoints(index),
 });
 
+// In 3D the scene subscribes to live coordinates itself.
+export function designerStateEqual(next: Everything, prev: Everything) {
+  return next === prev || (equalExceptLocation(next, prev) &&
+    !!selectGetConfigValue(next.resources.index)(BooleanSetting.three_d_garden));
+}
+
 export function mapStateToProps(props: Everything): FarmDesignerProps {
   const plants = getPlants(props.resources);
   const findPlant = plantFinder(plants);
@@ -186,7 +192,6 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     resources: props.resources.index,
     device,
     deviceAccount,
-    bot: props.bot,
     selectedPlant,
     designer: props.resources.consumers.farm_designer,
     genericPoints,
@@ -210,7 +215,6 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     timeSettings: selectTimeSettings(props.resources.index),
     botOnline: isBotOnlineFromState(props.bot),
     arduinoBusy: hardware.informational_settings.busy,
-    currentBotLocation: validBotLocationData(hardware.location_data).position,
     movementState: props.app.movement,
     defaultAxes: validGoButtonAxes(getConfigValue),
     getConfigValue,

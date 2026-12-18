@@ -3,10 +3,9 @@ import { kitVersionFromFirmware } from "../three_d_garden/bot/bot_versions";
 import { ThreeDGarden } from "../three_d_garden";
 import {
   cameraOperationDurationMs, CameraOperation, Config, INITIAL,
-  INITIAL_POSITION,
 } from "../three_d_garden/config";
 import { AxisNumberProperty, TaggedPlant } from "./map/interfaces";
-import { BotPosition, BotState, UserEnv } from "../devices/interfaces";
+import { UserEnv } from "../devices/interfaces";
 import {
   McuParams, TaggedCurve, TaggedFarmwareEnv, TaggedGenericPointer,
   TaggedImage, TaggedLog, TaggedPoint,
@@ -70,13 +69,11 @@ export interface ThreeDGardenMapProps {
   timeSettings?: TimeSettings;
   botOnline?: boolean;
   arduinoBusy?: boolean;
-  currentBotLocation?: BotPosition;
   movementState?: MovementState;
   defaultAxes?: string;
   noUTM?: boolean;
   deviceAccount?: TaggedDevice;
-  bot?: BotState;
-  botPosition: BotPosition;
+  deviceTarget?: string;
   toolSlots?: SlotWithTool[];
   mountedToolId: number | undefined;
   mountedToolType: ToolType | undefined;
@@ -144,26 +141,8 @@ interface ThreeDGardenMapSceneProps extends
   panelCameraStore: PanelCameraStore;
 }
 
-const createLiveBotPosition = (initial: BotPosition) => {
-  let current = initial;
-  return {
-    value: {
-      get x() { return current.x; },
-      get y() { return current.y; },
-      get z() { return current.z; },
-    } as BotPosition,
-    update: (next: BotPosition) => { current = next; },
-  };
-};
-
 const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   usePerfRenderCount("ThreeDGardenMap");
-  const [botPositionStore] = React.useState(
-    () => createLiveBotPosition(props.botPosition),
-  );
-  React.useLayoutEffect(() => {
-    botPositionStore.update(props.botPosition);
-  }, [botPositionStore, props.botPosition]);
   React.useEffect(() => {
     perfMark("three_d_map_mounted");
   }, []);
@@ -315,7 +294,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     () => latestCameraOperation(props.logs),
     [props.logs]);
   const cameraOperationDuration = cameraOperationDurationMs(
-    props.bot?.hardware.informational_settings.target,
+    props.deviceTarget,
     cameraOperation.type,
     forceOnline(),
   );
@@ -533,23 +512,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     sceneObjects,
   ]);
 
-  const position = React.useMemo(() => {
-    const nextPosition = { ...INITIAL_POSITION };
-    nextPosition.x = props.botPosition.x || 0;
-    nextPosition.y = props.botPosition.y || 0;
-    nextPosition.z = props.botPosition.z || 0;
-    if (mirrorY) { nextPosition.y = stableGridSize.y - nextPosition.y; }
-    if (mirrorX) { nextPosition.x = stableGridSize.x - nextPosition.x; }
-    return nextPosition;
-  }, [
-    mirrorX,
-    mirrorY,
-    props.botPosition.x,
-    props.botPosition.y,
-    props.botPosition.z,
-    stableGridSize.x,
-    stableGridSize.y,
-  ]);
   const { savingGrids } = props.resources;
   const { openedSavedGarden } = props.designer;
   const pending = React.useMemo(() =>
@@ -570,7 +532,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   }, [props.mapPoints, pending]);
   const addPlantProps = React.useMemo(() => ({
     gridSize: stableGridSize,
-    botPosition: botPositionStore.value,
     dispatch: props.dispatch,
     getConfigValue: props.getWebAppConfigValue,
     curves: props.curves,
@@ -581,7 +542,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     props.designer,
     props.dispatch,
     props.getWebAppConfigValue,
-    botPositionStore.value,
     stableGridSize,
     topDownAtStart,
   ]);
@@ -589,7 +549,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   return <ThreeDGarden
     config={config}
     resources={props.resources}
-    configPosition={position}
     panelCameraStore={props.panelCameraStore}
     threeDPlants={threeDPlants}
     plants={props.plants}
@@ -602,12 +561,10 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     timeSettings={props.timeSettings}
     botOnline={props.botOnline}
     arduinoBusy={props.arduinoBusy}
-    currentBotLocation={props.currentBotLocation}
     movementState={props.movementState}
     defaultAxes={props.defaultAxes}
     noUTM={props.noUTM}
     deviceAccount={props.deviceAccount}
-    bot={props.bot}
     firmwareSettings={props.firmwareSettings}
     encoderVisibility={encoderVisibility}
     mountedToolId={props.mountedToolId}

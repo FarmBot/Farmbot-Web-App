@@ -1,10 +1,10 @@
 import React from "react";
-import { connect, shallowEqual, useSelector } from "react-redux";
+import { connect, useSelector } from "react-redux";
 import { NavBarProps, NavBarState } from "./interfaces";
 import { EStopButton } from "./e_stop_btn";
 import { Popover } from "../ui";
 import { updatePageInfo, validFbosConfig, validFwConfig } from "../util";
-import { validBotLocationData } from "../util/location";
+import { equalExceptLocation, validBotLocationData } from "../util/location";
 import { NavLinks } from "./nav_links";
 import { demoAccountLog, TickerList } from "./ticker_list";
 import { MobileMenu } from "./mobile_menu";
@@ -137,12 +137,7 @@ const cachedBotWithoutConnectivity = (() => {
 
 // With controls closed, only the readout needs live coordinates.
 export const navStateEqual = (next: Everything, prev: Everything) =>
-  next === prev || (!next.app.popups.controls &&
-    shallowEqual({ ...next, bot: prev.bot }, prev) &&
-    shallowEqual({ ...next.bot, hardware: prev.bot.hardware }, prev.bot) &&
-    shallowEqual({
-      ...next.bot.hardware, location_data: prev.bot.hardware.location_data,
-    }, prev.bot.hardware));
+  next === prev || (!next.app.popups.controls && equalExceptLocation(next, prev));
 
 const navOptions = { areStatesEqual: navStateEqual };
 

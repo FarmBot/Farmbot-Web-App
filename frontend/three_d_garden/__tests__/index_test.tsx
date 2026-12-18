@@ -1,5 +1,7 @@
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, render as renderUI } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { createStore } from "redux";
 import {
   applyViewRequest, consumeViewRequest, ThreeDGardenProps, ThreeDGarden,
 } from "../index";
@@ -8,8 +10,8 @@ import * as garden from "../garden_model";
 import { fakePlant } from "../../__test_support__/fake_state/resources";
 import { convertPlants } from "../../farm_designer/three_d_garden_map";
 import * as reactThreeFiber from "@react-three/fiber";
-import { INITIAL, INITIAL_POSITION } from "../config";
-import { clone } from "lodash";
+import { INITIAL } from "../config";
+import { clone, last } from "lodash";
 import { fakeAddPlantProps } from "../../__test_support__/fake_props";
 import { createPanelCameraStore } from "../panel_camera";
 import * as preview from "../tool_scene_preview";
@@ -32,10 +34,21 @@ afterEach(() => {
 });
 
 describe("<ThreeDGarden />", () => {
+  const render = (ui: React.ReactElement) => {
+    const store = createStore((state = { bot }, action: {
+      type: string, bot?: typeof bot,
+    }) => action.bot ? { bot: action.bot } : state);
+    return {
+      ...renderUI(ui, {
+        wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
+      }),
+      store,
+    };
+  };
+
   const fakeProps = (): ThreeDGardenProps => ({
     config: { ...clone(INITIAL), viewCube: true },
     resources: buildResourceIndex().index,
-    configPosition: clone(INITIAL_POSITION),
     firmwareSettings: bot.hardware.mcu_params,
     panelCameraStore: createPanelCameraStore(true),
     addPlantProps: fakeAddPlantProps(),
@@ -188,6 +201,27 @@ describe("<ThreeDGarden />", () => {
       await loading;
     });
     expect(getByText("Icons 2, records 2")).toBeVisible();
+  });
+
+  it("tracks live positions inside the canvas with mirrored axes", () => {
+    const canvas = jest.spyOn(reactThreeFiber, "Canvas");
+    const model = jest.spyOn(garden, "GardenModel").mockReturnValue(<div />);
+    const p = fakeProps();
+    Object.assign(p.config, {
+      mirrorX: true, mirrorY: true, botSizeX: 3000, botSizeY: 1500,
+    });
+    const { store } = render(<ThreeDGarden {...p} />);
+    const frame = () => last(model.mock.calls)?.[0];
+    expect(frame()?.configPosition).toEqual({ x: 3000, y: 1500, z: 0 });
+    const position = { x: 10, y: 20, z: -30 };
+    const location_data = { ...bot.hardware.location_data, position };
+    const next = { ...bot, hardware: { ...bot.hardware, location_data } };
+    canvas.mockClear();
+    act(() => { store.dispatch({ type: "move", bot: next }); });
+    expect(frame()?.bot).toBe(next);
+    expect(frame()?.currentBotLocation).toEqual(position);
+    expect(frame()?.configPosition).toEqual({ x: 2990, y: 1480, z: -30 });
+    expect(canvas).not.toHaveBeenCalled();
   });
 
   it("skips rerenders when canvas props are unchanged", () => {

@@ -73,7 +73,7 @@ import {
 import {
   SECTION_CLIPPING_EXEMPT, SECTION_FAR_CLIPPING_EXEMPT,
 } from "../section";
-import { BotPosition, UserEnv } from "../../devices/interfaces";
+import { UserEnv } from "../../devices/interfaces";
 import { clickWasDragged } from "../click_event";
 
 const soil = (
@@ -504,7 +504,6 @@ const DetailedSoilLayer = (props: DetailedSoilLayerProps) => {
 
 export interface AddPlantProps {
   gridSize: AxisNumberProperty;
-  botPosition: BotPosition;
   dispatch: Function;
   getConfigValue: GetWebAppConfigValue;
   curves: TaggedCurve[];

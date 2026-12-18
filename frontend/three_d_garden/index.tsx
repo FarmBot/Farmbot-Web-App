@@ -2,7 +2,10 @@ import { Canvas } from "@react-three/fiber";
 import * as ReactThreeFiber from "@react-three/fiber";
 import React from "react";
 import { ToolType } from "farmbot/dist/resources/api_resources";
-import { Config, PositionConfig } from "./config";
+import { useSelector } from "react-redux";
+import { Config } from "./config";
+import { getUnmirroredBotPosition } from "./bot/bot";
+import { validBotLocationData } from "../util/location";
 import {
   FarmDesignerViewPrism, GardenModel, getViewPrismCameraProjection,
   GardenModelProps, ViewPrismBridge, VIEW_PRISM_VIEWPORT_SIZE,
@@ -26,8 +29,8 @@ import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
 import { TaggedPlant } from "../farm_designer/map/interfaces";
 import { ThreeDGardenPlant, usePreloadGarden } from "./garden";
 import { perfMark, usePerfRenderCount } from "../performance/perf";
-import { BotPosition, BotState, UserEnv } from "../devices/interfaces";
-import { MovementState, TimeSettings } from "../interfaces";
+import { UserEnv } from "../devices/interfaces";
+import { Everything, MovementState, TimeSettings } from "../interfaces";
 import { PeripheralValues } from
   "../farm_designer/map/layers/farmbot/bot_trail";
 import { HighlightProvider } from "./elements";
@@ -54,7 +57,6 @@ const sectionAwareEvents: typeof ReactThreeFiber.events = store => ({
 export interface ThreeDGardenProps {
   config: Config;
   resources: ResourceIndex;
-  configPosition: PositionConfig;
   panelCameraStore: PanelCameraStore;
   threeDPlants: ThreeDGardenPlant[];
   plants?: TaggedPlant[];
@@ -68,12 +70,10 @@ export interface ThreeDGardenProps {
   timeSettings?: TimeSettings;
   botOnline?: boolean;
   arduinoBusy?: boolean;
-  currentBotLocation?: BotPosition;
   movementState?: MovementState;
   defaultAxes?: string;
   noUTM?: boolean;
   deviceAccount?: TaggedDevice;
-  bot?: BotState;
   firmwareSettings?: McuParams;
   encoderVisibility?: NativeJogEncoderVisibility;
   mountedToolId?: number;
@@ -121,8 +121,17 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
   </div>;
 };
 
-// Keep visible icons and their selection records together as textures load.
-const DesignerGardenModel = (props: GardenModelProps) => {
+// Only the model needs live coordinates. Keep motion inside the canvas.
+const DesignerGardenModel = (props: Omit<GardenModelProps, "configPosition">) => {
+  const bot = useSelector((state: Everything) => state.bot);
+  const { location_data } = bot.hardware;
+  const { x, y, z } = validBotLocationData(location_data).position;
+  const current = React.useMemo(() => ({ x, y, z }), [x, y, z]);
+  const { config } = props;
+  const position = React.useMemo(() => getUnmirroredBotPosition(config, {
+    x: x || 0, y: y || 0, z: z || 0,
+  }), [config, x, y, z]);
+  // Keep visible icons and their selection records together as textures load.
   const snapshot = React.useMemo(() => ({
     plants: props.plants, threeDPlants: props.threeDPlants,
   }), [props.plants, props.threeDPlants]);
@@ -130,6 +139,9 @@ const DesignerGardenModel = (props: GardenModelProps) => {
   const plantIconAtlas = React.useMemo(() =>
     gardenPlantIconAtlas(threeDPlants), [threeDPlants]);
   return <GardenModel {...props}
+    bot={bot}
+    currentBotLocation={current}
+    configPosition={position}
     plants={plants}
     threeDPlants={threeDPlants}
     plantIconAtlas={plantIconAtlas} />;
@@ -164,7 +176,6 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
           <DesignerGardenModel
             config={props.config}
             resources={props.resources}
-            configPosition={props.configPosition}
             panelCamera={true}
             panelCameraStore={props.panelCameraStore}
             threeDPlants={props.threeDPlants}
@@ -180,12 +191,10 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
             timeSettings={props.timeSettings}
             botOnline={props.botOnline}
             arduinoBusy={props.arduinoBusy}
-            currentBotLocation={props.currentBotLocation}
             movementState={props.movementState}
             defaultAxes={props.defaultAxes}
             noUTM={props.noUTM}
             deviceAccount={props.deviceAccount}
-            bot={props.bot}
             firmwareSettings={props.firmwareSettings}
             encoderVisibility={props.encoderVisibility}
             mountedToolId={props.mountedToolId}

@@ -1,4 +1,6 @@
 import React from "react";
+import { Provider } from "react-redux";
+import { createStore } from "redux";
 import {
   getDefaultAxisLength, getGridSize, RawFarmDesigner as FarmDesigner,
 } from "../index";
@@ -248,7 +250,10 @@ describe("<FarmDesigner />", () => {
     const p = fakeProps();
     p.getConfigValue = () => true;
     p.designer.threeDTime = "12:00";
-    const { container } = render(<FarmDesigner {...p} />);
+    const state = fakeState();
+    const { container } = render(<Provider store={createStore(() => state)}>
+      <FarmDesigner {...p} />
+    </Provider>);
     expect(container.innerHTML).toContain("three-d-garden");
   });
 
