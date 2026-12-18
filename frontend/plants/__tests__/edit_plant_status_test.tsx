@@ -333,13 +333,14 @@ describe("<PlantCurveBulkUpdate />", () => {
     };
   };
 
-  it("updates plant curves", () => {
+  it("updates each selected plant's curve once in inventory order", () => {
     const p = fakeProps();
     const plant1 = fakePlant();
     const plant2 = fakePlant();
     const plant3 = fakePlant();
-    p.allPoints = [plant1, plant2, plant3];
-    p.selected = [plant1.uuid, plant2.uuid];
+    const weed = fakeWeed();
+    p.allPoints = [plant1, weed, plant2, plant3];
+    p.selected = [plant2.uuid, "missing", weed.uuid, plant1.uuid, plant2.uuid];
     const { container } = render(<PlantCurveBulkUpdate {...p} />);
     window.confirm = jest.fn(() => true);
     fireEvent.change(container.querySelector(".mock-fb-select") as Element,
@@ -347,8 +348,8 @@ describe("<PlantCurveBulkUpdate />", () => {
     expect(window.confirm).toHaveBeenCalledWith(
       "Change Water curve for 2 items?");
     expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, { water_curve_id: 1 });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, { water_curve_id: 1 });
+    expect(crud.edit).toHaveBeenNthCalledWith(1, plant1, { water_curve_id: 1 });
+    expect(crud.edit).toHaveBeenNthCalledWith(2, plant2, { water_curve_id: 1 });
   });
 
   it("updates plant curves to None", () => {

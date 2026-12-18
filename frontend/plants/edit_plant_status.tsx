@@ -110,6 +110,15 @@ export interface BulkUpdateBaseProps {
   dispatch: Function;
 }
 
+const selectedPoints = ({ selected, allPoints }: BulkUpdateBaseProps) => {
+  const ids = new Set(selected);
+  return allPoints.filter(point => point.kind === "Point" && ids.has(point.uuid));
+};
+
+const selectedPlants = (props: BulkUpdateBaseProps) =>
+  selectedPoints(props).filter((point): point is TaggedPlantPointer =>
+    point.body.pointer_type == "Plant");
+
 export interface PlantStatusBulkUpdateProps extends BulkUpdateBaseProps {
   pointerType: PointType;
 }
@@ -130,10 +139,8 @@ export const PlantStatusBulkUpdate = (props: PlantStatusBulkUpdateProps) =>
         const update = props.pointerType == "Plant"
           ? getUpdateByPlantStage(plant_stage)
           : { plant_stage };
-        const points = props.allPoints.filter(point =>
-          props.selected.includes(point.uuid)
-          && point.kind === "Point"
-          && (point.body.pointer_type == "Plant"
+        const points = selectedPoints(props).filter(point =>
+          (point.body.pointer_type == "Plant"
             || point.body.pointer_type == "Weed")
           && point.body.plant_stage != plant_stage);
         points.length > 0 && confirm(
@@ -152,10 +159,7 @@ export interface PlantDateBulkUpdateProps extends BulkUpdateBaseProps {
 
 /** Update `planted_at` for multiple plants at once. */
 export const PlantDateBulkUpdate = (props: PlantDateBulkUpdateProps) => {
-  const plants = props.allPoints.filter(point =>
-    props.selected.includes(point.uuid) && point.kind === "Point" &&
-    point.body.pointer_type == "Plant")
-    .map(p => p as TaggedPlantPointer);
+  const plants = selectedPlants(props);
   return <div className={"plant-date-bulk-update row grid-2-col"}>
     <p>{t("Update start to")}</p>
     <BlurableInput
@@ -180,9 +184,8 @@ export const PlantDateBulkUpdate = (props: PlantDateBulkUpdateProps) => {
 
 /** Update `radius` for multiple plants at once. */
 export const PointSizeBulkUpdate = (props: BulkUpdateBaseProps) => {
-  const points = props.allPoints.filter(point =>
-    props.selected.includes(point.uuid) && point.kind === "Point" &&
-    point.body.pointer_type != "ToolSlot")
+  const points = selectedPoints(props)
+    .filter(point => point.body.pointer_type != "ToolSlot")
     .map(p => p as TaggedPlantPointer | TaggedWeedPointer | TaggedGenericPointer);
   const averageSize = round(mean(points.map(p => p.body.radius)));
   const [radius, setRadius] = React.useState("" + (averageSize || 25));
@@ -207,10 +210,7 @@ export const PointSizeBulkUpdate = (props: BulkUpdateBaseProps) => {
 
 /** Update `depth` for multiple points at once. */
 export const PlantDepthBulkUpdate = (props: BulkUpdateBaseProps) => {
-  const points = props.allPoints.filter(point =>
-    props.selected.includes(point.uuid) && point.kind === "Point" &&
-    point.body.pointer_type == "Plant")
-    .map(p => p as TaggedPlantPointer);
+  const points = selectedPlants(props);
   const averageDepth = round(mean(points.map(p => p.body.depth)));
   const [depth, setDepth] = React.useState("" + (averageDepth || 0));
   return <div className={"plant-depth-bulk-update row grid-2-col"}>
@@ -241,10 +241,7 @@ export interface PlantCurveBulkUpdateProps extends PlantCurvesBulkUpdateProps {
 }
 
 export const PlantCurveBulkUpdate = (props: PlantCurveBulkUpdateProps) => {
-  const points = props.allPoints.filter(point =>
-    props.selected.includes(point.uuid) && point.kind === "Point" &&
-    point.body.pointer_type == "Plant")
-    .map(p => p as TaggedPlantPointer);
+  const points = selectedPlants(props);
   const curveName = CURVE_TYPES()[props.curveType];
   const curveKey = CURVE_KEY_LOOKUP[props.curveType];
   return <div className={"plant-curve-bulk-update row grid-2-col"}>
@@ -282,9 +279,8 @@ export const PlantCurvesBulkUpdate = (props: PlantCurvesBulkUpdateProps) => {
 
 /** Update `meta.color` for multiple points at once. */
 export const PointColorBulkUpdate = (props: BulkUpdateBaseProps) => {
-  const points = props.allPoints.filter(point =>
-    props.selected.includes(point.uuid) && point.kind === "Point" &&
-    point.body.pointer_type != "ToolSlot")
+  const points = selectedPoints(props)
+    .filter(point => point.body.pointer_type != "ToolSlot")
     .map(p => p as TaggedWeedPointer | TaggedGenericPointer);
   return <div className={"point-color-bulk-update row grid-2-col"}>
     <p>{t("Update color to")}</p>
@@ -308,10 +304,7 @@ export interface PlantSlugBulkUpdateProps extends BulkUpdateBaseProps {
 
 /** Update slug for multiple plants at once. */
 export const PlantSlugBulkUpdate = (props: PlantSlugBulkUpdateProps) => {
-  const plants = props.allPoints.filter(point =>
-    props.selected.includes(point.uuid) && point.kind === "Point" &&
-    point.body.pointer_type == "Plant")
-    .map(p => p as TaggedPlantPointer);
+  const plants = selectedPlants(props);
   const slug = props.bulkPlantSlug || plants[0]?.body.openfarm_slug;
   const navigate = useNavigate();
   return <div className={"plant-slug-bulk-update row grid-2-col"}>
