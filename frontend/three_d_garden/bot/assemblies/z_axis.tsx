@@ -320,7 +320,7 @@ export const ZAxisAssembly = React.memo(
     prev.zAxisShape === next.zAxisShape &&
     prev.trailReady === next.trailReady &&
     prev.trailTarget === next.trailTarget &&
-    prev.encoderData === next.encoderData &&
+    maxMotorLoad(prev.encoderData) === maxMotorLoad(next.encoderData) &&
     prev.onSelectObject === next.onSelectObject &&
     prev.onHoverObject === next.onHoverObject,
 );

@@ -7,6 +7,7 @@ import { INITIAL, INITIAL_POSITION } from "../../../config";
 import { getBotVersion } from "../../bot_versions";
 import { ZAxisAssembly, ZAxisAssemblyProps } from "../z_axis";
 import * as hardware from "../../tool_hardware";
+import * as trail from "../../components/tool_trail";
 import * as components from "../../../components";
 
 describe("<ZAxisAssembly />", () => {
@@ -43,6 +44,24 @@ describe("<ZAxisAssembly />", () => {
     expect(utm).toHaveAttribute("position", "-11,-6,17");
     expect(utm).toHaveAttribute("rotation", `${Math.PI},0,-2.094`);
     expect(utm).toHaveAttribute("scale", "1000");
+  });
+
+  it("updates the trail with the highest motor load across axes", () => {
+    const p = fakeProps();
+    p.trailReady = p.config.trail = p.config.motorLoad = true;
+    const toolTrail = jest.spyOn(trail, "ToolTrail");
+    const axis = (x: number, y: number) => <ZAxisAssembly {...p}
+      encoderData={{
+        raw_encoders: { x, y, z: 0 },
+        scaled_encoders: { x, y, z: 0 },
+        load: { x, y, z: 0 },
+      }} />;
+    const { rerender } = render(axis(60, 0));
+    expect(toolTrail.mock.calls[0][0].color).toEqual("yellow");
+    rerender(axis(10, 60));
+    expect(toolTrail).toHaveBeenCalledTimes(1);
+    rerender(axis(10, 95));
+    expect(toolTrail.mock.calls[1][0].color).toEqual("red");
   });
 
   it("keeps the tool mount in place while the trail toggles", () => {

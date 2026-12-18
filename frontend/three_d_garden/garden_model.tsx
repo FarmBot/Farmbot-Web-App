@@ -3520,18 +3520,22 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     routeSelection,
     selectionLookup,
   ]);
-  const mapSelectionGetZ = React.useRef<ReturnType<typeof getZFunc>>(undefined);
+  // Read the committed position at click time so motion doesn't invalidate
+  // every selectable assembly's handler.
+  const selectionFrame = React.useRef<{
+    configPosition: PositionConfig;
+    currentBotLocation: BotPosition;
+    getZ: ReturnType<typeof getZFunc>;
+  }>(undefined);
   const onSelectObject = React.useCallback((
     selection: ThreeDObjectSelection,
     // eslint-disable-next-line complexity
   ) => {
-    if (locationSelectionActive() && mapSelectionGetZ.current) {
+    if (locationSelectionActive() && selectionFrame.current) {
       const object = resolveSelectedObject({
         config,
-        configPosition: props.configPosition,
-        currentBotLocation,
+        ...selectionFrame.current,
         deviceAccount: props.deviceAccount,
-        getZ: mapSelectionGetZ.current,
         plants,
         points: mapPoints,
         sceneObjects: shadowSceneObjects,
@@ -3582,7 +3586,6 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   }, [
     closePopup,
     config,
-    currentBotLocation,
     dispatch,
     mapPoints,
     multiSelectModifier,
@@ -3590,7 +3593,6 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     objectSelectionMode,
     openMultiSelectPanel,
     props.promo,
-    props.configPosition,
     props.deviceAccount,
     props.route.editingSceneObject,
     plants,
@@ -4011,8 +4013,8 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     () => getZFunc(soilSurface.triangles, -config.soilHeight),
     [soilSurface.triangles, config.soilHeight]);
   React.useLayoutEffect(() => {
-    mapSelectionGetZ.current = getZ;
-  }, [getZ]);
+    selectionFrame.current = { configPosition, currentBotLocation, getZ };
+  }, [configPosition, currentBotLocation, getZ]);
   const addingSceneObject = props.route.addingSceneObject;
   const editingSceneObject = props.route.editingSceneObject;
   const sceneObjectPlacement = useSceneObjectPlacement({
