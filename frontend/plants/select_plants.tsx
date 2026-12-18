@@ -42,7 +42,7 @@ import {
 import { PointInventoryItem } from "../points/point_inventory_item";
 import { ToolSlotInventoryItem } from "../tools";
 import {
-  getWebAppConfigValue, GetWebAppConfigValue,
+  getWebAppConfigValueFromResources, GetWebAppConfigValue,
 } from "../config_storage/actions";
 import { BooleanSetting, NumericSetting } from "../session_keys";
 import { isBotOriginQuadrant } from "../farm_designer/interfaces";
@@ -102,7 +102,7 @@ export const POINTER_TYPE_LIST = () => [
 ];
 
 export const mapStateToProps = (props: Everything): SelectPlantsProps => {
-  const getWebAppConfig = getWebAppConfigValue(() => props);
+  const getWebAppConfig = getWebAppConfigValueFromResources(props.resources.index);
   const xySwap = !!getWebAppConfig(BooleanSetting.xy_swap);
   const rawQuadrant = getWebAppConfig(NumericSetting.bot_origin_quadrant);
   const quadrant = isBotOriginQuadrant(rawQuadrant) ? rawQuadrant : 2;
@@ -414,7 +414,20 @@ export class RawSelectPlants
   }
 }
 
-export const SelectPlants = connect(mapStateToProps)(RawSelectPlants);
+export const selectionStateEqual = (next: Everything, previous: Everything) => {
+  const a = next.resources.consumers.farm_designer;
+  const b = previous.resources.consumers.farm_designer;
+  return next.resources.index === previous.resources.index
+    && next.dispatch === previous.dispatch
+    && a.selectedPoints === b.selectedPoints
+    && a.selectionPointType === b.selectionPointType
+    && a.openedSavedGarden === b.openedSavedGarden
+    && a.bulkPlantSlug === b.bulkPlantSlug;
+};
+
+export const SelectPlants = connect(mapStateToProps, undefined, undefined, {
+  areStatesEqual: selectionStateEqual,
+})(RawSelectPlants);
 export default SelectPlants;
 
 export interface GetFilteredPointsProps {

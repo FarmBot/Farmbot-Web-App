@@ -4,7 +4,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import {
   RawSelectPlants as SelectPlants, SelectPlantsProps, mapStateToProps,
   getFilteredPoints, GetFilteredPointsProps, validPointTypes, SelectModeLink,
-  pointGroupSubset,
+  pointGroupSubset, selectionStateEqual,
   uncategorizedGroupSubset,
   SelectModeLinkProps,
 } from "../select_plants";
@@ -441,6 +441,36 @@ describe("<SelectPlants />", () => {
       dispatch: p.dispatch,
       points: [point1, point0],
     });
+  });
+});
+
+describe("selectionStateEqual()", () => {
+  it("tracks resources and selection inputs independently of bot motion", () => {
+    const state = fakeState();
+    const next = { ...state, bot: fakeState().bot };
+    expect(selectionStateEqual(next, state)).toBeTruthy();
+    expect(selectionStateEqual({ ...next, dispatch: jest.fn() }, state))
+      .toBeFalsy();
+    expect(selectionStateEqual({
+      ...next, resources: buildResourceIndex([fakePlant()]),
+    }, state)).toBeFalsy();
+    const { consumers } = state.resources;
+    const designer = consumers.farm_designer;
+    const withDesigner = (changes: Partial<typeof designer>) => ({
+      ...next,
+      resources: {
+        ...state.resources,
+        consumers: { ...consumers, farm_designer: { ...designer, ...changes } },
+      },
+    });
+    expect(selectionStateEqual(withDesigner({ selectedPoints: ["a"] }), state))
+      .toBeFalsy();
+    expect(selectionStateEqual(withDesigner({ selectionPointType: ["Weed"] }),
+      state)).toBeFalsy();
+    expect(selectionStateEqual(withDesigner({ openedSavedGarden: 1 }), state))
+      .toBeFalsy();
+    expect(selectionStateEqual(withDesigner({ bulkPlantSlug: "beet" }), state))
+      .toBeFalsy();
   });
 });
 
