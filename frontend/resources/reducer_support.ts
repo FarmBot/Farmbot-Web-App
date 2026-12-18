@@ -31,13 +31,24 @@ import { createSequenceMeta } from "./sequence_meta";
 import { alertsReducer as alerts } from "../messages/reducer";
 import { ReduxAction } from "../redux/interfaces";
 import { ActionHandler } from "../redux/generate_reducer";
-import { get } from "lodash";
+import { get, merge } from "lodash";
 import { Actions } from "../constants";
 import { getFbosConfig } from "./getters";
 import { ingest, PARENTLESS as NO_PARENT } from "../folders/data_transfer";
 import { FolderNode, FolderMeta } from "../folders/interfaces";
 import { pointsSelectedByGroup } from "../point_groups/criteria/apply";
 import { joinKindAndId } from "./join_kind_and_id";
+
+export function applyResourceUpdate(target: TaggedResource, update: object) {
+  merge(target, { body: update });
+  // Explicitly clear non-nested undefined values that merge() ignores.
+  Object.entries(update).forEach(([key, value]) => {
+    if (value === undefined) {
+      // eslint-disable-next-line no-null/no-null
+      target.body[key as keyof typeof target.body] = null as unknown as undefined;
+    }
+  });
+}
 
 export function findByUuid(index: ResourceIndex, uuid: string): TaggedResource {
   const x = index.references[uuid];

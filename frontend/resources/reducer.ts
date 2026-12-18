@@ -2,6 +2,7 @@ import { generateReducer } from "../redux/generate_reducer";
 import { joinKindAndId } from "./join_kind_and_id";
 import { GridItem, RestResources } from "./interfaces";
 import {
+  applyResourceUpdate,
   indexUpsert,
   mutateSpecialStatus,
   findByUuid,
@@ -18,7 +19,7 @@ import { TaggedResource, SpecialStatus } from "farmbot";
 import { Actions } from "../constants";
 import { EditResourceParams } from "../api/interfaces";
 import { defensiveClone, equals } from "../util/util";
-import { isUndefined, merge } from "lodash";
+import { merge } from "lodash";
 import { SyncBodyContents } from "../sync/actions";
 import type { GeneralizedError } from "./actions";
 import { initialState as helpState } from "../help/reducer";
@@ -208,16 +209,7 @@ export const resourceReducer =
       const { update } = payload;
       const target = findByUuid(s.index, payload.uuid);
       const before = defensiveClone(target.body);
-      merge(target, { body: update });
-      // apply non-nested undefined values in update that merge() ignores
-      Object.entries(update)
-        .map(([key, value]) => {
-          if (isUndefined(value)) {
-            target.body[key as keyof typeof target.body] =
-              // eslint-disable-next-line no-null/no-null
-              null as unknown as undefined;
-          }
-        });
+      applyResourceUpdate(target, update);
       const didChange = !equals(before, target.body);
       if (didChange) {
         mutateSpecialStatus(target.uuid, s.index, SpecialStatus.DIRTY);

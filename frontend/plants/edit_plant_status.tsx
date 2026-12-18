@@ -11,7 +11,7 @@ import {
 import moment from "moment";
 import { t } from "../i18next_wrapper";
 import { UUID } from "../resources/interfaces";
-import { edit, save } from "../api/crud";
+import { bulkUpdatePoints } from "./bulk_update";
 import { EditPlantStatusProps } from "./plant_panel";
 import { mean, round, startCase } from "lodash";
 import { TimeSettings } from "../interfaces";
@@ -146,10 +146,7 @@ export const PlantStatusBulkUpdate = (props: PlantStatusBulkUpdateProps) =>
         points.length > 0 && confirm(
           t("Change status to '{{ status }}' for {{ num }} items?",
             { status: plant_stage, num: points.length }))
-          && points.map(point => {
-            props.dispatch(edit(point, update));
-            props.dispatch(save(point.uuid));
-          });
+          && props.dispatch(bulkUpdatePoints(points, update));
       }} />
   </div>;
 
@@ -171,13 +168,10 @@ export const PlantDateBulkUpdate = (props: PlantDateBulkUpdateProps) => {
             date: moment(e.currentTarget.value).format("YYYY-MM-DD"),
             num: plants.length,
           }))
-          && plants.map(plant => {
-            props.dispatch(edit(plant, {
-              planted_at: "" + moment.utc(e.currentTarget.value)
-                .utcOffset(props.timeSettings.utcOffset, true).toISOString()
-            }));
-            props.dispatch(save(plant.uuid));
-          });
+          && props.dispatch(bulkUpdatePoints(plants, {
+            planted_at: "" + moment.utc(e.currentTarget.value)
+              .utcOffset(props.timeSettings.utcOffset, true).toISOString()
+          }));
       }} />
   </div>;
 };
@@ -200,10 +194,7 @@ export const PointSizeBulkUpdate = (props: BulkUpdateBaseProps) => {
         isFinite(radiusNum) && points.length > 0 && confirm(
           t("Change radius to {{ radius }}mm for {{ num }} items?",
             { radius: radiusNum, num: points.length }))
-          && points.map(point => {
-            props.dispatch(edit(point, { radius: radiusNum }));
-            props.dispatch(save(point.uuid));
-          });
+          && props.dispatch(bulkUpdatePoints(points, { radius: radiusNum }));
       }} />
   </div>;
 };
@@ -224,10 +215,7 @@ export const PlantDepthBulkUpdate = (props: BulkUpdateBaseProps) => {
         isFinite(depthNum) && points.length > 0 && confirm(
           t("Change depth to {{ depth }}mm for {{ num }} items?",
             { depth: depthNum, num: points.length }))
-          && points.map(point => {
-            props.dispatch(edit(point, { depth: depthNum }));
-            props.dispatch(save(point.uuid));
-          });
+          && props.dispatch(bulkUpdatePoints(points, { depth: depthNum }));
       }} />
   </div>;
 };
@@ -259,12 +247,9 @@ export const PlantCurveBulkUpdate = (props: PlantCurveBulkUpdateProps) => {
         ((id && isFinite(id)) || ddi.isNull) && points.length > 0 && confirm(
           t("Change {{ curveName }} curve for {{ num }} items?",
             { curveName, num: points.length }))
-          && points.map(point => {
-            props.dispatch(edit(point, {
-              [curveKey]: ddi.isNull ? undefined : id,
-            }));
-            props.dispatch(save(point.uuid));
-          });
+          && props.dispatch(bulkUpdatePoints(points, {
+            [curveKey]: ddi.isNull ? undefined : id,
+          }));
       }} />
   </div>;
 };
@@ -290,10 +275,7 @@ export const PointColorBulkUpdate = (props: BulkUpdateBaseProps) => {
         points.length > 0 && confirm(
           t("Change color to {{ color }} for {{ num }} items?",
             { color, num: points.length }))
-          && points.map(point => {
-            props.dispatch(edit(point, { meta: { color } }));
-            props.dispatch(save(point.uuid));
-          });
+          && props.dispatch(bulkUpdatePoints(points, { meta: { color } }));
       }} />
   </div>;
 };
@@ -327,13 +309,10 @@ export const PlantSlugBulkUpdate = (props: PlantSlugBulkUpdateProps) => {
               slug,
               num: plants.length,
             }))) {
-            plants.map(plant => {
-              props.dispatch(edit(plant, {
-                openfarm_slug: slug,
-                name: findCrop(slug).name,
-              }));
-              props.dispatch(save(plant.uuid));
-            });
+            props.dispatch(bulkUpdatePoints(plants, {
+              openfarm_slug: slug,
+              name: findCrop(slug).name,
+            }));
             props.dispatch({ type: Actions.SET_SLUG_BULK, payload: undefined });
           }
         }}>
