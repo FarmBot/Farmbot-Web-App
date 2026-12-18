@@ -1,4 +1,5 @@
 import React from "react";
+import * as drei from "@react-three/drei";
 import { SPREAD_LEVELS } from "../../../garden/geometry_detail";
 import { clone } from "lodash";
 import { TextureLoader, Vector3 } from "three";
@@ -828,6 +829,31 @@ describe("3D grid planting", () => {
     expect(wrapper.root.findByType(GridPlantingControls).props.offsetPacking)
       .toEqual(true);
     unmountRenderer(wrapper);
+  });
+
+  it("moves the start crosshairs and resizes them with the bed", () => {
+    const lines = jest.spyOn(drei, "Line");
+    const props = fakeProps();
+    const ref = React.createRef<GridPlantingController>();
+    const { rerender } = render(<GridPlanting ref={ref} {...props} />);
+    const [[horizontal], [vertical]] = lines.mock.calls;
+    lines.mockClear();
+    const point = { x: 300, y: 400 };
+    act(() => ref.current?.onPointerMove(eventAt(props, point)));
+    const [[movedX], [movedY]] = lines.mock.calls;
+    const { x, y } = get3DPositionFunc(props.config)(point);
+    expect(movedX.position).toEqual([0, y, zZero(props.config)]);
+    expect(movedY.position).toEqual([x, 0, zZero(props.config)]);
+    expect(movedX.points).toBe(horizontal.points);
+    expect(movedY.points).toBe(vertical.points);
+    lines.mockClear();
+    const config = {
+      ...props.config, bedXOffset: 50, bedYOffset: 50,
+      botSizeX: 900, botSizeY: 600, bedLengthOuter: 1000, bedWidthOuter: 700,
+    };
+    rerender(<GridPlanting ref={ref} {...props} config={config} />);
+    expect(lines.mock.calls[0][0].points).toEqual([[-450, 0, 0], [450, 0, 0]]);
+    expect(lines.mock.calls[1][0].points).toEqual([[0, -300, 0], [0, 300, 0]]);
   });
 
   it("rounds extents to the nearest grid point", () => {

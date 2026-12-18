@@ -1273,6 +1273,13 @@ export const GridPlanting = React.forwardRef<
     props.addPlantProps,
     saving,
   ]);
+  const zero = zeroFunc(props.config);
+  const extents = extentsFunc(props.config);
+  // Translate the crosshairs without rebuilding Drei's line materials.
+  const xPoints = React.useMemo<[number, number, number][]>(() =>
+    [[zero.x, 0, 0], [extents.x, 0, 0]], [zero.x, extents.x]);
+  const yPoints = React.useMemo<[number, number, number][]>(() =>
+    [[0, zero.y, 0], [0, extents.y, 0]], [zero.y, extents.y]);
   if (!request) { return <></>; }
   const updatePointRadius = (radius: number) => {
     const nextRadius = quantizePointRadius(radius);
@@ -1398,8 +1405,6 @@ export const GridPlanting = React.forwardRef<
   const previewStartWorld = get3DPosition(previewStart);
   const previewStartZ = zZero(props.config)
     + props.getZ(previewStart.x, previewStart.y);
-  const zero = zeroFunc(props.config);
-  const extents = extentsFunc(props.config);
   const actionPosition = gridActionControlPosition(
     props.config,
     grid,
@@ -1444,10 +1449,7 @@ export const GridPlanting = React.forwardRef<
           transparent={true}
           opacity={0.9}
           lineWidth={2}
-          points={[
-            [zero.x, 0, 0],
-            [extents.x, 0, 0],
-          ]} />
+          points={xPoints} />
         <Line
           name={"grid-y-crosshair"}
           position={[previewStartWorld.x, 0, previewStartZ]}
@@ -1455,10 +1457,7 @@ export const GridPlanting = React.forwardRef<
           transparent={true}
           opacity={0.9}
           lineWidth={2}
-          points={[
-            [0, zero.y, 0],
-            [0, extents.y, 0],
-          ]} />
+          points={yPoints} />
         <AlignmentIndicators
           ref={alignmentIndicatorRef}
           config={props.config}
