@@ -4,12 +4,25 @@ import {
   Material, Mesh, Object3D, Plane, SpotLight,
 } from "three";
 
+const isShadowLight = (object: Object3D) =>
+  object instanceof DirectionalLight || object instanceof SpotLight;
+
 // Three has updated world matrices by the time onBeforeRender runs. Compare
 // the inputs to the shadow passes here so imperative motion is visible too.
 export const setupGardenRenderer = (
   { gl, scene }: Pick<RootState, "gl" | "scene">,
 ) => {
   gl.localClippingEnabled = true;
+  gl.domElement?.addEventListener("webglcontextrestored", () => {
+    // Three recreates the renderer, but the lights still hold invalid targets.
+    // The lost context already released them.
+    scene.traverse(object => {
+      if (isShadowLight(object)) {
+        // eslint-disable-next-line no-null/no-null
+        object.shadow.map = object.shadow.mapPass = null;
+      }
+    });
+  });
   const previous: unknown[] = [];
   const lights: (DirectionalLight | SpotLight)[] = [];
   let index = 0;
@@ -50,7 +63,7 @@ export const setupGardenRenderer = (
     track(object.receiveShadow);
     track(object.layers.mask);
     object.matrixWorld.elements.forEach(track);
-    if (object instanceof DirectionalLight || object instanceof SpotLight) {
+    if (isShadowLight(object)) {
       lights.push(object);
       object.target.matrixWorld.elements.forEach(track);
       const { shadow } = object;

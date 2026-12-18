@@ -8,6 +8,7 @@ import { setupGardenRenderer } from "../shadow_cache";
 describe("setupGardenRenderer()", () => {
   const setup = () => {
     const gl = {
+      domElement: document.createElement("canvas"),
       localClippingEnabled: false,
       shadowMap: { enabled: true, autoUpdate: true, needsUpdate: false },
     } as WebGLRenderer;
@@ -42,6 +43,20 @@ describe("setupGardenRenderer()", () => {
     sun.shadow.map = new DirectionalLight().shadow.map;
     expect(frame()).toEqual([true, false]);
     camera.layers.enable(1);
+    expect(frame()).toEqual([true, true]);
+  });
+
+  it("rebuilds shadow targets for visible and hidden lights on restore", () => {
+    const { gl, frame, sun, led } = setup();
+    led.visible = false;
+    sun.shadow.mapPass = new WebGLRenderTarget();
+    led.shadow.mapPass = new WebGLRenderTarget();
+    gl.domElement.dispatchEvent(new Event("webglcontextrestored"));
+    [sun, led].forEach(light => {
+      expect(light.shadow.map).toBeNull();
+      expect(light.shadow.mapPass).toBeNull();
+    });
+    led.visible = true;
     expect(frame()).toEqual([true, true]);
   });
 
