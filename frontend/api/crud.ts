@@ -142,7 +142,7 @@ export function save(uuid: string) {
     const resource = findByUuid(getState().resources.index, uuid);
     const oldStatus = resource.specialStatus;
     dispatch({ type: Actions.SAVE_RESOURCE_START, payload: resource });
-    return dispatch(update(uuid, oldStatus));
+    return dispatch(savePending(uuid, oldStatus));
   };
 }
 
@@ -191,7 +191,8 @@ interface AjaxUpdatePayload {
   statusBeforeError: SpecialStatus;
 }
 
-function update(uuid: string, statusBeforeError: SpecialStatus) {
+/** Send a save for a resource already marked SAVING in the store. */
+export function savePending(uuid: string, statusBeforeError: SpecialStatus) {
   return function (dispatch: Function, getState: GetState) {
     const { index } = getState().resources;
     // A point can be deleted while its save is in flight.
@@ -323,7 +324,7 @@ export function urlFor(tag: ResourceName) {
 const SINGULAR_RESOURCE: ResourceName[] =
   ["WebAppConfig", "FbosConfig", "FirmwareConfig"];
 
-/** Shared functionality in create() and update(). */
+/** Shared functionality in create() and savePending(). */
 export function updateViaAjax(payl: AjaxUpdatePayload) {
   const { uuid, statusBeforeError, dispatch, index } = payl;
   const resource = findByUuid(index, uuid);

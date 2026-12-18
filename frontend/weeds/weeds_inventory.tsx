@@ -29,7 +29,7 @@ import {
 import { BooleanSetting } from "../session_keys";
 import { UUID } from "../resources/interfaces";
 import { BooleanConfigKey } from "farmbot/dist/resources/configs/web_app";
-import { save } from "../api/crud";
+import { savePending } from "../api/crud";
 import { equals } from "../util/util";
 import type { GetState } from "../redux/interfaces";
 import { Collapse } from "@blueprintjs/core";
@@ -92,16 +92,17 @@ const approveWeeds = (items: TaggedWeedPointer[]) =>
         && weed.body.pointer_type == "Weed"
         && weed.body.plant_stage == "pending");
     if (!pending.length) { return; }
-    // Reindex the selected weeds together, then save only accepted changes.
+    // Mark all approved weeds as saving in one store update.
     const payload: TaggedWeedPointer[] = pending.map(weed => ({
       ...weed,
       body: { ...weed.body, plant_stage: "active" },
-      specialStatus: SpecialStatus.DIRTY,
+      specialStatus: SpecialStatus.SAVING,
     }));
     dispatch({ type: Actions.BATCH_INIT, payload });
     const accepted = getState().resources.index.references;
     const results = await Promise.allSettled(payload.map(weed =>
-      accepted[weed.uuid] === weed && dispatch(save(weed.uuid))));
+      accepted[weed.uuid] === weed
+        && dispatch(savePending(weed.uuid, SpecialStatus.DIRTY))));
 
     // Return failed approvals to Pending without overwriting later edits.
     const current = getState().resources.index.references;

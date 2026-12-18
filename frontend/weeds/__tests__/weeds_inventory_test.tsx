@@ -55,7 +55,7 @@ beforeEach(() => {
   jest.useRealTimers();
   window.confirm = originalConfirm;
   API.setBaseUrl("");
-  jest.spyOn(crud, "save").mockImplementation(jest.fn());
+  jest.spyOn(crud, "savePending").mockImplementation(jest.fn());
   jest.spyOn(deletePoints, "deletePointsByIds")
     .mockImplementation(jest.fn());
 });
@@ -288,18 +288,20 @@ describe("<WeedsSection />", () => {
     expect(records[saving.uuid]).toEqual(saving);
     expect(records[first.uuid]?.body)
       .toEqual({ ...current.body, plant_stage: "active" });
-    expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.DIRTY);
+    expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.SAVING);
     expect(records[hidden.uuid]?.body).toEqual(hidden.body);
-    expect(crud.save).toHaveBeenCalledTimes(2);
-    expect(crud.save).toHaveBeenCalledWith(first.uuid);
-    expect(crud.save).toHaveBeenCalledWith(second.uuid);
+    expect(crud.savePending).toHaveBeenCalledTimes(2);
+    expect(crud.savePending)
+      .toHaveBeenCalledWith(first.uuid, SpecialStatus.DIRTY);
+    expect(crud.savePending)
+      .toHaveBeenCalledWith(second.uuid, SpecialStatus.DIRTY);
   });
 
   it("returns only unchanged failed approvals to Pending", async () => {
     const p = fakeProps();
     const [saved, retry, edited] = p.items;
     p.items.forEach(weed => { weed.body.plant_stage = "pending"; });
-    (crud.save as jest.Mock).mockImplementation((uuid: string) =>
+    (crud.savePending as jest.Mock).mockImplementation((uuid: string) =>
       (state: ReturnType<typeof fakeState>) => {
         if (uuid == saved.uuid) { return Promise.resolve(); }
         if (uuid == edited.uuid) {
@@ -307,6 +309,10 @@ describe("<WeedsSection />", () => {
             type: Actions.EDIT_RESOURCE, payload: { uuid, update: { radius: 81 } },
           });
         }
+        state.resources = resourceReducer(state.resources, {
+          type: Actions._RESOURCE_NO,
+          payload: { uuid, statusBeforeError: SpecialStatus.DIRTY },
+        });
         return Promise.reject(new Error("Approval failed"));
       });
     const records = await approve(p, p.items);
@@ -319,7 +325,7 @@ describe("<WeedsSection />", () => {
 
   it("skips missing weeds", async () => {
     await approve(fakeProps(), []);
-    expect(crud.save).not.toHaveBeenCalled();
+    expect(crud.savePending).not.toHaveBeenCalled();
   });
 
   it("leaves pending weeds untouched in read-only mode", async () => {
@@ -330,7 +336,7 @@ describe("<WeedsSection />", () => {
     config.body.user_interface_read_only_mode = true;
     const records = await approve(p, [weed, config]);
     expect(records[weed.uuid]?.body).toEqual(weed.body);
-    expect(crud.save).not.toHaveBeenCalled();
+    expect(crud.savePending).not.toHaveBeenCalled();
   });
 
   it("rejects all", () => {
