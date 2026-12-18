@@ -1,5 +1,5 @@
 import React from "react";
-import { chunk } from "lodash";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { connect } from "react-redux";
 import { Everything, WeedsPanelState } from "../interfaces";
 import { Panel } from "../farm_designer/panel_header";
@@ -152,18 +152,14 @@ export const WeedsSection = (props: WeedsSectionProps) => {
       </EmptyStateWrapper>}
       {props.items.length == 0 && !noWeeds &&
         <p className={"no-weeds"}>{t(props.emptyStateText)}</p>}
-      <div className={"weed-list"}>
-        {chunk(props.items, 25).map((rows, i) =>
-          <div key={i} style={{ gridRow: `span ${rows.length}` }}>
-            {rows.map(p => <WeedInventoryItem
-              key={p.uuid}
-              tpp={p}
-              maxSize={maxSize}
-              pending={props.category == "pending"}
-              hovered={props.hoveredPoint === p.uuid}
-              dispatch={props.dispatch} />)}
-          </div>)}
-      </div>
+      <InventoryList items={props.items}
+        renderItem={p => <WeedInventoryItem
+          key={p.uuid}
+          tpp={p}
+          maxSize={maxSize}
+          pending={props.category == "pending"}
+          hovered={props.hoveredPoint === p.uuid}
+          dispatch={props.dispatch} />} />
     </Collapse>
   </div>;
 };

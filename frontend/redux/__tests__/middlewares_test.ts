@@ -38,6 +38,8 @@ describe("development mutation checks", () => {
     store.dispatch({ type: Actions.DEMO_SET_BUSY });
     store.dispatch({ type: Actions.DEMO_TOGGLE_PIN });
     store.dispatch({ type: Actions.DEMO_WRITE_PIN });
+    store.dispatch({ type: Actions.SELECT_POINT });
+    store.dispatch({ type: Actions.HOVER_PLANT_LIST_ITEM });
     store.dispatch({ type: Actions.TOGGLE_HOVERED_PLANT });
     store.dispatch({ type: Actions.TOGGLE_HOVERED_POINT });
     expect(read).not.toHaveBeenCalled();

@@ -4,7 +4,7 @@ import {
   DesignerPanel, DesignerPanelHeader, DesignerPanelContent,
 } from "../farm_designer/designer_panel";
 import { t } from "../i18next_wrapper";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { Panel } from "../farm_designer/panel_header";
 import { Everything, MovementState, ResourceColor } from "../interfaces";
 import { TaggedGenericPointer } from "farmbot";
@@ -44,8 +44,9 @@ export const mapStateToProps = (props: Everything): EditPointProps => ({
 });
 
 export const RawEditPoint = (props: EditPointProps) => {
+  const { pathname } = useLocation();
   const getPoint = () => {
-    const stringyID = Path.getSlug(Path.points());
+    const stringyID = Path.getSlug(Path.points(), pathname);
     if (stringyID) {
       return props.findPoint(parseInt(stringyID));
     }

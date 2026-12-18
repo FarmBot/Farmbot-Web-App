@@ -276,7 +276,7 @@ describe("<PlantInventory />", () => {
     };
     expect(search("MINT")).toEqual(["Mint 26", "Mint 52"]);
     expect(search("mint 5")).toEqual(["Mint 52"]);
-    expect(search("")).toEqual(p.plants.map(plant => plant.body.name));
+    expect(search("")).toEqual(p.plants.slice(0, 25).map(p => p.body.name));
   });
 
   it("displays no results state", () => {

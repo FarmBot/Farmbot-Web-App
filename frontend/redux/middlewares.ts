@@ -12,7 +12,7 @@ import { refilterLogsMiddleware } from "./refilter_logs_middleware";
 
 export interface MiddlewareConfig { fn: Middleware; env: EnvName; }
 
-// Demo activity and hover update the bot or designer, never the resource index.
+// Demo, selection and hover actions leave the resource index untouched.
 // Keep checking other state and check the index on the next ordinary action.
 const transientActions = new Set<string>([
   Actions.DEMO_SET_POSITION,
@@ -21,6 +21,8 @@ const transientActions = new Set<string>([
   Actions.DEMO_SET_BUSY,
   Actions.DEMO_TOGGLE_PIN,
   Actions.DEMO_WRITE_PIN,
+  Actions.SELECT_POINT,
+  Actions.HOVER_PLANT_LIST_ITEM,
   Actions.TOGGLE_HOVERED_PLANT,
   Actions.TOGGLE_HOVERED_POINT,
 ]);

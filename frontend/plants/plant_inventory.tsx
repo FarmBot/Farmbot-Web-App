@@ -1,5 +1,5 @@
 import React from "react";
-import { chunk } from "lodash";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { connect } from "react-redux";
 import { PlantInventoryItem } from "./plant_inventory_item";
 import { Everything, PlantsPanelState } from "../interfaces";
@@ -115,16 +115,13 @@ export class RawPlants
     const { dispatch, plantsPanelState, plants } = this.props;
     const showPlants = !!this.props.getConfigValue(BooleanSetting.show_plants);
     const search = this.state.searchTerm.toLowerCase();
-    // Group before filtering to keep matching plants mounted during search.
-    // Each offscreen row reserves 3rem for its icon and 1rem for padding.
-    const pageSize = 25;
-    const plantRows = chunk(plants, pageSize).map(rows =>
-      rows.filter(p => p.body.name.toLowerCase().includes(search)));
+    const filteredPlants = plants
+      .filter(p => p.body.name.toLowerCase().includes(search));
     const plantGroups = pointGroupSubset(this.props.groups, "Plant");
     const filteredGroups = plantGroups
       .filter(p => p.body.name.toLowerCase().includes(search));
     const uncategorizedGroups = uncategorizedGroupSubset(this.props.groups);
-    const noSearchResults = search && plantRows.every(rows => !rows.length);
+    const noSearchResults = search && !filteredPlants.length;
     return <DesignerPanel panelName={"plant-inventory"} panel={Panel.Plants}>
       <DesignerPanelTop panel={Panel.Plants} withButton={true}>
         <SearchField nameKey={"plants"}
@@ -235,20 +232,12 @@ export class RawPlants
             text={noSearchResults ? undefined : Content.NO_PLANTS}
             textElement={noSearchResults ? this.noResult : undefined}
             colorScheme={"plants"}>
-            {plantRows.map((rows, i) => rows.length > 0 &&
-              <div key={i} style={rows.length == pageSize
-                ? {
-                  contentVisibility: "auto",
-                  containIntrinsicBlockSize: `${pageSize * 4}rem`,
-                }
-                : undefined}>
-                {rows.map(p =>
-                  <PlantInventoryItem
-                    key={p.uuid}
-                    plant={p}
-                    hovered={this.props.hoveredPlantListItem === p.uuid}
-                    dispatch={dispatch} />)}
-              </div>)}
+            <InventoryList items={filteredPlants}
+              renderItem={p => <PlantInventoryItem
+                key={p.uuid}
+                plant={p}
+                hovered={this.props.hoveredPlantListItem === p.uuid}
+                dispatch={dispatch} />} />
           </EmptyStateWrapper>
         </PanelSection>
       </DesignerPanelContent>

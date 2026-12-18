@@ -222,14 +222,15 @@ describe("<Weeds> />", () => {
     });
     const { container, getByPlaceholderText } = render(<Weeds {...p} />);
     const rows = () => [...container.querySelectorAll(".weed-search-item-name")];
-    expect(rows()).toHaveLength(140);
+    expect(rows()).toHaveLength(25);
     fireEvent.change(getByPlaceholderText("Search your weeds..."),
-      { target: { value: "1" } });
+      { target: { value: "Weed 9" } });
     const matches = rows();
     expect(matches.map(el => el.textContent)).toEqual(p.weeds
-      .map(weed => weed.body.name).filter(name => name.includes("1")).reverse());
+      .map(weed => weed.body.name).filter(name => name.includes("Weed 9"))
+      .reverse());
     fireEvent.click(matches[matches.length - 1]);
-    expect(mockNavigate).toHaveBeenCalledWith(Path.weeds(1));
+    expect(mockNavigate).toHaveBeenCalledWith(Path.weeds(9));
   });
 
   it("filters points", () => {

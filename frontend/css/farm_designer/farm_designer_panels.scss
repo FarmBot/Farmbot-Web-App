@@ -763,21 +763,18 @@
         padding-right: 0.5rem;
       }
     }
-    .weed-list {
-      // The first group sets row height. The last may be partially filled.
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      grid-auto-rows: 1fr;
-      > div:not(:first-child):not(:last-child) {
-        content-visibility: auto; // sass-lint:disable-line no-misspelled-properties
-      }
-    }
     .pending-weeds {
       .fa-check {
         margin: 0 !important;
       }
     }
   }
+}
+
+.inventory-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 1fr;
 }
 
 .sensors-panel,

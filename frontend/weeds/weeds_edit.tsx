@@ -4,7 +4,7 @@ import {
   DesignerPanel, DesignerPanelHeader, DesignerPanelContent,
 } from "../farm_designer/designer_panel";
 import { t } from "../i18next_wrapper";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { Everything, MovementState, ResourceColor } from "../interfaces";
 import { TaggedWeedPointer } from "farmbot";
 import { maybeFindWeedPointerById } from "../resources/selectors";
@@ -45,8 +45,9 @@ export const mapStateToProps = (props: Everything): EditWeedProps => ({
 });
 
 export const RawEditWeed = (props: EditWeedProps) => {
+  const { pathname } = useLocation();
   const getWeed = () => {
-    const stringyID = Path.getSlug(Path.weeds());
+    const stringyID = Path.getSlug(Path.weeds(), pathname);
     if (stringyID) {
       return props.findPoint(parseInt(stringyID));
     }

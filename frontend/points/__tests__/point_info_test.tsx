@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { PopoverProps } from "../../ui/popover";
 import React from "react";
+import * as router from "react-router";
 import { render, fireEvent, waitFor } from "@testing-library/react";
 import {
   RawEditPoint as EditPoint, EditPointProps,
@@ -54,6 +55,19 @@ describe("<EditPoint />", () => {
     arduinoBusy: false,
     currentBotLocation: { x: 10, y: 20, z: 30 },
     movementState: fakeMovementState(),
+  });
+
+  it("keeps the matched point until the inventory mounts", () => {
+    location.pathname = Path.points();
+    const route = jest.spyOn(router, "useLocation").mockReturnValue({
+      pathname: Path.points(42), hash: "", search: "", key: "edit", state: undefined,
+    });
+    const p = fakeProps();
+    p.findPoint = jest.fn(() => fakePoint());
+    const { container } = render(<EditPoint {...p} />);
+    expect(p.findPoint).toHaveBeenCalledWith(42);
+    expect(container.textContent).not.toContain("Redirecting");
+    route.mockRestore();
   });
 
   it("redirects", () => {

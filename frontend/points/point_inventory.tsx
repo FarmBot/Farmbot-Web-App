@@ -1,4 +1,5 @@
 import React from "react";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { connect } from "react-redux";
 import { PointInventoryItem } from "./point_inventory_item";
 import { Everything, PointsPanelState } from "../interfaces";
@@ -103,12 +104,12 @@ const PointsSection = (props: PointsSectionProps) => {
           minZ={props.minZ}
           maxZ={props.maxZ}
           dispatch={dispatch} />}
-      {genericPoints.map(p => <PointInventoryItem
+      <InventoryList items={genericPoints} renderItem={p => <PointInventoryItem
         key={p.uuid}
         tpp={p}
         colorOverride={props.getColorOverride?.(p.body.z).rgb}
         hovered={props.hoveredPoint === p.uuid}
-        dispatch={dispatch} />)}
+        dispatch={dispatch} />} />
     </Collapse>
   </div>;
 };
@@ -262,12 +263,12 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             title={t("No points yet.")}
             text={Content.NO_POINTS}
             colorScheme={"points"}>
-            {standardPoints.map(p =>
-              <PointInventoryItem
+            <InventoryList items={standardPoints}
+              renderItem={p => <PointInventoryItem
                 key={p.uuid}
                 tpp={p}
                 hovered={this.props.hoveredPoint === p.uuid}
-                dispatch={dispatch} />)}
+                dispatch={dispatch} />} />
           </EmptyStateWrapper>
         </PanelSection>
         <PointsSection

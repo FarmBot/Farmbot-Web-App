@@ -1,4 +1,5 @@
 import React from "react";
+import { range } from "lodash";
 import { render, fireEvent, act } from "@testing-library/react";
 import {
   RawPoints as Points, PointsProps, mapStateToProps,
@@ -220,6 +221,21 @@ describe("<Points />", () => {
     fireEvent.change(container.querySelector("input[name='pointsSearchTerm']") as Element,
       { target: { value: "0" } });
     expect(ref.current?.state.searchTerm).toEqual("0");
+  });
+
+  it("searches points beyond the visible rows", () => {
+    const p = fakeProps();
+    p.genericPoints = range(50).map(id => {
+      const point = fakePoint();
+      point.body.name = "Marker " + id;
+      return point;
+    });
+    const { container, getByPlaceholderText } = render(<Points {...p} />);
+    expect(container.querySelectorAll(".point-search-item")).toHaveLength(25);
+    fireEvent.change(getByPlaceholderText("Search your points..."),
+      { target: { value: "Marker 49" } });
+    expect(container.querySelector(".point-search-item-name")?.textContent)
+      .toEqual("Marker 49");
   });
 
   it("filters points", () => {

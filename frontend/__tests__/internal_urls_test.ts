@@ -51,6 +51,11 @@ describe("Path()", () => {
     expect(Path.getCropSlug()).toEqual("green-mint");
   });
 
+  it("reads a slug from the matched route", () => {
+    expect(Path.getSlug(Path.plantTemplates(), Path.plantTemplates(9)))
+      .toEqual("9");
+  });
+
   it("returns path with query", () => {
     expect(Path.settings("os")).toEqual("/app/designer/settings?highlight=os");
     expect(Path.help("os")).toEqual("/app/designer/help?page=os");
