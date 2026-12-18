@@ -96,6 +96,35 @@ describe("resource reducer", () => {
     expect(seq2.body.forked).toBeFalsy();
   });
 
+  it("rebuilds sequence dependencies while sharing garden resources", () => {
+    const plant = fakePlant();
+    const caller = fakeSequence({ id: 122 });
+    const child = fakeSequence({ id: 123 });
+    const state = buildResourceIndex([plant, caller, child]);
+    const { index } = state;
+    [caller, child].forEach(sequence => {
+      const original = index.references[sequence.uuid] as TaggedSequence;
+      Object.freeze(original.body.args.locals);
+    });
+    Object.freeze(index.sequenceMetas);
+    const next = resourceReducer(state, {
+      type: Actions.OVERWRITE_RESOURCE,
+      payload: {
+        uuid: caller.uuid,
+        specialStatus: SpecialStatus.DIRTY,
+        update: {
+          ...caller.body,
+          body: [{ kind: "execute", args: { sequence_id: 123 } }],
+        },
+      },
+    }).index;
+    expect(next.references[plant.uuid]).toBe(index.references[plant.uuid]);
+    expect(next.inUse["Sequence.Sequence"][child.uuid])
+      .toEqual({ [caller.uuid]: true });
+    expect(index.inUse["Sequence.Sequence"][child.uuid]).toBeUndefined();
+    expect(next.sequenceMetas[caller.uuid]).toBeDefined();
+  });
+
   it("updates fork status when reducing OVERWRITE_RESOURCE", () => {
     const state = fakeState().resources;
     const uuid = Object.keys(state.index.byKind.Sequence)[0];

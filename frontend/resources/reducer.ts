@@ -117,6 +117,11 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
       const { kind } = action.payload as TaggedResource;
       return ["Point", "Log", "WebAppConfig"].includes(kind) ? kind : undefined;
     }
+    case Actions.OVERWRITE_RESOURCE: {
+      const { uuid } = action.payload as EditResourceParams;
+      const kind = state.index.references[uuid]?.kind;
+      return kind == "Sequence" ? kind : undefined;
+    }
     case Actions.EDIT_RESOURCE: {
       const { uuid } = action.payload as EditResourceParams;
       const kind = state.index.references[uuid]?.kind;
@@ -147,7 +152,12 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   const kind = indexedWriteKind(state, action);
   if (kind) {
     const references = { ...index.references };
-    if (action.type == Actions.EDIT_RESOURCE) {
+    if (kind == "Sequence") {
+      // Sanitizing an edit also tags nodes in the other sequences.
+      Object.keys(index.byKind.Sequence).forEach(uuid => {
+        references[uuid] = defensiveClone(index.references[uuid]);
+      });
+    } else if (action.type == Actions.EDIT_RESOURCE) {
       const { uuid } = action.payload as EditResourceParams;
       references[uuid] = defensiveClone(findByUuid(index, uuid));
     }
@@ -156,6 +166,10 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
       index: {
         ...index,
         references,
+        ...(kind == "Sequence" && {
+          sequenceMetas: { ...index.sequenceMetas },
+          sequenceFolders: defensiveClone(index.sequenceFolders),
+        }),
         all: { ...index.all },
         byKind: { ...index.byKind, [kind]: { ...index.byKind[kind] } },
         byKindAndId: { ...index.byKindAndId },
@@ -208,8 +222,11 @@ export const resourceReducer =
       return s;
     })
     .add<EditResourceParams>(Actions.OVERWRITE_RESOURCE, (s, { payload }) => {
-      const { uuid, update, specialStatus } = payload;
+      const { uuid, specialStatus } = payload;
       const original = findByUuid(s.index, uuid);
+      const update = original.kind == "Sequence"
+        ? defensiveClone(payload.update)
+        : payload.update;
       if (original.kind == "Sequence" && original.body.sequence_version_id
         && specialStatus != SpecialStatus.SAVED) {
         (update as SequenceResource).forked = true;
