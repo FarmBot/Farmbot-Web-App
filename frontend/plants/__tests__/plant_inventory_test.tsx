@@ -1,6 +1,7 @@
 let mockValue: number | boolean = 0;
 
 import React from "react";
+import { range } from "lodash";
 import {
   RawPlants as Plants,
   PlantInventoryProps,
@@ -257,6 +258,25 @@ describe("<PlantInventory />", () => {
     expect(input.value).toEqual("");
     fireEvent.change(input, { target: { value: "mint" } });
     expect(input.value).toEqual("mint");
+  });
+
+  it("keeps plants in inventory order when filtering a long list", () => {
+    const p = fakeProps();
+    p.plants = range(53).map(i => {
+      const plant = fakePlant();
+      plant.body.name = [26, 52].includes(i) ? `Mint ${i}` : `Pea ${i}`;
+      return plant;
+    });
+    const { container } = render(<Plants {...p} />);
+    const input = screen.getByPlaceholderText("Search your plants...");
+    const search = (value: string) => {
+      fireEvent.change(input, { target: { value } });
+      return [...container.querySelectorAll(".plant-search-item-name")]
+        .map(el => el.textContent);
+    };
+    expect(search("MINT")).toEqual(["Mint 26", "Mint 52"]);
+    expect(search("mint 5")).toEqual(["Mint 52"]);
+    expect(search("")).toEqual(p.plants.map(plant => plant.body.name));
   });
 
   it("displays no results state", () => {
