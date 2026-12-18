@@ -6,8 +6,9 @@ import { fireEvent, render } from "@testing-library/react";
 import { FarmDesignerProps, GardenMapProps } from "../interfaces";
 import { bot } from "../../__test_support__/fake_state/bot";
 import {
-  fakeImage, fakeWebAppConfig,
+  fakeFarmwareEnv, fakeImage, fakeWebAppConfig,
 } from "../../__test_support__/fake_state/resources";
+import { namespace3D } from "../../settings/three_d_settings";
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import { fakeTimeSettings } from "../../__test_support__/fake_time_settings";
 import {
@@ -119,6 +120,21 @@ describe("<FarmDesigner />", () => {
       { gridSize: { x: number; y: number } } | undefined);
     expect(mapTransformProps?.gridSize.x).toEqual(2900);
     expect(mapTransformProps?.gridSize.y).toEqual(1230);
+  });
+
+  it("keeps layer settings current as the bot moves", () => {
+    const p = fakeProps();
+    const { rerender } = render(<FarmDesigner {...p} />);
+    const initial = lastLegendProps;
+    rerender(<FarmDesigner {...p} botLocationData={fakeBotLocationData()} />);
+    expect(lastLegendProps?.get3DConfigValue).toBe(initial?.get3DConfigValue);
+    expect(lastLegendProps?.set3DConfigValue).toBe(initial?.set3DConfigValue);
+    expect(lastLegendProps?.imageAgeInfo).toBe(initial?.imageAgeInfo);
+    const env = fakeFarmwareEnv();
+    env.body.key = namespace3D("grid");
+    env.body.value = "false";
+    rerender(<FarmDesigner {...p} farmwareEnvs={[env]} />);
+    expect(lastLegendProps?.get3DConfigValue?.("grid")).toEqual(0);
   });
 
   it("updates map settings when saved configuration changes", () => {

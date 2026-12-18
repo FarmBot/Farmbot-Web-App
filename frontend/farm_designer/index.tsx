@@ -5,6 +5,7 @@ import {
   FarmDesignerProps, State, BotOriginQuadrant, isBotOriginQuadrant,
 } from "./interfaces";
 import { mapStateToProps } from "./state_to_props";
+import { memoizeLast } from "../util/memoize_last";
 import { GardenMapLegend } from "./map/legend/garden_map_legend";
 import { NumericSetting, BooleanSetting } from "../session_keys";
 import { isUndefined, isFinite, isEqual, filter } from "lodash";
@@ -62,6 +63,14 @@ export const getGridSize = (
 };
 
 export const gridOffset: AxisNumberProperty = { x: 50, y: 50 };
+
+const legendConfig = memoizeLast((
+  dispatch: Function, envs: FarmDesignerProps["farmwareEnvs"],
+) => ({
+  get3DConfigValue: get3DConfigValueFunction(envs),
+  set3DConfigValue: findOrCreate3DConfigFunction(dispatch, envs),
+}));
+const imageAgeInfo = memoizeLast(calculateImageAgeInfo);
 
 export class RawFarmDesigner
   extends React.Component<FarmDesignerProps, Partial<State>> {
@@ -181,9 +190,6 @@ export class RawFarmDesigner
     const padHeightOffset = mapPadding.top - mapPadding.top / zoom_level;
 
     const threeDGarden = !!this.props.getConfigValue(BooleanSetting.three_d_garden);
-    const get3DConfigValue = get3DConfigValueFunction(this.props.farmwareEnvs);
-    const set3DConfigValue = findOrCreate3DConfigFunction(
-      this.props.dispatch, this.props.farmwareEnvs);
 
     const designer = <div className="farm-designer">
 
@@ -213,15 +219,14 @@ export class RawFarmDesigner
         dispatch={this.props.dispatch}
         timeSettings={this.props.timeSettings}
         getConfigValue={this.props.getConfigValue}
-        get3DConfigValue={get3DConfigValue}
-        set3DConfigValue={set3DConfigValue}
+        {...legendConfig(this.props.dispatch, this.props.farmwareEnvs)}
         allPoints={this.props.allPoints}
         sourceFbosConfig={this.props.sourceFbosConfig}
         firmwareConfig={this.props.botMcuParams}
         botLocationData={this.props.botLocationData}
         botSize={this.props.botSize}
         gardenSize={this.mapTransformProps.gridSize}
-        imageAgeInfo={calculateImageAgeInfo(this.props.latestImages)} />
+        imageAgeInfo={imageAgeInfo(this.props.latestImages)} />
 
       <DesignerNavTabs
         designer={this.props.designer}
