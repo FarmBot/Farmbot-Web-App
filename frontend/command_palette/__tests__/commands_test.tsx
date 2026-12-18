@@ -2604,5 +2604,15 @@ describe("buildCommands()", () => {
     });
     expect(locked.find(command => command.id == "farmbot:move:x")
       ?.unavailable).toEqual("Emergency stop is active.");
+    const plant = selectAllPlantPointers(state.resources.index)[0];
+    const plantId = `plant:${plant.uuid}`;
+    expect(commands.find(command => command.id == plantId)?.actions
+      ?.map(action => action.unavailable)).toEqual([
+      "FarmBot is offline.", "FarmBot is offline.", undefined, undefined,
+    ]);
+    expect(locked.find(command => command.id == plantId)?.actions
+      ?.map(action => action.unavailable)).toEqual([
+      "Emergency stop is active.", "Emergency stop is active.", undefined, undefined,
+    ]);
   });
 });

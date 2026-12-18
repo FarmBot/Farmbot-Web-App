@@ -2664,65 +2664,69 @@ const sensorCommands = (props: BuildCommandProps): Command[] => {
   });
 };
 
-const locatedResourceCommand = (
-  props: BuildCommandProps,
-  data: ResourceCommandData,
-): Command => {
-  const { location } = data;
-  const name = location
-    ? `${data.name} (${location.x}, ${location.y}, ${location.z})`
-    : data.name;
-  const movementUnavailable = commandUnavailable(props)
-    || (!location ? t("No location is assigned to this resource.") : undefined);
+const locatedResourceCommand = (props: BuildCommandProps) => {
+  const unavailable = commandUnavailable(props);
   const currentZ = validBotLocationData(
     props.state.bot.hardware.location_data).position.z || 0;
-  const go = (includeZ: boolean) => {
-    if (!location) { return; }
-    return moveAbsolute({
-      x: location.x,
-      y: location.y,
-      z: includeZ ? location.z : currentZ,
-    });
-  };
-  const open = openResource(props, data.path);
-  const actions: CommandAction[] = [
-    {
-      id: "go-xy",
-      ...localized("Go (XY)"),
-      aliases: ["move", "go to", "XY"],
-      unavailable: movementUnavailable,
-      execute: () => go(false),
-    },
-    {
-      id: "go-xyz",
-      ...localized("Go (XYZ)"),
-      aliases: ["move", "go to", "XYZ"],
-      unavailable: movementUnavailable,
-      execute: () => go(true),
-    },
-    {
-      id: "open",
-      ...localized("Open"),
-      aliases: ["edit", "view", "navigate"],
-      execute: open,
-    },
-    {
-      id: "delete",
-      ...localized("Delete"),
-      aliases: ["remove", "destroy"],
-      unavailable: data.deleteUnavailable,
-      execute: () => props.dispatch(crud.destroy(data.uuid)),
-    },
-  ];
-  return {
-    id: data.id,
-    ...localized(name),
-    aliases: [data.kind, data.name, ...(data.aliases || [])],
-    group: "resources",
-    imageIcon: data.imageIcon || TAB_ICON[data.panel],
-    themeAwareImageIcon: !data.imageIcon,
-    actions,
-    execute: actions[0].execute,
+  const goXY = localized("Go (XY)");
+  const goXYZ = localized("Go (XYZ)");
+  const openLabel = localized("Open");
+  const deleteLabel = localized("Delete");
+  return (data: ResourceCommandData): Command => {
+    const { location } = data;
+    const name = location
+      ? `${data.name} (${location.x}, ${location.y}, ${location.z})`
+      : data.name;
+    const movementUnavailable = unavailable
+      || (!location ? t("No location is assigned to this resource.") : undefined);
+    const go = (includeZ: boolean) => {
+      if (!location) { return; }
+      return moveAbsolute({
+        x: location.x,
+        y: location.y,
+        z: includeZ ? location.z : currentZ,
+      });
+    };
+    const open = openResource(props, data.path);
+    const actions: CommandAction[] = [
+      {
+        id: "go-xy",
+        ...goXY,
+        aliases: ["move", "go to", "XY"],
+        unavailable: movementUnavailable,
+        execute: () => go(false),
+      },
+      {
+        id: "go-xyz",
+        ...goXYZ,
+        aliases: ["move", "go to", "XYZ"],
+        unavailable: movementUnavailable,
+        execute: () => go(true),
+      },
+      {
+        id: "open",
+        ...openLabel,
+        aliases: ["edit", "view", "navigate"],
+        execute: open,
+      },
+      {
+        id: "delete",
+        ...deleteLabel,
+        aliases: ["remove", "destroy"],
+        unavailable: data.deleteUnavailable,
+        execute: () => props.dispatch(crud.destroy(data.uuid)),
+      },
+    ];
+    return {
+      id: data.id,
+      ...localized(name),
+      aliases: [data.kind, data.name, ...(data.aliases || [])],
+      group: "resources",
+      imageIcon: data.imageIcon || TAB_ICON[data.panel],
+      themeAwareImageIcon: !data.imageIcon,
+      actions,
+      execute: actions[0].execute,
+    };
   };
 };
 
@@ -2806,7 +2810,7 @@ const locatedResourceCommands = (props: BuildCommandProps): Command[] => {
       deleteUnavailable,
     });
   });
-  return resources.map(data => locatedResourceCommand(props, data));
+  return resources.map(locatedResourceCommand(props));
 };
 
 interface NavigationResourceCommandData {
