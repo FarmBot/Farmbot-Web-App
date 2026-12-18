@@ -459,17 +459,25 @@ describe("<CommandPalette />", () => {
 
   it("ignores Redux updates that do not affect commands", () => {
     const state = fakeState();
+    localStorage.removeItem("myBotIs");
+    state.bot.hardware.location_data.position = { x: 0, y: 0, z: 0 };
     const telemetryUpdate = {
       ...state,
       bot: {
         ...state.bot,
         hardware: {
           ...state.bot.hardware,
-          location_data: { ...state.bot.hardware.location_data },
+          location_data: {
+            ...state.bot.hardware.location_data,
+            position: { x: 210, y: 100, z: -70 },
+          },
         },
       },
     };
+    expect(commandPaletteStateEqual(telemetryUpdate, state)).toEqual(true);
+    state.bot.hardware.location_data.position.y = undefined;
     expect(commandPaletteStateEqual(telemetryUpdate, state)).toEqual(false);
+    expect(commandPaletteStateEqual(state, telemetryUpdate)).toEqual(false);
     expect(commandPaletteStateEqual({
       ...state,
       app: { ...state.app },

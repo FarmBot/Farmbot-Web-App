@@ -1029,6 +1029,11 @@ export const mapStateToCommandPaletteProps = (appState: Everything) => ({
   appState,
 });
 
+const hasXY = (state: Everything) => {
+  const position = state.bot.hardware.location_data?.position;
+  return typeof position?.x == "number" && typeof position.y == "number";
+};
+
 export const commandPaletteStateEqual = (
   next: Everything,
   previous: Everything,
@@ -1043,8 +1048,8 @@ export const commandPaletteStateEqual = (
       === previous.bot.hardware.configuration
     && next.bot.hardware.mcu_params
       === previous.bot.hardware.mcu_params
-    && next.bot.hardware.location_data
-      === previous.bot.hardware.location_data
+    // Coordinates are read on execution. Only availability affects the menu.
+    && hasXY(next) === hasXY(previous)
     && next.bot.hardware.pins === previous.bot.hardware.pins
     && nextInfo.busy === previousInfo.busy
     && nextInfo.locked === previousInfo.locked

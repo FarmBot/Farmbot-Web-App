@@ -2492,17 +2492,18 @@ const createCurve = (type: CurveType, navigate: NavigateFunction) =>
       .catch(() => { });
   };
 
+const currentXY = (state: Everything) => {
+  const { x, y } = validBotLocationData(state.bot.hardware.location_data).position;
+  return isNumber(x) && isNumber(y) ? { x: round(x), y: round(y) } : undefined;
+};
+
 const addCommands = (props: BuildCommandProps): Command[] => {
   const index = props.state.resources.index;
   const designer = props.state.resources.consumers.farm_designer;
   const getConfigValue = getWebAppConfigValueFromResources(index);
   const threeDGrid =
     !!getConfigValue(BooleanSetting.three_d_garden);
-  const botPosition = validBotLocationData(
-    props.state.bot.hardware.location_data).position;
-  const botXY = isNumber(botPosition.x) && isNumber(botPosition.y)
-    ? { x: round(botPosition.x), y: round(botPosition.y) }
-    : undefined;
+  const botXY = currentXY(props.state);
   const locationUnavailable = t("FarmBot position unknown.");
   const decodeHtmlEntities = (value: string) => {
     const textarea = document.createElement("textarea");
@@ -2572,16 +2573,20 @@ const addCommands = (props: BuildCommandProps): Command[] => {
           `${crop.name} at current position`,
         ],
         unavailable: botXY ? undefined : locationUnavailable,
-        execute: () => botXY && createPlant({
-          cropName: crop.name,
-          slug,
-          gardenCoords: botXY,
-          gridSize: undefined,
-          dispatch: props.dispatch,
-          openedSavedGarden: designer.openedSavedGarden,
-          depth: parseInt("" +
-            getConfigValue(NumericSetting.default_plant_depth)),
-          designer,
+        execute: () => props.dispatch((dispatch: Function, getState: GetState) => {
+          const gardenCoords = currentXY(getState());
+          if (!gardenCoords) { return false; }
+          return createPlant({
+            cropName: crop.name,
+            slug,
+            gardenCoords,
+            gridSize: undefined,
+            dispatch,
+            openedSavedGarden: designer.openedSavedGarden,
+            depth: parseInt("" +
+              getConfigValue(NumericSetting.default_plant_depth)),
+            designer,
+          });
         }),
       },
     ];
@@ -2666,8 +2671,6 @@ const sensorCommands = (props: BuildCommandProps): Command[] => {
 
 const locatedResourceCommand = (props: BuildCommandProps) => {
   const unavailable = commandUnavailable(props);
-  const currentZ = validBotLocationData(
-    props.state.bot.hardware.location_data).position.z || 0;
   const goXY = localized("Go (XY)");
   const goXYZ = localized("Go (XYZ)");
   const openLabel = localized("Open");
@@ -2681,10 +2684,11 @@ const locatedResourceCommand = (props: BuildCommandProps) => {
       || (!location ? t("No location is assigned to this resource.") : undefined);
     const go = (includeZ: boolean) => {
       if (!location) { return; }
-      return moveAbsolute({
-        x: location.x,
-        y: location.y,
-        z: includeZ ? location.z : currentZ,
+      if (includeZ) { return moveAbsolute(location); }
+      return props.dispatch((_: Function, getState: GetState) => {
+        const { position } = validBotLocationData(
+          getState().bot.hardware.location_data);
+        return moveAbsolute({ ...location, z: position.z || 0 });
       });
     };
     const open = openResource(props, data.path);

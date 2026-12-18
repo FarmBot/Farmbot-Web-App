@@ -50,6 +50,18 @@ const firstInputOptions = (command: Command | undefined) =>
   command?.actions?.[0].input?.fields[0].options || [];
 
 describe("buildCommands()", () => {
+  const dispatchFor = (state: ReturnType<typeof fakeState>) => {
+    const dispatch = jest.fn();
+    dispatch.mockImplementation((action: unknown): unknown =>
+      typeof action == "function"
+        ? (action as (
+          dispatch: Function,
+          getState: () => typeof state,
+        ) => unknown)(dispatch, () => state)
+        : action);
+    return dispatch;
+  };
+
   const stateWithResources = () => {
     const state = fakeState();
     const tool = fakeTool();
@@ -1717,8 +1729,8 @@ describe("buildCommands()", () => {
     if (!config) { throw new Error("Web app config not found."); }
     config.body.three_d_garden = true;
     state.bot.hardware.location_data.position = {
-      x: 123.4,
-      y: 456.6,
+      x: 50,
+      y: 60,
       z: 12,
     };
     state.resources.consumers.farm_designer.drawnPoint = {
@@ -1732,14 +1744,8 @@ describe("buildCommands()", () => {
     };
     const initSave = jest.spyOn(crud, "initSave")
       .mockReturnValue({ type: Actions.INIT_RESOURCE } as never);
-    const dispatch = jest.fn();
-    dispatch.mockImplementation((action: unknown): unknown =>
-      typeof action == "function"
-        ? (action as (
-          dispatch: Function,
-          getState: () => typeof state,
-        ) => unknown)(dispatch, () => state)
-        : action);
+    const live = fakeState();
+    const dispatch = dispatchFor(live);
     const navigate = jest.fn();
     const commands = buildCommands({ state, dispatch, navigate });
     const crop = commands.find(command =>
@@ -1747,6 +1753,7 @@ describe("buildCommands()", () => {
     const point = commands.find(command => command.id == "panel:points");
 
     crop?.actions?.find(action => action.id == "add-grid")?.execute();
+    live.bot.hardware.location_data.position = { x: 123.4, y: 456.6, z: 12 };
     crop?.actions?.find(action => action.id == "add-current")?.execute();
     point?.actions?.find(action => action.id == "add-new")?.execute();
     point?.actions?.find(action => action.id == "add-grid")?.execute();
@@ -1787,7 +1794,7 @@ describe("buildCommands()", () => {
   // eslint-disable-next-line complexity
   it("opens 2D grid editors and disables unknown current locations", () => {
     const state = stateWithResources();
-    const dispatch = jest.fn();
+    const dispatch = dispatchFor(state);
     const navigate = jest.fn();
     const commands = buildCommands({ state, dispatch, navigate });
     const crop = commands.find(command =>
@@ -1798,7 +1805,7 @@ describe("buildCommands()", () => {
 
     crop?.actions?.find(action => action.id == "add-grid")?.execute();
     point?.actions?.find(action => action.id == "add-grid")?.execute();
-    cropCurrent?.execute();
+    expect(cropCurrent?.execute()).toEqual(false);
 
     expect(cropCurrent?.unavailable).toEqual("FarmBot position unknown.");
     expect(point?.actions?.some(action => action.id == "add-current"))
@@ -1824,7 +1831,7 @@ describe("buildCommands()", () => {
     jest.spyOn(window, "confirm").mockReturnValue(true);
     const state = stateWithResources();
     state.bot.hardware.location_data.position.z = 321;
-    const dispatch = jest.fn();
+    const dispatch = dispatchFor(state);
     const navigate = jest.fn();
     const actionNames: (keyof typeof deviceActions)[] = [
       "emergencyLock", "emergencyUnlock", "execSequence", "findAxisLength",
@@ -2328,8 +2335,9 @@ describe("buildCommands()", () => {
   it("builds location resource commands with four inline actions", () => {
     localStorage.setItem("myBotIs", "online");
     const state = stateWithResources();
-    state.bot.hardware.location_data.position.z = 55;
-    const dispatch = jest.fn();
+    state.bot.hardware.location_data.position.z = 10;
+    const live = fakeState();
+    const dispatch = dispatchFor(live);
     const navigate = jest.fn();
     const moveAbsolute = jest.spyOn(deviceActions, "moveAbsolute")
       .mockImplementation(jest.fn());
@@ -2385,6 +2393,7 @@ describe("buildCommands()", () => {
       .toEqual("Cannot delete while in a slot.");
     commands.find(command => command.id == `tool:${tool.uuid}`)
       ?.actions?.find(action => action.id == "go-xyz")?.execute();
+    live.bot.hardware.location_data.position.z = 55;
     commands.find(command => command.id == `tool-slot:${slot.uuid}`)
       ?.actions?.find(action => action.id == "go-xy")?.execute();
     expect(moveAbsolute).toHaveBeenNthCalledWith(1, {
