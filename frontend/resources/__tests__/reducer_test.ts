@@ -16,6 +16,7 @@ import { emptyState, resourceReducer } from "../reducer";
 import { findByUuid, joinKindAndId } from "../reducer_support";
 import { selectAllPointGroups, selectAllPoints } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
+import { resourceReady } from "../../sync/actions";
 import {
   fakeCurve, fakeWebAppConfig,
   fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
@@ -36,6 +37,16 @@ describe("resource reducer", () => {
       payload: undefined,
     });
     expect(result).toBe(state);
+  });
+
+  it("marks an empty collection loaded once while sharing the index", () => {
+    const state = emptyState();
+    const ready = resourceReady<TaggedResource>("FarmEvent", []);
+    const loaded = resourceReducer(state, ready);
+    expect(state.loaded).toEqual([]);
+    expect(loaded.loaded).toEqual(["FarmEvent"]);
+    expect(loaded.index).toBe(state.index);
+    expect(resourceReducer(loaded, ready).loaded).toEqual(["FarmEvent"]);
   });
 
   it("returns fresh consumer state", () => {

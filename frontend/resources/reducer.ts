@@ -131,6 +131,10 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
     return { ...state, index: { ...state.index } };
   }
   const { index } = state;
+  if (action.type == Actions.RESOURCE_READY
+    && !(action.payload as SyncBodyContents<TaggedResource>).body.length) {
+    return { ...state, loaded: [...state.loaded] };
+  }
   if (action.type == Actions.FOLDER_SEARCH
     || action.type == Actions.FOLDER_TOGGLE
     || action.type == Actions.FOLDER_TOGGLE_ALL
