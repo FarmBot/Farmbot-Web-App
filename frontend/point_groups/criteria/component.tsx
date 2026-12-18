@@ -174,12 +174,12 @@ export class GroupPointCountBreakdown
   render() {
     const { maxCount } = this.state;
     const { group, hovered, dispatch, iconDisplay } = this.props;
-    const manuallyAddedIds = group.body.point_ids;
+    const manuallyAddedIds = new Set(group.body.point_ids);
     const sortedPoints = this.sortedGroup;
     const manualPoints = sortedPoints
-      .filter(p => manuallyAddedIds.includes(p.body.id || 0));
+      .filter(p => manuallyAddedIds.has(p.body.id || 0));
     const criteriaPoints = sortedPoints
-      .filter(p => !manuallyAddedIds.includes(p.body.id || 0));
+      .filter(p => !manuallyAddedIds.has(p.body.id || 0));
     const generatePointIcons = (point: TaggedPoint) =>
       <PointGroupItem
         key={point.uuid}

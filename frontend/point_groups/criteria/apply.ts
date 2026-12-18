@@ -63,7 +63,9 @@ export const selectPointsByCriteria = (
 
 /** Return all points selected by group manual additions and criteria. */
 export const pointsSelectedByGroup =
-  (group: TaggedPointGroup, allPoints: TaggedPoint[]) =>
-    uniq(allPoints
-      .filter(p => group.body.point_ids.includes(p.body.id || 0))
+  (group: TaggedPointGroup, allPoints: TaggedPoint[]) => {
+    const manualIds = new Set(group.body.point_ids);
+    return uniq(allPoints
+      .filter(p => manualIds.has(p.body.id || 0))
       .concat(selectPointsByCriteria(group.body.criteria, allPoints)));
+  };

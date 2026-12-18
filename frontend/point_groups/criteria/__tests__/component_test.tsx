@@ -146,10 +146,15 @@ describe("<GroupPointCountBreakdown />", () => {
     const point3 = fakePoint();
     point3.body.id = 3;
     p.pointsSelectedByGroup = [point1, point2, point3];
-    p.group.body.point_ids = [1];
-    const { container } = render(<GroupPointCountBreakdown {...p} />);
+    p.group.body.point_ids = [1, 1, 999];
+    const { container, rerender } = render(<GroupPointCountBreakdown {...p} />);
     ["1 manually selected", "2 selected by filters"].map(string =>
       expect(container.textContent).toContain(string));
+    const group = fakePointGroup();
+    group.body.point_ids = [1, 3];
+    rerender(<GroupPointCountBreakdown {...p} group={group} />);
+    expect(container.textContent).toContain("2 manually selected");
+    expect(container.textContent).toContain("1 selected by filters");
   });
 
   it("renders point counts: undefined ids", () => {

@@ -159,7 +159,7 @@ describe("pointsSelectedByGroup()", () => {
     plant.body.id = 101;
     point.body.id = 102;
     otherPlant.body.id = 103;
-    group.body.point_ids = [101, 102];
+    group.body.point_ids = [101, 102, 101, 999];
     group.body.criteria.string_eq = { pointer_type: ["Plant"] };
     expect(pointsSelectedByGroup(group, [otherPlant, point, plant]))
       .toEqual([point, plant, otherPlant]);
