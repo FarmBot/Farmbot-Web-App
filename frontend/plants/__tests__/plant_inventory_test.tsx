@@ -291,6 +291,22 @@ describe("<PlantInventory />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("tracks list highlights and saved gardens independently of map hover", () => {
+    const state = fakeState();
+    const next = fakeState();
+    next.resources.index = state.resources.index;
+    next.app = state.app;
+    next.dispatch = state.dispatch;
+    const designer = next.resources.consumers.farm_designer;
+    designer.hoveredPlant = { plantUUID: "plant" };
+    expect(plantInventoryStateEqual(next, state)).toBeTruthy();
+    designer.hoveredPlantListItem = "plant";
+    expect(plantInventoryStateEqual(next, state)).toBeFalsy();
+    designer.hoveredPlantListItem = undefined;
+    designer.openedSavedGarden = 1;
+    expect(plantInventoryStateEqual(next, state)).toBeFalsy();
+  });
+
   it("subscribes to inventory resources, panel state, and dispatch", () => {
     const state = fakeState();
     const next = { ...state, bot: fakeState().bot };

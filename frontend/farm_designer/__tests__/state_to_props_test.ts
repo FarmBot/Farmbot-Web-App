@@ -254,6 +254,13 @@ describe("getPlants()", () => {
     expect(getPlants(fakeResources()).length).toEqual(2);
   });
 
+  it("reuses plants across consumer updates and reads a new index", () => {
+    const resources = fakeResources();
+    const plants = getPlants(resources);
+    expect(getPlants({ ...resources })).toBe(plants);
+    expect(getPlants(buildResourceIndex([fakePlant()]))).toHaveLength(1);
+  });
+
   it("returns plant templates", () => {
     const resources = fakeResources();
     const savedGardenId = 1;

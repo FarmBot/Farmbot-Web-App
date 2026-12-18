@@ -113,20 +113,16 @@ const selectCameraCalibrationData = memoizeLast(
   (env: UserEnv) => getCameraCalibrationData(env));
 const selectGetConfigValue = memoizeLast(getWebAppConfigValueFromResources);
 const selectPlantsForDesigner = memoizeLast((
-  resources: RestResources,
+  index: RestResources["index"],
   openedSavedGarden: number | undefined,
-) => {
-  const onlyPlants = selectAllPlantPointers(resources.index);
-  const plantTemplates = selectAllPlantTemplates(resources.index);
-  return isFinite(openedSavedGarden)
-    ? plantTemplates.filter(x =>
-      x.body.saved_garden_id === openedSavedGarden)
-    : onlyPlants;
-});
+) => isFinite(openedSavedGarden)
+  ? selectAllPlantTemplates(index).filter(x =>
+    x.body.saved_garden_id === openedSavedGarden)
+  : selectAllPlantPointers(index));
 
 export const getPlants = (resources: RestResources) => {
   const { openedSavedGarden } = resources.consumers.farm_designer;
-  return selectPlantsForDesigner(resources, openedSavedGarden);
+  return selectPlantsForDesigner(resources.index, openedSavedGarden);
 };
 
 export function mapStateToProps(props: Everything): FarmDesignerProps {

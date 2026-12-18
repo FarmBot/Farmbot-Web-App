@@ -246,7 +246,11 @@ export class RawPlants
 }
 
 export const plantInventoryStateEqual = (next: Everything, previous: Everything) =>
-  next.resources === previous.resources
+  next.resources.index === previous.resources.index
+  && next.resources.consumers.farm_designer.hoveredPlantListItem ===
+    previous.resources.consumers.farm_designer.hoveredPlantListItem
+  && next.resources.consumers.farm_designer.openedSavedGarden ===
+    previous.resources.consumers.farm_designer.openedSavedGarden
   && next.app.plantsPanelState === previous.app.plantsPanelState
   && next.dispatch === previous.dispatch;
 
