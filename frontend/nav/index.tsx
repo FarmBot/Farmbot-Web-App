@@ -1,5 +1,5 @@
 import React from "react";
-import { connect } from "react-redux";
+import { connect, shallowEqual, useSelector } from "react-redux";
 import { NavBarProps, NavBarState } from "./interfaces";
 import { EStopButton } from "./e_stop_btn";
 import { Popover } from "../ui";
@@ -135,6 +135,17 @@ const cachedBotWithoutConnectivity = (() => {
   };
 })();
 
+// With controls closed, only the readout needs live coordinates.
+export const navStateEqual = (next: Everything, prev: Everything) =>
+  next === prev || (!next.app.popups.controls &&
+    shallowEqual({ ...next, bot: prev.bot }, prev) &&
+    shallowEqual({ ...next.bot, hardware: prev.bot.hardware }, prev.bot) &&
+    shallowEqual({
+      ...next.bot.hardware, location_data: prev.bot.hardware.location_data,
+    }, prev.bot.hardware));
+
+const navOptions = { areStatesEqual: navStateEqual };
+
 interface TickerListPropsFromState {
   dispatch: Function;
   logs: ReturnType<typeof cachedLogs>;
@@ -161,7 +172,9 @@ const mapTickerListStateToProps =
     };
   };
 
-const ConnectedTickerList = connect(mapTickerListStateToProps)(TickerList);
+const ConnectedTickerList =
+  connect(mapTickerListStateToProps, undefined, undefined, navOptions)(
+    TickerList);
 
 interface ConnectionStatusProps {
   bot: BotState;
@@ -250,7 +263,8 @@ const ConnectionStatus = (props: ConnectionStatusProps) => {
 };
 
 const ConnectedConnectionStatus =
-  connect(mapConnectionStatusStateToProps)(ConnectionStatus);
+  connect(mapConnectionStatusStateToProps, undefined, undefined, navOptions)(
+    ConnectionStatus);
 
 export function mapStateToProps(props: Everything): NavBarProps {
   const { resources } = props;
@@ -287,6 +301,18 @@ export function mapStateToProps(props: Everything): NavBarProps {
     designer: resources.consumers.farm_designer,
   };
 }
+
+const LiveCoordinates = () => {
+  const { hardware } = useSelector((state: Everything) => state.bot);
+  const movement = useSelector((state: Everything) => state.app.movement);
+  const current = validBotLocationData(hardware.location_data).position;
+  const remaining = movementPercentRemaining(current, movement);
+  return <>
+    <p>{botPositionLabel(current, { rounded: true })}</p>
+    {!!remaining && hardware.informational_settings.busy &&
+      <div className={"movement-progress"} style={{ width: `${remaining}%` }} />}
+  </>;
+};
 
 export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>> {
   state: NavBarState = {
@@ -354,9 +380,6 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   Coordinates = () => {
     const { hardware } = this.props.bot;
     const isOpen = this.props.appState.popups.controls;
-    const current = validBotLocationData(hardware.location_data).position;
-    const movementState = this.props.appState.movement;
-    const remaining = movementPercentRemaining(current, movementState);
     return <div className={"nav-popup-button-wrapper"}>
       <Popover position={Position.BOTTOM_RIGHT}
         portalClassName={"nav-popover-portal controls-popover-portal"}
@@ -371,14 +394,7 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
           <img
             src={TAB_ICON[Panel.Controls]}
             alt={t("controls icon")} />
-          <p>
-            {botPositionLabel(validBotLocationData(hardware.location_data)
-              .position, { rounded: true })}
-          </p>
-          {remaining && !isNaN(remaining) && hardware.informational_settings.busy
-            ? <div className={"movement-progress"}
-              style={{ width: `${remaining}%` }} />
-            : <></>}
+          <LiveCoordinates />
         </button>}
         content={<ControlsPanel
           dispatch={this.props.dispatch}
@@ -552,4 +568,6 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   }
 }
 
-export const NavBar = connect(mapStateToProps)(RawNavBar);
+export const NavBar =
+  connect(mapStateToProps, undefined, undefined, navOptions)(
+    RawNavBar);

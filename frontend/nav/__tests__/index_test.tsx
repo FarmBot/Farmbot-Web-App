@@ -1,10 +1,12 @@
 let mockIsMobile = false;
 
 import React from "react";
-import { fireEvent } from "@testing-library/react";
-import { mapStateToProps, RawNavBar as NavBar } from "../index";
+import { act, fireEvent } from "@testing-library/react";
+import {
+  mapStateToProps, NavBar as ConnectedNavBar, navStateEqual, RawNavBar as NavBar,
+} from "../index";
 import { Provider } from "react-redux";
-import { Store, UnknownAction } from "redux";
+import { createStore, Store, UnknownAction } from "redux";
 import { TaggedResource } from "farmbot";
 import { bot } from "../../__test_support__/fake_state/bot";
 import { NavBarProps } from "../interfaces";
@@ -130,6 +132,45 @@ describe("<NavBar />", () => {
     peripherals: [],
     sequences: [],
     designer: fakeDesignerState(),
+  });
+
+  it("updates live coordinates and movement progress independently", () => {
+    const initial = mockStoreForProps(fakeProps()).getState();
+    initial.app.movement = {
+      start: { x: 0, y: 0, z: 0 }, distance: { x: 100, y: 0, z: 0 },
+    };
+    const { hardware } = initial.bot;
+    hardware.informational_settings.busy = true;
+    const location_data = {
+      ...hardware.location_data, position: { x: 25, y: 0, z: 0 },
+    };
+    const moved = {
+      ...initial, bot: { ...initial.bot, hardware: { ...hardware, location_data } },
+    };
+    expect(navStateEqual(moved, initial)).toBe(true);
+    const store = createStore((state = initial, action: UnknownAction) =>
+      action.type == "move" ? moved : state);
+    const { container } = renderWithContext(
+      <Provider store={store}><ConnectedNavBar /></Provider>);
+    act(() => { store.dispatch({ type: "move" }); });
+    expect(container.querySelector(".nav-coordinates p")?.textContent)
+      .toEqual("(25, 0, 0)");
+    expect(container.querySelector<HTMLElement>(".movement-progress")
+      ?.style.width).toEqual("25%");
+    const app = {
+      ...initial.app, popups: { ...initial.app.popups, controls: true },
+    };
+    expect(navStateEqual({ ...moved, app }, { ...initial, app })).toBe(false);
+  });
+
+  it("refreshes navigation when the lock changes", () => {
+    const state = fakeState();
+    const { hardware } = state.bot;
+    const informational_settings = {
+      ...hardware.informational_settings, locked: true,
+    };
+    const bot = { ...state.bot, hardware: { ...hardware, informational_settings } };
+    expect(navStateEqual({ ...state, bot }, state)).toBe(false);
   });
 
   it("has correct parent className", () => {
