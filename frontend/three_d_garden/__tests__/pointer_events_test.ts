@@ -21,6 +21,7 @@ describe("safePointerEvents()", () => {
     const target = document.createElement("div");
     manager.connect?.(target);
     expect(connect).toHaveBeenCalledWith(target);
+    manager.disconnect?.();
   });
 
   it("preserves event managers without a connect handler", () => {
@@ -29,6 +30,25 @@ describe("safePointerEvents()", () => {
 
     expect(safePointerEvents({} as never)).toBe(eventManager);
   });
+
+  it.each(["pointerup", "pointercancel"])(
+    "accepts the next press when a control consumes %s", end => {
+      (events as jest.Mock).mockReturnValueOnce({ connect: jest.fn() });
+      const manager = safePointerEvents({} as never);
+      const target = document.body.appendChild(document.createElement("div"));
+      const pointerDown = jest.fn();
+      target.addEventListener("pointerdown", pointerDown);
+      target.addEventListener(end, event => event.stopImmediatePropagation());
+      manager.connect?.(target);
+
+      target.dispatchEvent(pointerEvent("pointerdown", 1));
+      target.dispatchEvent(pointerEvent(end, 1));
+      target.dispatchEvent(pointerEvent("pointerdown", 1));
+
+      manager.disconnect?.();
+      target.remove();
+      expect(pointerDown).toHaveBeenCalledTimes(2);
+    });
 
   it("ignores duplicate active pointer IDs", () => {
     const eventManager = {
