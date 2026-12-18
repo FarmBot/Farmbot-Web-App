@@ -12,9 +12,7 @@ import {
   LayerVisibilityToggle,
   VisibilityToggle,
 } from "../farm_designer/designer_panel";
-import {
-  selectAllActivePoints, selectAllGenericPointers, selectAllPointGroups,
-} from "../resources/selectors";
+import { getPointInventory } from "../farm_designer/state_to_props";
 import { TaggedGenericPointer, TaggedPoint, TaggedPointGroup } from "farmbot";
 import { t } from "../i18next_wrapper";
 import { SearchField } from "../ui/search_field";
@@ -45,9 +43,8 @@ import { deleteAllIds } from "../api/delete_points_handler";
 import { NavigationContext } from "../routes_helpers";
 import { GetColor } from "../farm_designer/map/layers/points/interpolation_map";
 import { NavigateFunction } from "react-router";
-import {
-  GetWebAppConfigValue, getWebAppConfigValue,
-} from "../config_storage/actions";
+import { GetWebAppConfigValue } from "../config_storage/actions";
+import { memoizeLast } from "../util/memoize_last";
 import { BooleanSetting } from "../session_keys";
 import { resetDrawnPointDataAction } from "./create_points";
 
@@ -135,23 +132,21 @@ interface PointsState extends SortOptions {
   soilHeightColors: string[];
 }
 
+const selectFbosConfig = memoizeLast(sourceFbosConfigValue);
+
 export function mapStateToProps(props: Everything): PointsProps {
   const { hoveredPoint, gridIds, soilHeightLabels,
   } = props.resources.consumers.farm_designer;
   const fbosConfig = validFbosConfig(getFbosConfig(props.resources.index));
   const { hardware } = props.bot;
   return {
-    genericPoints: selectAllGenericPointers(props.resources.index)
-      .filter(x => x),
+    ...getPointInventory(props.resources.index),
     dispatch: props.dispatch,
     hoveredPoint,
     gridIds,
     soilHeightLabels,
-    sourceFbosConfig: sourceFbosConfigValue(fbosConfig, hardware.configuration),
-    groups: selectAllPointGroups(props.resources.index),
-    allPoints: selectAllActivePoints(props.resources.index),
+    sourceFbosConfig: selectFbosConfig(fbosConfig, hardware.configuration),
     pointsPanelState: props.app.pointsPanelState,
-    getConfigValue: getWebAppConfigValue(() => props),
   };
 }
 

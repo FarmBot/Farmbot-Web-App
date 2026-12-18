@@ -404,6 +404,24 @@ describe("<Points />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("reuses point lists while the soil height changes", () => {
+    const state = fakeState();
+    const point = fakePoint();
+    state.resources = buildResourceIndex([point]);
+    const first = mapStateToProps(state);
+    expect(mapStateToProps(state).sourceFbosConfig).toBe(first.sourceFbosConfig);
+    state.bot.hardware.configuration = { soil_height: -123 };
+    const next = mapStateToProps(state);
+    expect(next.sourceFbosConfig("soil_height").value).toEqual(-123);
+    expect(next.genericPoints).toBe(first.genericPoints);
+    expect(next.allPoints).toBe(first.allPoints);
+    expect(next.getConfigValue).toBe(first.getConfigValue);
+
+    const another = fakePoint();
+    state.resources = buildResourceIndex([point, another]);
+    expect(mapStateToProps(state).genericPoints).toEqual([point, another]);
+  });
+
   it("returns props", () => {
     const state = fakeState();
     const point = fakePoint();

@@ -103,11 +103,20 @@ export const getPlants = (resources: RestResources) => {
   return selectPlantsForDesigner(resources.index, openedSavedGarden);
 };
 
-export const getWeedInventory = (index: RestResources["index"]) => ({
-  weeds: selectWeedPointers(index),
+const getInventory = (index: RestResources["index"]) => ({
   groups: selectPointGroups(index),
   allPoints: selectPoints(index),
   getConfigValue: selectGetConfigValue(index),
+});
+
+export const getWeedInventory = (index: RestResources["index"]) => ({
+  ...getInventory(index),
+  weeds: selectWeedPointers(index),
+});
+
+export const getPointInventory = (index: RestResources["index"]) => ({
+  ...getInventory(index),
+  genericPoints: selectGenericPoints(index),
 });
 
 export function mapStateToProps(props: Everything): FarmDesignerProps {
