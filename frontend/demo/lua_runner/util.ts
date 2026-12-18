@@ -1,4 +1,4 @@
-import { lua, to_jsstring, to_luastring } from "fengari-web";
+import { lauxlib, lua, to_jsstring, to_luastring } from "fengari-web";
 import { Action } from "./interfaces";
 import { Move, ParameterApplication, RpcRequestBodyItem, WritePin } from "farmbot";
 import { maybeFindPeripheralById } from "../../resources/selectors_by_id";
@@ -64,6 +64,7 @@ export const flattenLuaPath = (path: unknown[]): string[] =>
       : ["" + item]);
 
 const luaTableToJs = (L: unknown, idx: number): unknown => {
+  lauxlib.luaL_checkstack(L, 2); // key, value
   const absIndex = lua.lua_absindex(L, idx);
   const keyVals: [string | number, unknown][] = [];
 
@@ -90,7 +91,16 @@ const luaTableToJs = (L: unknown, idx: number): unknown => {
   }
 };
 
-export const jsToLua = (L: unknown, value: unknown): void => {
+export const jsToLua = (L: unknown, value: unknown): void =>
+  pushLuaValue(L, value, new Map());
+
+type LuaProxy = (state: unknown) => void;
+
+const pushLuaValue = (
+  L: unknown,
+  value: unknown,
+  keys: Map<string, LuaProxy>,
+): void => {
   if (value === undefined) {
     lua.lua_pushnil(L);
   } else if (typeof value === "boolean") {
@@ -98,21 +108,33 @@ export const jsToLua = (L: unknown, value: unknown): void => {
   } else if (typeof value === "number") {
     lua.lua_pushnumber(L, value);
   } else if (typeof value === "string") {
-    lua.lua_pushstring(L, to_luastring(value));
+    lua.lua_pushliteral(L, value);
   } else if (Array.isArray(value)) {
+    lauxlib.luaL_checkstack(L, 2);
     lua.lua_newtable(L);
     for (let i = 0; i < value.length; i++) {
-      jsToLua(L, value[i]);
+      pushLuaValue(L, value[i], keys);
       lua.lua_rawseti(L, -2, i + 1);
     }
   } else if (typeof value === "object") {
+    lauxlib.luaL_checkstack(L, 3); // table, key, value
     lua.lua_newtable(L);
+    // Reuse immutable field names across rows, keeping each table independent.
     for (const key in value) {
-      jsToLua(L, (value as Record<string, unknown>)[key]);
-      lua.lua_setfield(L, -2, to_luastring(key));
+      const field = (value as Record<string, unknown>)[key];
+      if (field === undefined) { continue; }
+      const pushKey = keys.get(key);
+      if (pushKey) {
+        pushKey(L);
+      } else {
+        lua.lua_pushliteral(L, key);
+        keys.set(key, lua.lua_toproxy(L, -1) as LuaProxy);
+      }
+      pushLuaValue(L, field, keys);
+      lua.lua_rawset(L, -3);
     }
   } else {
-    jsToLua(L, `<${typeof value}>`);
+    pushLuaValue(L, `<${typeof value}>`, keys);
   }
 };
 

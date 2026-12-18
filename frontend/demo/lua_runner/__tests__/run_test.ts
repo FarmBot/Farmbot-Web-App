@@ -59,6 +59,22 @@ describe("runLua()", () => {
       ]);
     });
 
+  it("keeps repeated fields in decoded rows independent", () => {
+    const rows = [{ meta: { "苺": "red" } }, { meta: { "苺": "green" } }];
+    const result = executeLua(0, `
+      local rows = json.decode([=[${JSON.stringify(rows)}]=])
+      rows[1].meta["苺"] = "ripe"
+      return rows
+    `, []);
+    expect(result.returnValue).toEqual([{ meta: { "苺": "ripe" } }, rows[1]]);
+  });
+
+  it("decodes deeply nested objects and arrays", () => {
+    let data: unknown = "seed";
+    for (let i = 0; i < 12; i++) { data = { items: [data] }; }
+    expect(evalLua(`json.decode([=[${JSON.stringify(data)}]=])`)).toEqual(data);
+  });
+
   it("captures positional and table move speed percentages", () => {
     expect(runLua(0, `
       move_absolute(1, 2, 3, 50)
