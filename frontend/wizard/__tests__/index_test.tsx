@@ -126,6 +126,58 @@ describe("<SetupWizard />", () => {
     await fireEvent.click(yes);
     expect(completeSetupSpy).toHaveBeenCalled();
   });
+
+  const answeredResults = (slugs: string[]) => slugs.map(slug => {
+    const stepResult = fakeWizardStepResult();
+    stepResult.body.answer = true;
+    stepResult.body.slug = slug;
+    return stepResult;
+  });
+
+  it("completes setup when the last unanswered step is answered", async () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults(WIZARD_STEPS({
+      firmwareHardware: undefined,
+    }).map(step => step.slug)
+      .filter(slug => slug != WizardStepSlug.toolsTour));
+    render(<SetupWizard {...p} />);
+    const yes = screen.getByText("yes");
+    await fireEvent.click(yes);
+    expect(addOrUpdateWizardStepResultSpy).toHaveBeenCalledWith(
+      p.wizardStepResults,
+      { answer: true, outcome: undefined, slug: WizardStepSlug.toolsTour });
+    expect(completeSetupSpy).toHaveBeenCalled();
+  });
+
+  it("completes setup with extra results from other steps", async () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults(WIZARD_STEPS({
+      firmwareHardware: undefined,
+    }).map((step): string => step.slug).concat(["other", "other"]));
+    render(<SetupWizard {...p} />);
+    const header = screen.getByText("TOURS");
+    fireEvent.click(header);
+    const step = screen.getByText("Setting up slots");
+    fireEvent.click(step);
+    const yes = screen.getByText("yes");
+    await fireEvent.click(yes);
+    expect(completeSetupSpy).toHaveBeenCalled();
+  });
+
+  it("doesn't complete setup with unanswered steps", async () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults(WIZARD_STEPS({
+      firmwareHardware: undefined,
+    }).map((step): string => step.slug)
+      .filter(slug => slug != WizardStepSlug.intro
+        && slug != WizardStepSlug.toolsTour)
+      .concat(["other", "other"]));
+    render(<SetupWizard {...p} />);
+    expect(screen.getByText("Begin?")).toBeInTheDocument();
+    const yes = screen.getByText("yes");
+    await fireEvent.click(yes);
+    expect(completeSetupSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("mapStateToProps()", () => {

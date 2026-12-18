@@ -12,6 +12,7 @@ describe("setupProgressString()", () => {
     result0.body.answer = undefined;
     const result1 = fakeWizardStepResult();
     result1.body.answer = true;
+    result1.body.slug = WizardStepSlug.intro;
     const results = [result0, result1];
     const progressString = setupProgressString(results, {
       firmwareHardware: "arduino",
@@ -20,6 +21,41 @@ describe("setupProgressString()", () => {
     expect(progressString).not.toEqual("100%");
     expect(setupProgress(results, { firmwareHardware: "arduino" }))
       .toBeGreaterThan(0);
+  });
+
+  it("only counts each answered step of the current list once", () => {
+    const results = WIZARD_STEP_SLUGS({ firmwareHardware: "farmduino_k17" })
+      .map(slug => {
+        const result = fakeWizardStepResult();
+        result.body.slug = slug;
+        result.body.answer = true;
+        return result;
+      });
+    const duplicate = fakeWizardStepResult();
+    duplicate.body.slug = WizardStepSlug.intro;
+    duplicate.body.answer = true;
+    results.push(duplicate);
+    expect(setupProgress(results, { firmwareHardware: "farmduino_k17" }))
+      .toEqual(100);
+    expect(setupProgress(results, { firmwareHardware: "express_k11" }))
+      .toEqual(100);
+  });
+
+  it("doesn't count steps missing from the current list", () => {
+    const expressSlugs: string[] =
+      WIZARD_STEP_SLUGS({ firmwareHardware: "express_k11" });
+    const results = WIZARD_STEP_SLUGS({ firmwareHardware: "farmduino_k17" })
+      .filter(slug => slug != WizardStepSlug.intro)
+      .map(slug => {
+        const result = fakeWizardStepResult();
+        result.body.slug = slug;
+        result.body.answer = true;
+        return result;
+      });
+    const expected = Math.round(
+      (expressSlugs.length - 1) / expressSlugs.length * 100);
+    expect(setupProgress(results, { firmwareHardware: "express_k11" }))
+      .toEqual(expected);
   });
 });
 

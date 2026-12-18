@@ -12,6 +12,7 @@ import { Saucer } from "../ui";
 import {
   WIZARD_SECTIONS, WIZARD_STEP_SLUGS,
   WIZARD_STEPS, WizardSectionSlug, WizardStepSlug, setupProgressString,
+  answeredStepSlugs,
 } from "./data";
 import {
   SetupWizardProps, WizardHeaderProps, WizardResults,
@@ -121,8 +122,12 @@ export const RawSetupWizard = (props: SetupWizardProps) => {
             [stepSection(nextStepSlug)]: true,
           });
         }
-        props.wizardStepResults.filter(result =>
-          result.body.answer).length == wizardSteps.length
+        const updatedResults = props.wizardStepResults
+          .map(result => result.body)
+          .filter(result => result.slug != stepResult.slug)
+          .concat(stepResult);
+        answeredStepSlugs(updatedResults, stepDataProps).length
+          == wizardSteps.length
           && props.dispatch(completeSetup(props.device));
       });
   };

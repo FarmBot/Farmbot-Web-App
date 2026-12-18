@@ -1,5 +1,5 @@
 import { t } from "../i18next_wrapper";
-import { range, round } from "lodash";
+import { range, round, uniq } from "lodash";
 import { SetupWizardContent, ToolTips } from "../constants";
 import {
   WizardSection, WizardStepDataProps, WizardSteps, WizardToC,
@@ -46,6 +46,7 @@ import {
   AutoUpdate,
 } from "./checks";
 import { TaggedWizardStepResult } from "farmbot";
+import { WizardStepResult } from "farmbot/dist/resources/api_resources";
 import {
   btnIndexList,
   hasEthernet, hasExtraButtons, hasRotaryTool, hasUTM,
@@ -63,11 +64,23 @@ const motorCurrentProps = ({
   fromInput: motorCurrentPercentToMa,
 });
 
+/** Slugs of the current step list that have a positive answer. */
+export const answeredStepSlugs = (
+  results: WizardStepResult[],
+  stepDataProps: WizardStepDataProps,
+): string[] => {
+  const stepSlugs: string[] = WIZARD_STEP_SLUGS(stepDataProps);
+  return uniq(results
+    .filter(result => result.answer && stepSlugs.includes(result.slug))
+    .map(result => result.slug));
+};
+
 export const setupProgress = (
   results: TaggedWizardStepResult[],
   stepDataProps: WizardStepDataProps,
 ) => {
-  const completed = results.filter(result => result.body.answer).length;
+  const completed = answeredStepSlugs(
+    results.map(result => result.body), stepDataProps).length;
   const total = WIZARD_STEPS(stepDataProps).length;
   return round(completed / total * 100);
 };
