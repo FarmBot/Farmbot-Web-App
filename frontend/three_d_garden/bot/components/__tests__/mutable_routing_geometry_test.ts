@@ -1,5 +1,5 @@
-import { BufferAttribute, Shape } from "three";
-import { buildXAxisBeltPath } from "../../belts";
+import { BufferAttribute, Shape, Vector3 } from "three";
+import { buildXAxisBeltPath, buildYAxisBeltPath } from "../../belts";
 import { BeltPath } from "../../belt_path";
 import { buildCableCarrierShape } from "../cable_carriers";
 import {
@@ -37,6 +37,35 @@ describe("mutable routing geometry", () => {
     expect(values(position)).not.toEqual(before);
     expect(values(position).every(Number.isFinite)).toBeTruthy();
     geometry.dispose();
+  });
+
+  it.each([
+    ["x", "v1.8"], ["x", "v1.9"], ["y", "v1.8"], ["y", "v1.9"],
+  ] as const)("keeps the %s belt on its %s pulley path", (axis, kit) => {
+    const route = (at: number) => axis == "x"
+      ? buildXAxisBeltPath(kit, 500, 6117, at)
+      : buildYAxisBeltPath(kit, 3000, 2730, at);
+    const belt = new MutableBeltGeometry(route(200));
+    const positions = belt.modelEdgeGeometry.getAttribute("position");
+    const point = new Vector3();
+    const target = new Vector3();
+    const rest = jest.fn(() => route(0));
+    for (const at of [axis == "x" ? 5850 : 2730, 123.75, 0]) {
+      belt.slide(axis, at, axis == "y" && kit == "v1.9", rest);
+      const path = new MutableBeltGeometry(route(at));
+      const expected = path.getAttribute("position");
+      let error = 0;
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i);
+        target.fromBufferAttribute(expected, i);
+        error = Math.max(error, point.distanceTo(target),
+          belt.boundingSphere!.distanceToPoint(point));
+      }
+      expect(error).toBeLessThan(0.001);
+      path.dispose();
+    }
+    expect(rest).toHaveBeenCalledTimes(1);
+    belt.dispose();
   });
 
   it("aligns belt outline vertices with the surface and end caps", () => {
