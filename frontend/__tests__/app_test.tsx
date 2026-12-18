@@ -2,11 +2,9 @@ let mockSatisfies = true;
 jest.mock("bowser", () => ({
   getParser: () => ({ satisfies: () => mockSatisfies }),
 }));
-jest.mock("../nav", () => ({
-  NavBar: () => <div>fake NavBar</div>,
-}));
 
 import React from "react";
+import * as nav from "../nav";
 import { RawApp as App, AppProps, mapStateToProps } from "../app";
 import { render, screen } from "@testing-library/react";
 import * as hotkeysModule from "../hotkeys";
@@ -45,8 +43,11 @@ const fakeProps = (): AppProps => ({
 });
 
 let hotKeysSpy: jest.SpyInstance;
+let navSpy: jest.SpyInstance;
 
 beforeEach(() => {
+  navSpy = jest.spyOn(nav, "NavBar")
+    .mockImplementation(() => <div />);
   hotKeysSpy = jest.spyOn(hotkeysModule, "HotKeys")
     .mockImplementation(() => <div />);
 });
@@ -57,6 +58,7 @@ afterEach(() => {
   } catch { /* noop */ }
   jest.useRealTimers();
   hotKeysSpy.mockRestore();
+  navSpy.mockRestore();
 });
 
 describe("<App />: Loading", () => {
