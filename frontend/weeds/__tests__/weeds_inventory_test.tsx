@@ -1,4 +1,5 @@
 import React from "react";
+import { range } from "lodash";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import {
   RawWeeds as Weeds,
@@ -207,6 +208,28 @@ describe("<Weeds> />", () => {
     });
     expect(getInstance(wrapper).state.sortBy).toEqual(undefined);
     expect(getInstance(wrapper).state.reverse).toEqual(false);
+  });
+
+  it("filters a long weed list and opens the last match in size order", () => {
+    const p = fakeProps();
+    p.weeds = range(1, 141).map(id => {
+      const weed = fakeWeed();
+      weed.body.id = id;
+      weed.body.radius = id;
+      weed.body.name = `Weed ${id}`;
+      weed.body.plant_stage = "active";
+      return weed;
+    });
+    const { container, getByPlaceholderText } = render(<Weeds {...p} />);
+    const rows = () => [...container.querySelectorAll(".weed-search-item-name")];
+    expect(rows()).toHaveLength(140);
+    fireEvent.change(getByPlaceholderText("Search your weeds..."),
+      { target: { value: "1" } });
+    const matches = rows();
+    expect(matches.map(el => el.textContent)).toEqual(p.weeds
+      .map(weed => weed.body.name).filter(name => name.includes("1")).reverse());
+    fireEvent.click(matches[matches.length - 1]);
+    expect(mockNavigate).toHaveBeenCalledWith(Path.weeds(1));
   });
 
   it("filters points", () => {
