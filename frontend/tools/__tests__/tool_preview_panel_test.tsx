@@ -95,6 +95,36 @@ describe("<ToolPreviewPanel />", () => {
     expect(disconnect).toHaveBeenCalledTimes(2);
   });
 
+  it("redraws moved slots without reframing their models", () => {
+    const panel = (mounted: boolean) =>
+      <ToolPreviewPanel hasTools={true}>
+        {mounted && <button>Tool action</button>}
+        <ToolPreviewView toolType={"seeder"} />
+      </ToolPreviewPanel>;
+    const { rerender } = render(panel(false));
+    const canvasProps = canvas.mock.calls[canvas.mock.calls.length - 1][0];
+    canvasProps.onCreated?.({ gl: {}, invalidate } as unknown as fiber.RootState);
+    scene.mockClear();
+    rerender(panel(true));
+    expect(invalidate).toHaveBeenCalled();
+    expect(scene).not.toHaveBeenCalled();
+  });
+
+  it("updates only the preview whose tool changes", () => {
+    const panel = (toolType: "soil_sensor" | "watering_nozzle") =>
+      <ToolPreviewPanel hasTools={true}>
+        <ToolPreviewView toolType={toolType} />
+        <ToolPreviewView toolType={"seeder"} />
+      </ToolPreviewPanel>;
+    const { rerender } = render(panel("soil_sensor"));
+    scene.mockClear();
+    rerender(panel("watering_nozzle"));
+    expect(scene).toHaveBeenCalledTimes(1);
+    expect(scene).toHaveBeenCalledWith(expect.objectContaining({
+      toolType: "watering_nozzle",
+    }), undefined);
+  });
+
   it("updates scene framing when the preview changes size", () => {
     const { container } = render(<ToolPreviewPanel hasTools={true}>
       <ToolPreviewView toolType={"seeder"} />

@@ -34,7 +34,7 @@ export const ToolPreviewView = React.memo((props: ToolGraphic3DProps) => {
 
 ToolPreviewView.displayName = "ToolPreviewView";
 
-const ToolPreviewScene = ({ target, graphic }: ToolPreview) => {
+const ToolPreviewScene = React.memo(({ target, graphic }: ToolPreview) => {
   const [scene] = React.useState(() => new Scene());
   const [camera] = React.useState(() => {
     const previewCamera = new OrthographicCamera();
@@ -81,7 +81,9 @@ const ToolPreviewScene = ({ target, graphic }: ToolPreview) => {
     ? createPortal(<ToolGraphicScene {...graphic} orbitTarget={target}
       viewportSize={size} />, scene, { camera })
     : undefined;
-};
+});
+
+ToolPreviewScene.displayName = "ToolPreviewScene";
 
 const ClearToolPreviewCanvas = () => {
   useFrame(({ gl }) => {
@@ -100,6 +102,8 @@ export const ToolPreviewPanel = (props: {
   const [previews, setPreviews] = React.useState(new Map<string, ToolPreview>());
   const [available] = React.useState(toolPreviewAvailable);
   const invalidate = React.useRef<(() => void) | undefined>(undefined);
+  // Mounted tool actions can move the slots without resizing their previews.
+  React.useLayoutEffect(() => { invalidate.current?.(); }, [props.children]);
   const setPreview = React.useCallback<SetToolPreview>((id, preview) => {
     setPreviews(current => {
       const next = new Map(current);
