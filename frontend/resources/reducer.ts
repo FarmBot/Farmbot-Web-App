@@ -115,7 +115,9 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
       return (action.payload as TaggedResource).kind == "Log" ? "Log" : undefined;
     case Actions.SAVE_RESOURCE_OK: {
       const { kind } = action.payload as TaggedResource;
-      return ["Point", "Log", "WebAppConfig"].includes(kind) ? kind : undefined;
+      return ["Device", "Log", "Point", "WebAppConfig"].includes(kind)
+        ? kind
+        : undefined;
     }
     case Actions.OVERWRITE_RESOURCE: {
       const { uuid } = action.payload as EditResourceParams;
@@ -125,7 +127,9 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
     case Actions.EDIT_RESOURCE: {
       const { uuid } = action.payload as EditResourceParams;
       const kind = state.index.references[uuid]?.kind;
-      return kind == "Point" || kind == "WebAppConfig" ? kind : undefined;
+      return kind == "Device" || kind == "Point" || kind == "WebAppConfig"
+        ? kind
+        : undefined;
     }
   }
 };

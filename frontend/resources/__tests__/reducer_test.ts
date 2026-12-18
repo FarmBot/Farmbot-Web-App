@@ -296,31 +296,44 @@ describe("resource reducer", () => {
       .toMatchObject({ member_count: 0 });
   });
 
-  it("edits and saves a layer preference while sharing garden resources", () => {
-    const config = fakeWebAppConfig();
-    config.body.show_plants = true;
-    const plant = fakePlant();
-    const state = buildResourceIndex([config, plant]);
-    const { uuid } = config;
-    const edited = resourceReducer(state, {
-      type: Actions.EDIT_RESOURCE,
-      payload: { uuid, update: { show_plants: false } },
-    });
-    const saved = resourceReducer(edited, {
-      type: Actions.SAVE_RESOURCE_OK,
-      payload: edited.index.references[uuid],
-    });
-    expect(state.index.references[uuid]?.body).toMatchObject({ show_plants: true });
-    expect(edited.index.references[uuid]?.specialStatus)
-      .toEqual(SpecialStatus.DIRTY);
-    expect(saved.index.references[uuid]).toMatchObject({
-      specialStatus: SpecialStatus.SAVED,
-      body: { show_plants: false },
-    });
-    [edited, saved].forEach(next => {
-      expect(next.index.references[plant.uuid])
-        .toBe(state.index.references[plant.uuid]);
-      expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
+  [
+    {
+      create: fakeWebAppConfig,
+      initial: { show_plants: true },
+      update: { show_plants: false },
+    },
+    {
+      create: fakeDevice,
+      initial: { mounted_tool_id: 0 },
+      update: { mounted_tool_id: 1 },
+    },
+  ].forEach(({ create, initial, update }) => {
+    it(`shares garden data when saving ${Object.keys(update)[0]}`, () => {
+      const config = create();
+      Object.assign(config.body, initial);
+      const plant = fakePlant();
+      const state = buildResourceIndex([config, plant]);
+      const { uuid } = config;
+      const edited = resourceReducer(state, {
+        type: Actions.EDIT_RESOURCE,
+        payload: { uuid, update },
+      });
+      const saved = resourceReducer(edited, {
+        type: Actions.SAVE_RESOURCE_OK,
+        payload: edited.index.references[uuid],
+      });
+      expect(state.index.references[uuid]?.body).toMatchObject(initial);
+      expect(edited.index.references[uuid]?.specialStatus)
+        .toEqual(SpecialStatus.DIRTY);
+      expect(saved.index.references[uuid]).toMatchObject({
+        specialStatus: SpecialStatus.SAVED,
+        body: update,
+      });
+      [edited, saved].forEach(next => {
+        expect(next.index.references[plant.uuid])
+          .toBe(state.index.references[plant.uuid]);
+        expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
+      });
     });
   });
 
