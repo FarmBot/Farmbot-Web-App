@@ -106,25 +106,43 @@ export const emptyState = (): RestResources => {
   };
 };
 
+// These writes update the common indexes without mutating unrelated bodies.
+const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) => {
+  switch (action.type) {
+    case Actions.DELETE_POINT_OK:
+      return "Point";
+    case Actions.INIT_RESOURCE:
+      return (action.payload as TaggedResource).kind == "Log" ? "Log" : undefined;
+    case Actions.SAVE_RESOURCE_OK: {
+      const { kind } = action.payload as TaggedResource;
+      return ["Point", "Log", "WebAppConfig"].includes(kind) ? kind : undefined;
+    }
+    case Actions.EDIT_RESOURCE: {
+      const { uuid } = action.payload as EditResourceParams;
+      const kind = state.index.references[uuid]?.kind;
+      return kind == "WebAppConfig" ? kind : undefined;
+    }
+  }
+};
+
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
-  const savePoint = action.type == Actions.SAVE_RESOURCE_OK
-    && (action.payload as TaggedResource).kind == "Point";
   if (action.type == Actions.DELETE_POINT_START
     || action.type == Actions.GRID_SAVE_START) {
     return { ...state, index: { ...state.index } };
   }
-  const log = (action.type == Actions.INIT_RESOURCE
-    || action.type == Actions.SAVE_RESOURCE_OK)
-    && (action.payload as TaggedResource).kind == "Log";
-  if (log || savePoint || action.type == Actions.DELETE_POINT_OK) {
-    // Log writes and point changes leave unrelated resource bodies intact.
-    const kind = log ? "Log" : "Point";
-    const { index } = state;
+  const { index } = state;
+  const kind = indexedWriteKind(state, action);
+  if (kind) {
+    const references = { ...index.references };
+    if (action.type == Actions.EDIT_RESOURCE) {
+      const { uuid } = action.payload as EditResourceParams;
+      references[uuid] = defensiveClone(findByUuid(index, uuid));
+    }
     return {
       ...state,
       index: {
         ...index,
-        references: { ...index.references },
+        references,
         all: { ...index.all },
         byKind: { ...index.byKind, [kind]: { ...index.byKind[kind] } },
         byKindAndId: { ...index.byKindAndId },
@@ -137,7 +155,6 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   }
   // Starting a save changes only the tagged resource's status.
   const { uuid } = action.payload as TaggedResource;
-  const { index } = state;
   const references = {
     ...index.references,
     [uuid]: defensiveClone(findByUuid(index, uuid)),

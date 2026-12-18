@@ -17,7 +17,7 @@ import { findByUuid, joinKindAndId } from "../reducer_support";
 import { selectAllPointGroups, selectAllPoints } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
 import {
-  fakeCurve,
+  fakeCurve, fakeWebAppConfig,
   fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { PlantPointer } from "farmbot/dist/resources/api_resources";
@@ -232,6 +232,34 @@ describe("resource reducer", () => {
     "FarmEvent", "FarmwareInstallation", "FbosConfig",
     "FirmwareConfig", "Log", "Peripheral", "PinBinding", "PlantTemplate",
     "Point", "Regimen", "SavedGarden", "Sensor"];
+
+  it("edits and saves a layer preference while sharing garden resources", () => {
+    const config = fakeWebAppConfig();
+    config.body.show_plants = true;
+    const plant = fakePlant();
+    const state = buildResourceIndex([config, plant]);
+    const { uuid } = config;
+    const edited = resourceReducer(state, {
+      type: Actions.EDIT_RESOURCE,
+      payload: { uuid, update: { show_plants: false } },
+    });
+    const saved = resourceReducer(edited, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: edited.index.references[uuid],
+    });
+    expect(state.index.references[uuid]?.body).toMatchObject({ show_plants: true });
+    expect(edited.index.references[uuid]?.specialStatus)
+      .toEqual(SpecialStatus.DIRTY);
+    expect(saved.index.references[uuid]).toMatchObject({
+      specialStatus: SpecialStatus.SAVED,
+      body: { show_plants: false },
+    });
+    [edited, saved].forEach(next => {
+      expect(next.index.references[plant.uuid])
+        .toBe(state.index.references[plant.uuid]);
+      expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
+    });
+  });
 
   it("EDITs a _RESOURCE", () => {
     const tool = fakeResource("Tool", { id: 1, name: "before" });
