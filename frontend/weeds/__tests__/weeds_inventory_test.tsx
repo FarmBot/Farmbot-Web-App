@@ -223,6 +223,22 @@ describe("<Weeds> />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("shares weed lists across highlights and refreshes them after edits", () => {
+    const state = fakeState();
+    const weed = fakeWeed();
+    weed.body.plant_stage = "removed";
+    state.resources = buildResourceIndex([weed, fakePointGroup()]);
+    const first = mapStateToProps(state);
+    expect(first.weeds).toEqual([weed]);
+    state.resources.consumers.farm_designer.hoveredPoint = weed.uuid;
+    const next = mapStateToProps(state);
+    expect(next.hoveredPoint).toBe(weed.uuid);
+    expect(next.weeds).toBe(first.weeds);
+    expect(next.groups).toBe(first.groups);
+    state.resources = buildResourceIndex([]);
+    expect(mapStateToProps(state).weeds).toEqual([]);
+  });
+
   it("returns value", () => {
     const state = fakeState();
     const config = fakeWebAppConfig();

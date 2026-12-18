@@ -1,4 +1,6 @@
-import { mapStateToProps, getPlants, botSize } from "../state_to_props";
+import {
+  mapStateToProps, getPlants, getWeedInventory, botSize,
+} from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
   buildResourceIndex, fakeDevice,
@@ -41,6 +43,9 @@ describe("mapStateToProps()", () => {
     const plant = fakePlant();
     state.resources = buildResourceIndex([fakeDevice(), plant, fakeWeed()]);
     const first = mapStateToProps(state);
+    const inventory = getWeedInventory(state.resources.index);
+    expect(inventory.allPoints).toBe(first.allPoints);
+    expect(inventory.getConfigValue).toBe(first.getConfigValue);
     state.resources = resourceReducer(state.resources, {
       type: Actions.INIT_RESOURCE, payload: fakeLog(),
     });

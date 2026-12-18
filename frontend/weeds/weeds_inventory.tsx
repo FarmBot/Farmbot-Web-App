@@ -15,16 +15,14 @@ import { t } from "../i18next_wrapper";
 import {
   SpecialStatus, TaggedPoint, TaggedPointGroup, TaggedWeedPointer,
 } from "farmbot";
-import {
-  selectAllActivePoints, selectAllPointGroups, selectAllWeedPointers,
-} from "../resources/selectors";
+import { getWeedInventory } from "../farm_designer/state_to_props";
 import { WeedInventoryItem } from "./weed_inventory_item";
 import { SearchField } from "../ui/search_field";
 import {
   SortOptions, PointSortMenu, orderedPoints,
 } from "../farm_designer/sort_options";
 import {
-  setWebAppConfigValue, GetWebAppConfigValue, getWebAppConfigValue,
+  setWebAppConfigValue, GetWebAppConfigValue,
 } from "../config_storage/actions";
 import { BooleanSetting } from "../session_keys";
 import { UUID } from "../resources/interfaces";
@@ -58,12 +56,9 @@ interface WeedsState extends SortOptions {
 }
 
 export const mapStateToProps = (props: Everything): WeedsProps => ({
-  weeds: selectAllWeedPointers(props.resources.index),
+  ...getWeedInventory(props.resources.index),
   dispatch: props.dispatch,
   hoveredPoint: props.resources.consumers.farm_designer.hoveredPoint,
-  getConfigValue: getWebAppConfigValue(() => props),
-  groups: selectAllPointGroups(props.resources.index),
-  allPoints: selectAllActivePoints(props.resources.index),
   weedsPanelState: props.app.weedsPanelState,
 });
 

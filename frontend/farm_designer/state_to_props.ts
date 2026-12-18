@@ -125,6 +125,13 @@ export const getPlants = (resources: RestResources) => {
   return selectPlantsForDesigner(resources.index, openedSavedGarden);
 };
 
+export const getWeedInventory = (index: RestResources["index"]) => ({
+  weeds: selectWeedPointers(index),
+  groups: selectPointGroups(index),
+  allPoints: selectPoints(index),
+  getConfigValue: selectGetConfigValue(index),
+});
+
 export function mapStateToProps(props: Everything): FarmDesignerProps {
   const plants = getPlants(props.resources);
   const findPlant = plantFinder(plants);
