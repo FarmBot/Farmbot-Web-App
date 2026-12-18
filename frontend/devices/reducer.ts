@@ -11,7 +11,7 @@ import { ReduxAction } from "../redux/interfaces";
 import {
   connectivityReducer, PingResultPayload, recentPingOk,
 } from "../connectivity/reducer";
-import { versionOK } from "../util";
+import { defensiveClone, versionOK } from "../util";
 import { updateMotorHistoryArray } from "../controls/move/motor_position_plot";
 import { PercentageProgress, Xyz } from "farmbot";
 
@@ -78,7 +78,18 @@ export const initialState = (): BotState => ({
   demoQueueLength: 0,
 });
 
-export const botReducer = generateReducer<BotState>(initialState())
+const cloneBotState = (state: BotState, action: ReduxAction<unknown>) =>
+  action.type == Actions.DEMO_SET_POSITION
+    ? {
+      ...state,
+      hardware: {
+        ...state.hardware,
+        location_data: { ...state.hardware.location_data },
+      },
+    }
+    : defensiveClone(state);
+
+export const botReducer = generateReducer<BotState>(initialState(), cloneBotState)
   .afterEach(afterEach)
   .add<boolean>(Actions.SET_CONSISTENCY, (s, a) => {
     s.consistent = a.payload;
