@@ -90,6 +90,7 @@
     "suncalc": "2.1.4",
     "takeme": "0.12.0",
     "three": "0.187.0",
+    "three-mesh-bvh": "0.8.3",
     "typescript": "6.0.3",
     "url": "0.11.4"
   },

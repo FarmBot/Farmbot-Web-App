@@ -77,7 +77,7 @@ import {
   ViewPrismKeyboardKey,
   ViewPrismKeyboardPreset,
 } from "./camera";
-import { filterSoilPoints, getSurface } from "./triangles";
+import { filterSoilPoints, getSurface, raycastSoil } from "./triangles";
 import {
   ASSETS, BigDistance, HOVER_OBJECT_MODES, LIB_DIR, RenderOrder,
 } from "./constants";
@@ -1851,6 +1851,7 @@ const GridHoverTarget = (props: GridHoverTargetProps) => {
   ]);
   return <Mesh
     name={"grid-hover-target"}
+    raycast={raycastSoil}
     geometry={hoverGeometry}
     // eslint-disable-next-line no-null/no-null
     dispose={null}

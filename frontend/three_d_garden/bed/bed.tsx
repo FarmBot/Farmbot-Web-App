@@ -21,6 +21,7 @@ import {
   ExtrudeGeometry,
   CylinderGeometry,
 } from "three";
+import { raycastSoil } from "../triangles";
 import { range } from "lodash";
 import { threeSpace, getColorFromBrightness, zZero } from "../helpers";
 import { Config, SurfaceDebugOption } from "../config";
@@ -167,6 +168,7 @@ interface SoilLayerProps {
 const SoilLayer = (props: SoilLayerProps) =>
   <Surface
     name={"soil"}
+    raycast={raycastSoil}
     onClick={props.onClick}
     onPointerMove={props.onPointerMove}
     castShadow={true}
