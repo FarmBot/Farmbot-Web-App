@@ -33,6 +33,24 @@ describe("command palette search", () => {
     expect(scoreCommand(localized, "open map")).toEqual(1000);
   });
 
+  it("matches localized actions and aliases across resource commands", () => {
+    const actions = [
+      { id: "open", name: "Ouvrir", englishName: "Open", execute: jest.fn() },
+      {
+        id: "edit", name: "Éditer", englishName: "Edit",
+        aliases: ["change"], execute: jest.fn(),
+      },
+    ];
+    const plants = ["Radis", "Navet"].map(name =>
+      command({ id: name, name, englishName: name, actions }));
+    const results = searchCommands(plants, "radis, editer");
+    expect(results).toHaveLength(1);
+    expect(results[0].actions).toEqual([actions[1]]);
+    expect(searchCommands(plants, "change").map(c => c.actions))
+      .toEqual([[actions[1]], [actions[1]]]);
+    expect(scoreCommand(plants[0], "  ")).toEqual(1);
+  });
+
   it("ranks names before aliases and omits misses", () => {
     const nameMatch = command({ id: "name", englishName: "Camera" });
     const aliasMatch = command({ id: "alias", aliases: ["camera"] });
