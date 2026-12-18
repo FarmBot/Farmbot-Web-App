@@ -38,6 +38,9 @@ describe("development mutation checks", () => {
     store.dispatch({ type: Actions.DEMO_SET_BUSY });
     store.dispatch({ type: Actions.DEMO_TOGGLE_PIN });
     store.dispatch({ type: Actions.DEMO_WRITE_PIN });
+    store.dispatch({ type: Actions.NETWORK_EDGE_CHANGE });
+    store.dispatch({ type: Actions.CREATE_TOAST });
+    store.dispatch({ type: Actions.REMOVE_TOAST });
     store.dispatch({ type: Actions.SELECT_POINT });
     store.dispatch({ type: Actions.HOVER_PLANT_LIST_ITEM });
     store.dispatch({ type: Actions.TOGGLE_HOVERED_PLANT });
@@ -45,6 +48,14 @@ describe("development mutation checks", () => {
     expect(read).not.toHaveBeenCalled();
     store.dispatch(other);
     expect(read).toHaveBeenCalled();
+  });
+
+  it("checks notifications during connectivity updates", () => {
+    const { store } = setup();
+    store.dispatch({ type: Actions.CREATE_TOAST });
+    Object.assign(store.getState().app.toasts, { unexpected: true });
+    expect(() => store.dispatch({ type: Actions.NETWORK_EDGE_CHANGE }))
+      .toThrow(/mutation.*app.toasts/);
   });
 
   it("detects mutations to the bot between position updates", () => {

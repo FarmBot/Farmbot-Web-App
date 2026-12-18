@@ -12,7 +12,7 @@ import { refilterLogsMiddleware } from "./refilter_logs_middleware";
 
 export interface MiddlewareConfig { fn: Middleware; env: EnvName; }
 
-// Demo, selection and hover actions leave the resource index untouched.
+// These frequent UI and demo actions leave the resource index untouched.
 // Keep checking other state and check the index on the next ordinary action.
 const transientActions = new Set<string>([
   Actions.DEMO_SET_POSITION,
@@ -21,6 +21,9 @@ const transientActions = new Set<string>([
   Actions.DEMO_SET_BUSY,
   Actions.DEMO_TOGGLE_PIN,
   Actions.DEMO_WRITE_PIN,
+  Actions.NETWORK_EDGE_CHANGE,
+  Actions.CREATE_TOAST,
+  Actions.REMOVE_TOAST,
   Actions.SELECT_POINT,
   Actions.HOVER_PLANT_LIST_ITEM,
   Actions.TOGGLE_HOVERED_PLANT,
