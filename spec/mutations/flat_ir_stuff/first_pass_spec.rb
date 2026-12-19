@@ -16,6 +16,18 @@ describe CeleryScript::FirstPass do
   next_  = CeleryScript::CsHeap::NEXT
   body   = CeleryScript::CsHeap::BODY
 
+  it "round trips primitive arguments on the correct steps and nested nodes" do
+    body = [
+      { kind: "send_message", args: { message: "123", message_type: "info" },
+        body: [{ kind: "channel", args: { channel_name: "toast" } }] },
+      { kind: "wait", args: { milliseconds: 123 } },
+      { kind: "wait", args: { milliseconds: 456 } },
+    ]
+    sequence = FakeSequence.create(body: body.deep_dup)
+    saved = Sequences::Show.run!(sequence: sequence.reload)
+    expect(saved.deep_symbolize_keys.fetch(:body)).to eq(body)
+  end
+
   EXPECTATIONS = { # Came from the JS implementation which is known good.
     0 => { kind => "nothing",           parent => 0, next_ => 0 },
     1 => { kind => "sequence",          parent => 0, body  => 2 },
