@@ -11,7 +11,7 @@ module Api
     end
 
     def index
-      mutate Images::Fetch.run(device: current_device)
+      render_flat_collection Images::Fetch.run!(device: current_device)
     end
 
     def show

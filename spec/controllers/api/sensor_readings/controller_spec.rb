@@ -82,6 +82,13 @@ describe Api::SensorReadingsController do
       expect(keys).to include(:x, :y, :z, :value, :pin)
     end
 
+    it "uses the creation time for readings without a recorded time" do
+      sign_in user
+      reading.update!(read_at: nil)
+      get :index
+      expect(json.first[:read_at]).to eq(json.first[:created_at])
+    end
+
     it "paginates sensor readings" do
       sign_in user
       SensorReading.destroy_all

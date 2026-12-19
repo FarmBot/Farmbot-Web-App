@@ -101,17 +101,24 @@ module Api
     end
 
     def maybe_paginate(collection)
-      page = params[:page]
-      per = params[:per]
-
-      if page && per
-        render json: collection.page(page).per(per)
-      else
-        render json: collection
-      end
+      render json: paginated(collection)
     end
 
     private
+
+    def paginated(collection)
+      page = params[:page]
+      per = params[:per]
+      page && per ? collection.page(page).per(per) : collection
+    end
+
+    # Large lists with attribute-only serializers can skip association traversal.
+    def render_flat_collection(records)
+      rows = records.map do |record|
+        ActiveModel::Serializer.serializer_for(record).new(record).attributes
+      end
+      render json: rows.to_json
+    end
 
     def raw_json_action?
       %w[create update].include?(action_name)

@@ -7,7 +7,7 @@ module Api
     end
 
     def index
-      maybe_paginate(readings)
+      render_flat_collection paginated(readings)
     end
 
     def show

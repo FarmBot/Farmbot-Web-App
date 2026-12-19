@@ -109,7 +109,8 @@ describe Api::ImagesController do
       get :index
       expect(response.status).to eq(200)
       expect(json.length).to eq(device.max_images_count)
-      expect(json.first.key?(:attachment_url)).to be_truthy
+      expect(json.first).to include(attachment_url: Image::DEFAULT_URL,
+                                    device_id: device.id, meta: { x: 1, y: 2, z: 3 })
     end
   end
 

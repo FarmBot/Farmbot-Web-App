@@ -8,7 +8,8 @@ module Api
     }
 
     def index
-      maybe_paginate points(params.fetch(:filter) { "kept" })
+      scope = points(params.fetch(:filter) { "kept" })
+      render_flat_collection paginated(scope)
     end
 
     def show

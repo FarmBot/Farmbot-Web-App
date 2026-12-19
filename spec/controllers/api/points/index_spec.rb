@@ -118,6 +118,17 @@ describe Api::PointsController do
       expect(json.length).to eq(3)
       expect(json.first.keys).to include(:x)
     end
+    it "serializes each point type with its own fields and precision" do
+      sign_in user
+      plant = FactoryBot.create(:plant, device: device, x: 1.7)
+      marker = FactoryBot.create(:generic_pointer, device: device, x: 1.7)
+      get :index
+      rows = json.index_by { |row| row[:id] }
+      expect(rows.fetch(plant.id)).to include(x: 2, openfarm_slug: "lettuce")
+      expect(rows.fetch(marker.id)).to include(x: 1.7, pointer_type: "GenericPointer")
+      expect(rows.fetch(marker.id)).not_to have_key(:openfarm_slug)
+    end
+
     it "lists all plants" do
       Point.destroy_all
       plants = 3.times do |num|
