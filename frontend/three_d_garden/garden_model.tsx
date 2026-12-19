@@ -19,6 +19,7 @@ import {
   Color,
   DoubleSide,
   Group as ThreeGroup,
+  MeshDepthMaterial,
   type Object3D,
   PerspectiveCamera as ThreePerspectiveCamera,
   Quaternion,
@@ -178,6 +179,7 @@ import { SectionCutFaces } from "./section_cut_faces";
 import { SectionGroundOverlays } from "./section_overlays";
 import { SectionControls } from "./section_controls";
 import { getBotVersion } from "./bot/bot_versions";
+import { prepareGantryLightBatch } from "./bot/gantry_lights";
 import { getBotKinematics } from "./bot/kinematics";
 import {
   BotPositionSnapshotStore, createBotPositionSnapshotStore,
@@ -1544,6 +1546,7 @@ interface FarmbotLayerProps
   layerVisible: boolean;
   loadProgress: ThreeDLoadProgress;
   markStep: ThreeDLoadProgress["markStep"];
+  peripheralValues?: PeripheralValues;
   showLoadProgress: boolean;
 }
 
@@ -1565,13 +1568,27 @@ const FarmbotLayer = (props: FarmbotLayerProps) => {
   const { markStep, onExitRest } = props;
   const [loadInComplete, setLoadInComplete] = React.useState(false);
   const get = useThree(state => state.get);
+  const prepareLights = React.useEffectEvent(
+    (batch: number, depth: MeshDepthMaterial) =>
+      !props.config.light && props.peripheralValues?.some(
+        p => p.type == "lighting" && typeof p.pin == "number") &&
+      prepareGantryLightBatch(get(), props.config.beamLength, batch, depth));
   React.useEffect(() => {
     if (!loadInComplete || !props.detailsReveal) { return; }
-    // The trail creates its geometry on the first frame.
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => prepareSceneMaterials(get()));
-    });
-    return () => cancelAnimationFrame(frame);
+    // Give the trail one frame to create its geometry. Spread LED compilation
+    // over several frames before resolving all the uniforms together.
+    const depth = new MeshDepthMaterial();
+    let batch = 0;
+    const prepare = () => {
+      frame = requestAnimationFrame(prepareLights(batch++, depth)
+        ? prepare
+        : () => prepareSceneMaterials(get()));
+    };
+    let frame = requestAnimationFrame(prepare);
+    return () => {
+      cancelAnimationFrame(frame);
+      depth.dispose();
+    };
   }, [get, loadInComplete, props.detailsReveal]);
   const markFarmbotLoaded = React.useCallback(() => {
     setLoadInComplete(true);
@@ -4489,6 +4506,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           detailsReveal={detailsReveal}
           dispatch={objectSelectionMode ? undefined : dispatch}
           encoderData={props.bot?.hardware.location_data}
+          peripheralValues={props.peripheralValues}
           encoderVisibility={props.encoderVisibility}
           getZ={getZ}
           loadProgress={loadProgress}

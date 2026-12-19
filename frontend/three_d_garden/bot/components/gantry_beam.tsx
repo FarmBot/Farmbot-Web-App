@@ -7,7 +7,7 @@ import { Config, PositionConfig } from "../../config";
 import {
   DoubleSide, Shape, SpotLightHelper, Texture, SpotLight as ThreeSpotLight, Vector3,
 } from "three";
-import { range } from "lodash";
+import { gantryLights } from "../gantry_lights";
 import { getBotVersion } from "../bot_versions";
 import {
   ThreeDObjectHoverHandler, ThreeDObjectSelectionHandler,
@@ -127,15 +127,9 @@ interface LightStripProps {
 const LightStrip = (props: LightStripProps) => {
   const get = useThree(state => state.get);
   React.useLayoutEffect(() => prepareSceneMaterials(get()), [get]);
-  const SPACING = 300;
-  const offsets = range(0, props.width, SPACING);
-  // Each shadow map renders the garden again. Keep all LEDs lit and
-  // distribute up to four shadow maps along the beam.
-  const shadowStride = Math.ceil(offsets.length / 4);
   return <Group name={"gantry-beam-light-strip"} position={[10, 0, 0]}>
-    {offsets.map((yOffset, index) =>
-      <Light key={yOffset} yOffset={yOffset + SPACING / 2}
-        debug={props.debug} castShadow={index % shadowStride == 0} />)}
+    {gantryLights(props.width).map(light =>
+      <Light key={light.yOffset} {...light} debug={props.debug} />)}
     {props.ledsUnderBeam && <Cylinder
       args={[7, 7, props.width - 2]}
       position={[0, 0, props.width / 2 - 1]}

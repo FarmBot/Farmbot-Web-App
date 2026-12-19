@@ -44,7 +44,7 @@ import {
   VIEW_PRISM_VIEWPORT_SIZE,
 } from "../garden_model";
 import { createPanelCameraStore } from "../panel_camera";
-import { clone } from "lodash";
+import { clone, range } from "lodash";
 import { INITIAL, INITIAL_POSITION, SurfaceDebugOption } from "../config";
 import {
   act, render, renderHook, waitFor,
@@ -109,7 +109,7 @@ import { success } from "../../toast/toast";
 import * as toast from "../../toast/toast";
 import { tagAsSoilHeight } from "../../points/soil_height";
 import {
-  Color, Group as ThreeGroup, TextureLoader,
+  Color, Group as ThreeGroup, Mesh, MeshDepthMaterial, TextureLoader,
   PerspectiveCamera as ThreePerspectiveCamera, Raycaster, Vector3,
 } from "three";
 import { SceneObjects, staticSceneObjects } from "../scene_objects";
@@ -2240,14 +2240,27 @@ describe("<GardenModel />", () => {
     expect(useGltfMock).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])(
-    "prepares materials after the trail's first frame (unmount: %s)",
-    async unmountEarly => {
+  it.each([
+    { pin: 7, light: false, unmountEarly: false, warmLEDs: true },
+    { pin: 7, light: true, unmountEarly: false, warmLEDs: false },
+    { pin: undefined, light: false, unmountEarly: false, warmLEDs: false },
+    { pin: 7, light: false, unmountEarly: true, warmLEDs: true },
+  ])("prepares materials (pin: $pin, on: $light, unmount: $unmountEarly)",
+    async ({ pin, light, unmountEarly, warmLEDs }) => {
       restoreActualReactState();
       const p = fakeProps();
       p.config.labelsOnHover = false;
       p.config.trail = true;
+      p.config.light = light;
+      p.peripheralValues = [
+        { uuid: "Peripheral.1.1", type: "vacuum", pin: 9, value: false },
+        { uuid: "Peripheral.2.2", type: "lighting", pin, value: light },
+      ];
       const state = (threeFiber.useThree as jest.Mock)();
+      state.scene.add(...range(40).map(() => new Mesh()));
+      const dispose = jest.spyOn(MeshDepthMaterial.prototype, "dispose");
+      const getUniforms = jest.fn();
+      state.gl.info.programs = [{ getUniforms }];
       const three = jest.spyOn(threeFiber, "useThree")
         .mockImplementation(selector => selector
           ? selector(state as threeFiber.RootState)
@@ -2269,17 +2282,36 @@ describe("<GardenModel />", () => {
       });
       try {
         const { container, unmount } = render(<GardenModel {...p} />);
-        await waitFor(() =>
-          expect(container.querySelector("[name=tool-trail]")).toBeTruthy());
+        await waitFor(() => {
+          expect(container.querySelector("[name=tool-trail]")).toBeTruthy();
+          expect(frames.size).toBeGreaterThan(0);
+        });
+        // A strip that is already lit prepares its materials on mount.
+        const { compile } = state.gl;
+        compile.mockClear();
+        getUniforms.mockClear();
         tick();
-        expect(state.gl.compile).not.toHaveBeenCalled();
-        if (unmountEarly) { unmount(); }
+        expect(compile).toHaveBeenCalledTimes(warmLEDs ? 2 : 0);
+        expect(getUniforms).not.toHaveBeenCalled();
+        if (unmountEarly) {
+          dispose.mockClear();
+          unmount();
+          expect(dispose).toHaveBeenCalled();
+        }
         tick();
-        expect(state.gl.compile).toHaveBeenCalledTimes(unmountEarly ? 0 : 1);
-        if (!unmountEarly) {
-          expect(state.gl.compile).toHaveBeenCalledWith(state.scene, state.camera);
+        if (warmLEDs) {
+          expect(getUniforms).not.toHaveBeenCalled();
+          tick();
+        }
+        if (unmountEarly) {
+          expect(compile).toHaveBeenCalledTimes(2);
+          expect(getUniforms).not.toHaveBeenCalled();
+        } else {
+          expect(compile).toHaveBeenLastCalledWith(state.scene, state.camera);
+          expect(getUniforms).toHaveBeenCalledTimes(1);
         }
       } finally {
+        dispose.mockRestore();
         request.mockRestore();
         cancel.mockRestore();
         three.mockRestore();
