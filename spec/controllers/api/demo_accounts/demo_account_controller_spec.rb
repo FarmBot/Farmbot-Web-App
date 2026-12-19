@@ -52,6 +52,8 @@ describe Api::DemoAccountsController do
           expect(config.map_size_y).to eq(2_730)
           expect(config.discard_unsaved).to be(true)
           expect(user.device.reload.name).to eq("FarmBot Genesis XL")
+          expect(user.device.plants.group(:name).count)
+            .to eq("Spinach" => 112, "Broccoli" => 27, "Beet" => 114)
           method.call(user, secret)
         end
 
@@ -83,6 +85,19 @@ describe Api::DemoAccountsController do
       expect(user.email).to include("@farmbot.guest")
       expect(user.agreed_to_terms_at).to be
       expect(user.confirmed_at).to be
+      plants = user.device.plants
+      expect(plants.group(:name).count).to eq("Spinach" => 26, "Broccoli" => 4, "Beet" => 54)
+      %w[Spinach Broccoli].each do |name|
+        curve = user.device.curves.find_by!(name: "#{name} water curve")
+        crop = plants.where(name: name)
+        expect(crop.distinct.pluck(:plant_stage, :water_curve_id)).to eq([["planted", curve.id]])
+        expect(crop.pluck(:planted_at)).to all(be_present)
+      end
+      expect(plants.where(name: "Beet").distinct.pluck(:plant_stage, :planted_at, :water_curve_id))
+        .to eq([["planned", nil, nil]])
+      soil = user.device.generic_pointers.where(name: "Soil Height")
+      expect(soil.count).to eq(16)
+      expect(soil.first.meta).to include("color" => "gray", "at_soil_level" => "true")
       discard_unsaved = user
         .device
         .web_app_config
