@@ -89,6 +89,8 @@ class Fragment < ApplicationRecord
   end
 
   def self.remove_old_fragments_for_device(dev)
-    dev.fragments.select { |x| x.owner.nil? }.map(&:destroy!)
+    dev.fragments.preload(:owner).find_each do |fragment|
+      fragment.destroy! unless fragment.owner
+    end
   end
 end
