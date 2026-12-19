@@ -136,6 +136,9 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
   }
 };
 
+const cloneByKind = (index: RestResources["index"], kind: TaggedResource["kind"]) =>
+  ({ ...index.byKind, [kind]: { ...index.byKind[kind] } });
+
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   if (action.type == Actions.DELETE_POINT_START
     || action.type == Actions.GRID_SAVE_START) {
@@ -177,7 +180,7 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
           sequenceFolders: defensiveClone(index.sequenceFolders),
         }),
         all: { ...index.all },
-        byKind: { ...index.byKind, [kind]: { ...index.byKind[kind] } },
+        byKind: cloneByKind(index, kind),
         byKindAndId: { ...index.byKindAndId },
         inUse: { ...index.inUse },
       },
@@ -186,13 +189,15 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   if (action.type != Actions.SAVE_RESOURCE_START) {
     return defensiveClone(state);
   }
-  // Starting a save changes only the tagged resource's status.
+  // A status change also invalidates selectors for this resource kind.
   const { uuid } = action.payload as TaggedResource;
+  const resource = findByUuid(index, uuid);
+  const byKind = cloneByKind(index, resource.kind);
   const references = {
     ...index.references,
-    [uuid]: defensiveClone(findByUuid(index, uuid)),
+    [uuid]: defensiveClone(resource),
   };
-  return { ...state, index: { ...index, references } };
+  return { ...state, index: { ...index, references, byKind } };
 };
 
 /** Responsible for all RESTful resources. */

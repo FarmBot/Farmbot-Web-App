@@ -1,11 +1,15 @@
+const sameArgs = (a: unknown[], b: unknown[]) =>
+  a.length == b.length && a.every((arg, i) => arg === b[i]);
+
 export const memoizeLast = <Args extends unknown[], Result>(
   fn: (...args: Args) => Result,
+  equal: (a: Args, b: Args) => boolean = sameArgs,
 ) => {
   let lastArgs: Args | undefined;
   let lastResult: Result;
   return (...args: Args): Result => {
-    if (lastArgs && args.length == lastArgs.length
-      && args.every((arg, index) => arg === lastArgs?.[index])) {
+    if (lastArgs && equal(args, lastArgs)) {
+      lastArgs = args;
       return lastResult;
     }
     const result = fn(...args);

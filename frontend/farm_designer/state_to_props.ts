@@ -32,7 +32,8 @@ import {
 } from "../config_storage/actions";
 import { FarmDesignerProps, CameraCalibrationData } from "./interfaces";
 import { TaggedPlant, BotSize } from "./map/interfaces";
-import { RestResources } from "../resources/interfaces";
+import { ResourceIndex, RestResources } from "../resources/interfaces";
+import { ResourceName } from "farmbot";
 import { isFinite, chain } from "lodash";
 import { BooleanSetting } from "../session_keys";
 import { getEnv } from "../farmware/state_to_props";
@@ -54,32 +55,41 @@ const plantFinder = (plants: TaggedPlant[]) =>
   (uuid: string | undefined): TaggedPlant =>
     plants.filter(x => x.uuid === uuid)[0];
 
+// An unrelated resource write leaves these buckets intact. Pending deletions
+// also change which points are visible before the server confirms removal.
+const sameKinds = (...kinds: ResourceName[]) =>
+  ([a]: [ResourceIndex], [b]: [ResourceIndex]) =>
+    a.deletingPoints === b.deletingPoints &&
+    kinds.every(kind => a.byKind[kind] === b.byKind[kind]);
+const samePoints = sameKinds("Point");
+
 const selectCrops = memoizeLast(selectAllCrops);
-const selectGenericPoints = memoizeLast(selectAllGenericPointers);
-const selectWeedPointers = memoizeLast(selectAllWeedPointers);
+const selectPlants = memoizeLast(selectAllPlantPointers, samePoints);
+const selectGenericPoints = memoizeLast(selectAllGenericPointers, samePoints);
+const selectWeedPointers = memoizeLast(selectAllWeedPointers, samePoints);
 const selectVisibleWeeds = memoizeLast(
   (allWeeds: ReturnType<typeof selectAllWeedPointers>, showHistoric: boolean) =>
     showHistoric
       ? allWeeds
       : allWeeds.filter(x => x.body.plant_stage !== "removed"));
 const selectPointGroups = memoizeLast(selectAllPointGroups);
-const selectPoints = memoizeLast(selectAllPoints);
+const selectPoints = memoizeLast(selectAllPoints, samePoints);
 const selectTools = memoizeLast(selectAllTools);
-const selectToolSlots = memoizeLast(joinToolsAndSlot);
+const selectToolSlots = memoizeLast(joinToolsAndSlot, sameKinds("Point", "Tool"));
 const selectSequences = memoizeLast(selectAllSequences);
 const selectPeripherals = memoizeLast(selectAllPeripherals);
-const selectImages = memoizeLast((index: RestResources["index"]) =>
+const selectImages = memoizeLast((index: ResourceIndex) =>
   chain(selectAllImages(index))
     .sortBy(x => x.body.id)
     .reverse()
-    .value());
-const selectSensorReadings = memoizeLast((index: RestResources["index"]) =>
+    .value(), sameKinds("Image"));
+const selectSensorReadings = memoizeLast((index: ResourceIndex) =>
   chain(selectAllSensorReadings(index))
     .sortBy(x => x.body.created_at)
     .reverse()
     .take(500)
     .reverse()
-    .value());
+    .value(), sameKinds("SensorReading"));
 const selectSensors = memoizeLast(selectAllSensors);
 const selectSceneObjects = memoizeLast(selectAllSceneObjects);
 const selectLogs = memoizeLast(selectAllLogs);
@@ -96,7 +106,7 @@ const selectPlantsForDesigner = memoizeLast((
 ) => isFinite(openedSavedGarden)
   ? selectAllPlantTemplates(index).filter(x =>
     x.body.saved_garden_id === openedSavedGarden)
-  : selectAllPlantPointers(index));
+  : selectPlants(index));
 
 export const getPlants = (resources: RestResources) => {
   const { openedSavedGarden } = resources.consumers.farm_designer;

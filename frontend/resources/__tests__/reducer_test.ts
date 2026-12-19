@@ -201,6 +201,8 @@ describe("resource reducer", () => {
       .toBe(SpecialStatus.DIRTY);
     expect(savedTool.body).toEqual(original.body);
     expect(savedTool.body).not.toBe(original.body);
+    expect(next.index.byKind.Tool).not.toBe(state.index.byKind.Tool);
+    expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
     expect(findByUuid(next.index, plant.uuid))
       .toBe(findByUuid(state.index, plant.uuid));
   });

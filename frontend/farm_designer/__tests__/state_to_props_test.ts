@@ -23,6 +23,7 @@ import {
 import { resourceReducer } from "../../resources/reducer";
 import { Actions } from "../../constants";
 import { generateUuid } from "../../resources/util";
+import { SpecialStatus } from "farmbot";
 
 describe("designerStateEqual()", () => {
   it("leaves location updates to the 3D scene and forwards other changes", () => {
@@ -83,7 +84,9 @@ describe("mapStateToProps()", () => {
   it("keeps garden lists stable as logs arrive and reflects plant edits", () => {
     const state = fakeState();
     const plant = fakePlant();
-    state.resources = buildResourceIndex([fakeDevice(), plant, fakeWeed()]);
+    state.resources = buildResourceIndex([
+      fakeDevice(), plant, fakeWeed(), fakeToolSlot(),
+    ]);
     const first = mapStateToProps(state);
     const inventory = getWeedInventory(state.resources.index);
     expect(inventory.allPoints).toBe(first.allPoints);
@@ -96,6 +99,8 @@ describe("mapStateToProps()", () => {
     expect(next.plants).toBe(first.plants);
     expect(next.weeds).toBe(first.weeds);
     expect(next.allPoints).toBe(first.allPoints);
+    expect(next.toolSlots).toHaveLength(1);
+    expect(next.toolSlots).toBe(first.toolSlots);
     state.resources = resourceReducer(state.resources, {
       type: Actions.SAVE_RESOURCE_OK,
       payload: { ...plant, body: { ...plant.body, x: 515 } },
@@ -103,6 +108,37 @@ describe("mapStateToProps()", () => {
     const moved = mapStateToProps(state);
     expect(moved.plants[0].body.x).toEqual(515);
     expect(moved.weeds).toBe(first.weeds);
+  });
+
+  it("tracks saving tools and points and hides pending deletions", () => {
+    const state = fakeState();
+    const plant = fakePlant();
+    const tool = fakeTool();
+    tool.body.id = 1;
+    const slot = fakeToolSlot();
+    slot.body.tool_id = tool.body.id;
+    state.resources = buildResourceIndex([fakeDevice(), plant, tool, slot]);
+    const first = mapStateToProps(state);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_START, payload: tool,
+    });
+    const saving = mapStateToProps(state);
+    expect(saving.toolSlots[0].tool?.specialStatus).toBe(SpecialStatus.SAVING);
+    expect(saving.plants).toBe(first.plants);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_START, payload: plant,
+    });
+    expect(mapStateToProps(state).plants[0].specialStatus)
+      .toBe(SpecialStatus.SAVING);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.DELETE_POINT_START, payload: [plant.uuid],
+    });
+    expect(mapStateToProps(state).plants).toEqual([]);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.DELETE_POINT_OK,
+      payload: { pending: [plant.uuid], deleted: [] },
+    });
+    expect(mapStateToProps(state).plants[0].uuid).toBe(plant.uuid);
   });
 
   it("reuses resource array props across bot-only updates", () => {
