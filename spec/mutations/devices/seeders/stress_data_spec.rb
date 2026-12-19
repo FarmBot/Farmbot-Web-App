@@ -34,7 +34,8 @@ describe Devices::Seeders::StressData do
     expect(soil_height_points.count).to eq(3)
     expect(soil_height_points.pluck(:x, :y).flatten)
       .to all(satisfy { |coordinate| (coordinate % 10).zero? })
-    expect(device.points.where(pointer_type: "Weed").count).to eq(3)
+    weeds = device.points.where(pointer_type: "Weed")
+    expect(weeds.count).to eq(3)
     expect(device.images.count).to eq(3)
     expect(device.images.first.meta).to include(
       x: be_a(Integer),
@@ -47,6 +48,13 @@ describe Devices::Seeders::StressData do
     expect(device.sensor_readings.pluck(:pin).uniq).to eq([59])
     expect(device.sensor_readings.pluck(:mode).uniq)
       .to eq([CeleryScriptSettingsBag::ANALOG])
+
+    times = device.plants.order(:id).pluck(:planted_at)
+    expect(times).to eq([times.first, times.first - 1, times.first - 2])
+    expect(soil_height_points.order(:id).pluck(:created_at)).to eq(times)
+    expect(weeds.order(:id).pluck(:updated_at)).to eq(times)
+    expect(device.images.order(:id).pluck(:attachment_processed_at)).to eq(times)
+    expect(device.sensor_readings.order(:id).pluck(:read_at)).to eq(times)
   end
 
   it "updates stress demo display settings" do

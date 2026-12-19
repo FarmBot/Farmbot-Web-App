@@ -223,8 +223,13 @@ module Devices
       end
 
       def timestamp(index)
-        @timestamp ||= Time.now
-        @timestamp - index.seconds
+        # Each timestamp is used in 13 columns across five batches of inserts.
+        # Let the adapter quote each generated time once.
+        @timestamps ||= Point.with_connection do |connection|
+          now = Time.now
+          Array.new(count) { |i| Arel.sql(connection.quote(now - i)) }
+        end
+        @timestamps.fetch(index)
       end
     end
   end
