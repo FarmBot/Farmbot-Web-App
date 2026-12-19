@@ -38,7 +38,7 @@ module Points
       Point.transaction do
         PointGroupItem.transaction do
           clean_up_groups
-          points.destroy_all
+          points.preload(:point_group_items).destroy_all
         end
       end
     end
@@ -132,15 +132,13 @@ module Points
 
     def fragment_point_usage
       @fragment_point_usage ||= begin
-        primitives = point_ids.flat_map do |point_id|
-          Primitive
-            .where(fragment_id: fragment_owner_ids)
-            .where(value: point_id)
-        end
+        # Arel serializes each YAML value separately instead of encoding the array.
+        primitives = Primitive.where(fragment_id: fragment_owner_ids)
+          .where(Primitive.arel_table[:value].in(point_ids))
         pairs = PrimitivePair
           .includes(:primitive)
           .where(arg_name_id: ArgName.find_or_create_by!(value: "pointer_id").id)
-          .where(primitive_id: primitives.map(&:id))
+          .where(primitive_id: primitives.select(:id))
         owners = Fragment
           .includes(:owner)
           .where(id: pairs.map(&:fragment_id).uniq)
