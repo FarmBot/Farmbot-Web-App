@@ -54,7 +54,15 @@ class User < ApplicationRecord
   end
 
   def update_tracked_fields!(request)
-    super unless FbosDetector.is_fbos_ua?(request)
+    return if FbosDetector.is_fbos_ua?(request)
+    # JWT reads sign in on every request. Keep both timestamps current for
+    # inactivity checks, then skip repeated writes from the same client.
+    return if request.get? && request.authorization.present? &&
+              current_sign_in_ip == request.remote_ip &&
+              current_sign_in_at&.after?(1.minute.ago) &&
+              last_sign_in_at&.after?(1.day.ago)
+
+    super
   end
 
   def self.refresh_everyones_ui
