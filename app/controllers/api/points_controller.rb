@@ -21,7 +21,27 @@ module Api
     end
 
     def create
-      mutate Points::Create.run(raw_json, device_params)
+      # Serialize the point limit check with concurrent grid saves.
+      mutate(current_device.with_lock { Points::Create.run(raw_json, device_params) })
+    end
+
+    # Return one result per input, preserving partial success at the point limit.
+    def batch
+      rows = raw_json
+      unless valid_batch?(rows)
+        return sorry("Expected 1 to 100 labeled points.", 422)
+      end
+
+      request_id = Transport.current.current_request_id
+      results = current_device.with_lock do
+        rows.map do |row|
+          Transport.current.set_current_request_id(row[:label])
+          create_row(row[:body])
+        end
+      end
+      render json: results
+    ensure
+      Transport.current.set_current_request_id(request_id) if request_id
     end
 
     def update
@@ -36,6 +56,24 @@ module Api
     end
 
     private
+
+    def create_row(body)
+      result = Points::Create.run(body, device_params)
+      return { error: result.errors.message } unless result.success?
+
+      result.result.force_serialization
+    rescue ActiveRecord::RecordInvalid => e
+      { error: e.record.errors.to_hash.transform_values(&:first) }
+    end
+
+    def valid_batch?(rows)
+      return false unless rows.is_a?(Array) && rows.size.between?(1, 100)
+
+      rows.all? do |row|
+        row.is_a?(Hash) && row[:body].is_a?(Hash) &&
+          row[:label].is_a?(String) && row[:label].size.between?(1, 100)
+      end
+    end
 
     def point
       @point ||= points.find(params.expect(:id))

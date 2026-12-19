@@ -49,7 +49,10 @@ FarmBot::Application.routes.draw do
     get "/corpus" => "corpuses#show", as: :api_corpus
     get "/releases" => "releases#show", as: :releases
 
-    resources(:points, except: []) { post :search, on: :collection }
+    resources(:points, except: []) do
+      post :search, on: :collection
+      post :batch, on: :collection
+    end
 
     # Sequence sharing endpoints:
     post "/sequences/:id/publish" => "sequences#publish", as: :sequence_publish

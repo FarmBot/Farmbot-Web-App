@@ -20,21 +20,48 @@ const READ_ONLY = "Application is in read-only mode.";
 // Share background capacity across grids, leaving room for panel requests.
 const activeWrites = new Set<Promise<void>>();
 
-const postItem = async (item: GridItem, label: string) => {
-  const request: GridWrite = { kind: item.kind };
-  pendingGridSaves.set(label, request);
+type GridResult = GridItem["body"] | { error: Record<string, string> };
+
+const postItems = async (items: GridItem[], labels: string[]) => {
+  const kind = items[0].kind;
+  const writes = labels.map(label => {
+    const write: GridWrite = { kind };
+    pendingGridSaves.set(label, write);
+    if (kind == "Point") { startTracking(label); }
+    return write;
+  });
   try {
-    if (item.kind == "Point") { startTracking(label); }
-    const { data } = await axios.post<GridItem["body"]>(
-      urlFor(item.kind), item.body, {
-        headers: { "X-Farmbot-Rpc-Id": label },
-        timeout: 60000,
+    const url = urlFor(kind);
+    const results = items.length == 1
+      ? [(await axios.post<GridResult>(url, items[0].body, {
+        headers: { "X-Farmbot-Rpc-Id": labels[0] }, timeout: 60000,
+      })).data]
+      : (await axios.post<GridResult[]>(url + "batch",
+        items.map(({ body }, i) => ({ label: labels[i], body })),
+        { timeout: 60000 })).data;
+    let failure: Record<string, string> | undefined;
+    writes.forEach((write, i) => {
+      const result = results[i];
+      if (result && "error" in result) {
+        if (!failure || result.error.point_limit) { failure = result.error; }
+      } else if (result?.id) {
+        write.body ??= result;
+      }
+    });
+    if (failure) {
+      throw Object.assign(new Error("Grid validation failed."), {
+        response: { data: failure, status: 422 },
       });
-    if (!data?.id) { throw new Error("Missing grid item ID."); }
-    request.body ??= data;
+    }
+    if (writes.some(write => !write.body)) {
+      throw new Error("Missing grid item ID.");
+    }
   } catch (err) {
-    if (item.kind == "Point") { stopTracking(label); }
-    if (!request.body) { throw err; }
+    if (writes.every(write => write.body)) { return; }
+    writes.forEach((write, i) => {
+      if (kind == "Point" && !write.body) { stopTracking(labels[i]); }
+    });
+    throw err;
   }
 };
 
@@ -58,14 +85,16 @@ const saveRemaining = async (
   let reason: string | undefined;
   let stopped = false;
   const requests: Promise<void>[] = [];
-  for (let i = 1; i < items.length; i++) {
+  const size = items[0].kind == "Point" ? 100 : 1;
+  for (let i = 1; i < items.length; i += size) {
     while (activeWrites.size >= 4) { await Promise.race(activeWrites); }
     if (stopped) { break; }
     if (readOnly()) {
       reason = t(READ_ONLY);
       break;
     }
-    const request = postItem(items[i], labels[i])
+    const request = postItems(
+      items.slice(i, i + size), labels.slice(i, i + size))
       .catch(err => {
         reason ||= gridError(err);
         if (stopGrid(err)) { stopped = true; }
@@ -73,6 +102,8 @@ const saveRemaining = async (
       .finally(() => activeWrites.delete(request));
     activeWrites.add(request);
     requests.push(request);
+    // Point batches share a device lock. Stop at the first full batch.
+    if (size > 1) { await request; }
   }
   await Promise.all(requests);
   return reason;
@@ -90,7 +121,7 @@ export const createGrid = (options: PlantGridInitOption, itemType: string) =>
 
     // Check server limits before committing the preview or posting the rest.
     try {
-      await postItem(items[0], labels[0]);
+      await postItems([items[0]], [labels[0]]);
     } catch (err) {
       pendingGridSaves.delete(labels[0]);
       throw err;

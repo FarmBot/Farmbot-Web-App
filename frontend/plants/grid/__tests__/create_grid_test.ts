@@ -48,7 +48,9 @@ const setup = (count = 3) => {
   const save = () => createGrid(options, "plants")(dispatch, getState);
   let id = 0;
   const post = jest.spyOn(axios, "post").mockImplementation((_url, body) =>
-    Promise.resolve({ data: { ...body as object, id: ++id } }));
+    Promise.resolve({ data: Array.isArray(body)
+      ? body.map(row => ({ ...row.body, id: ++id }))
+      : { ...body as object, id: ++id } }));
   jest.spyOn(tracking, "startTracking").mockImplementation(jest.fn());
   jest.spyOn(tracking, "stopTracking").mockImplementation(jest.fn());
   return { dispatch, getState, options, index, plants, lock, save, post };
@@ -63,11 +65,16 @@ describe("createGrid()", () => {
   it("adds confirmed plants to the index together", async () => {
     const { save, post, index, plants, dispatch } = setup(192);
     await save();
-    expect(post.mock.calls.length).toBeLessThan(192);
     expect(index().savingGrids?.grid).toHaveLength(192);
     expect(index().savingGrids?.grid[0].specialStatus).toBe(SpecialStatus.SAVING);
     expect(plants()).toHaveLength(0);
     await waitFor(() => expect(plants()).toHaveLength(192));
+    expect(post.mock.calls.map(([url]) => url)).toEqual([
+      API.current.pointsPath, API.current.pointsPath + "batch",
+      API.current.pointsPath + "batch",
+    ]);
+    expect(post.mock.calls[1][1]).toHaveLength(100);
+    expect(post.mock.calls[2][1]).toHaveLength(91);
     expect(dispatch.mock.calls.map(([a]) => a.type)).toEqual([
       Actions.GRID_SAVE_START, Actions.GRID_SAVE_COMPLETE,
     ]);
@@ -118,44 +125,59 @@ describe("createGrid()", () => {
   });
 
   it("reports partial success and stops queuing at the point limit", async () => {
-    const { save, post, plants } = setup(80);
+    const { save, post, plants } = setup(102);
     const error = jest.spyOn(toast, "error");
     post.mockResolvedValueOnce({ data: fakePlant().body })
-      .mockRejectedValue({
-        response: { status: 422, data: { point_limit: "Full" } },
-      });
+      .mockResolvedValueOnce({ data: [
+        { error: { point_limit: "Full" } },
+        ...Array(99).fill({ error: { x: "Invalid" } }),
+      ] });
     await save();
     await waitFor(() => expect(error).toHaveBeenCalledWith(
-      expect.stringContaining("Saved 1 of 80 plants.")));
-    expect(post.mock.calls.length).toBeLessThan(80);
+      expect.stringContaining("Saved 1 of 102 plants.")));
+    expect(post).toHaveBeenCalledTimes(2);
     expect(plants()).toHaveLength(1);
   });
 
   it("continues past a validation error and stops on server failure", async () => {
-    const { save, post, plants } = setup(40);
+    const { save, post, plants } = setup(240);
     post.mockResolvedValueOnce({ data: fakePlant().body })
       .mockRejectedValueOnce({ response: { status: 422, data: { x: "Invalid" } } })
       .mockRejectedValue({ response: { status: 500 } });
     await save();
     await waitFor(() => expect(plants()).toHaveLength(1));
-    expect(post.mock.calls.length).toBeLessThan(40);
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it("tracks accepted points and reports a rejected row", async () => {
+    const { save, post, plants } = setup();
+    const error = jest.spyOn(toast, "error");
+    post.mockResolvedValueOnce({ data: { ...fakePlant().body, id: 4 } })
+      .mockResolvedValueOnce({ data: [
+        { error: { point_limit: "Garden full" } }, { ...fakePlant().body, id: 6 },
+      ] });
+    await save();
+    await waitFor(() => expect(plants()).toHaveLength(2));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Garden full"));
+    expect(tracking.stopTracking).toHaveBeenCalledTimes(1);
   });
 
   it("keeps successful plants when one response lacks an ID", async () => {
     const { save, post, plants } = setup();
     post.mockResolvedValueOnce({ data: fakePlant().body })
-      .mockResolvedValueOnce({ data: {} });
+      .mockResolvedValueOnce({ data: [{}, { ...fakePlant().body, id: 72 }] });
     await save();
     await waitFor(() => expect(plants()).toHaveLength(2));
     expect(tracking.stopTracking).toHaveBeenCalledTimes(1);
   });
 
   it("respects read-only mode before starting and between writes", async () => {
-    const { save, lock, post, plants } = setup(60);
+    const { save, lock, post, plants } = setup(150);
     post.mockResolvedValueOnce({ data: fakePlant().body })
       .mockImplementationOnce(() => {
         lock();
-        return Promise.resolve({ data: fakePlant().body });
+        return Promise.resolve({ data: [{ ...fakePlant().body, id: 95 },
+          ...Array(99).fill({ error: { x: "invalid" } })] });
       });
     await save();
     await waitFor(() => expect(plants()).toHaveLength(2));
@@ -201,17 +223,16 @@ describe("createGrid()", () => {
         status: "UPDATE", kind: "Point", id, sessionId, body: { ...body, id, x },
       });
     post.mockResolvedValueOnce({ data: body })
-      .mockImplementationOnce(() => {
+      .mockImplementationOnce((_url, batch) => {
         echo(52, "other", 350);
         echo(52, label(0), 0);
-        echo(53, label(1), 100);
-        return Promise.reject(new Error("Disconnected"));
-      })
-      .mockImplementationOnce(() => {
+        const rows = batch as { label: string }[];
+        echo(53, rows[0].label, 100);
+        echo(54, rows[1].label, 200);
         handleInbound(dispatch, getState, {
           status: "DELETE", kind: "Point", id: 53,
         });
-        return Promise.resolve({ data: { ...body, id: 54 } });
+        return Promise.reject(new Error("Disconnected"));
       });
     await save();
     await waitFor(() => expect(plants()).toHaveLength(2));
