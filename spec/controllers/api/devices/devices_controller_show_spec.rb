@@ -5,6 +5,27 @@ describe Api::DevicesController do
 
   let(:user) { FactoryBot.create(:user) }
 
+  describe "#bootstrap" do
+    it "returns the signed-in device's initial resources with public fields" do
+      FactoryBot.create(:user)
+      sign_in user
+      get :bootstrap
+      expect(json.keys).to match_array(%i[User Device FirmwareConfig FarmwareEnv
+                                         FarmwareInstallation WebAppConfig SavedGarden Curve])
+      expect(json[:User].pluck(:id)).to eq([user.id])
+      expect(json[:User].first.keys).to match_array(%i[id created_at updated_at name email language])
+      expect(json[:Device][:id]).to eq(user.device_id)
+      expect(json[:WebAppConfig][:id]).to eq(user.device.web_app_config.id)
+      expect(json[:FirmwareConfig][:id]).to eq(user.device.firmware_config.id)
+      expect(json[:SavedGarden]).to eq([])
+    end
+
+    it "requires authentication" do
+      get :bootstrap
+      expect(response.status).to eq(401)
+    end
+  end
+
   describe "#show" do
     it "has expected keys" do
       sign_in user

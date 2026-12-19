@@ -6,6 +6,12 @@ import { fetchSyncData, SyncResponse } from "../actions";
 import { TaggedResource } from "farmbot";
 import { Session } from "../../session";
 
+const bootstrap = {
+  User: [{ id: 7 }], Device: { id: 4 }, FirmwareConfig: { id: 3 },
+  FarmwareEnv: [], FarmwareInstallation: [], WebAppConfig: { id: 2 },
+  SavedGarden: [], Curve: [],
+};
+
 describe("fetchSyncData", () => {
   beforeEach(() => {
     API.setBaseUrl("http://localhost");
@@ -19,7 +25,9 @@ describe("fetchSyncData", () => {
     jest.spyOn(axios, "get").mockImplementation(url =>
       url == API.current.toolsPath
         ? Promise.reject(error)
-        : Promise.resolve({ data: [] }));
+        : Promise.resolve({
+          data: url == API.current.bootstrapPath ? bootstrap : [],
+        }));
     await fetchSyncData(jest.fn());
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith("DATA SYNC ERROR!", "Error: offline");
@@ -37,7 +45,7 @@ describe("fetchSyncData", () => {
       jest.spyOn(axios, "get").mockImplementation(async url => {
         if (url == api.toolsPath) { await tools; }
         if (url == api.regimensPath) { await regimens; }
-        return { data: [] };
+        return { data: url == api.bootstrapPath ? bootstrap : [] };
       });
 
       const loaded: string[] = [];
@@ -58,14 +66,18 @@ describe("fetchSyncData", () => {
 
   it("fetches sync resources", async () => {
     jest.spyOn(axios, "get")
-      .mockImplementation(() => Promise.resolve({ data: { id: 1 } }));
+      .mockImplementation(url => Promise.resolve({
+        data: url == API.current.bootstrapPath ? bootstrap : { id: 1 },
+      }));
     const dispatch = jest.fn();
 
     await fetchSyncData(dispatch);
 
-    expect(axios.get).toHaveBeenCalledTimes(28);
-    expect(axios.get).toHaveBeenCalledWith("http://localhost/api/users/");
-    expect(axios.get).toHaveBeenCalledWith("http://localhost/api/device/");
+    expect(axios.get).toHaveBeenCalledTimes(21);
+    expect(axios.get).toHaveBeenCalledWith("http://localhost/api/bootstrap");
+    expect(dispatch.mock.calls[0][0].payload.body[0].body).toEqual({ id: 7 });
+    expect(dispatch.mock.calls[1][0].payload.body[0].body).toEqual({ id: 4 });
+    expect(dispatch.mock.calls[3][0].payload.body).toEqual([]);
     expect(axios.get).toHaveBeenCalledWith("http://localhost/api/tools/");
     expect(axios.get).toHaveBeenCalledWith("http://localhost/api/logs/search");
     expect(axios.get)

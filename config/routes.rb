@@ -79,6 +79,7 @@ FarmBot::Application.routes.draw do
     end
 
     get "/global_config" => "global_config#show", as: :global_config
+    get "/bootstrap" => "devices#bootstrap"
     get "/device/sync" => "devices#sync", as: :device_sync
     post "/device/seed" => "devices#seed", as: :device_seed
     post "/device/reset" => "devices#reset", as: :device_reset

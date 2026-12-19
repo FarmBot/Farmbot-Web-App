@@ -9,6 +9,7 @@ describe("API", () => {
     const BASE = "http://localhost:3000";
     API.setBaseUrl(BASE);
     [
+      [API.current.bootstrapPath, BASE + "/api/bootstrap"],
       [API.current.pointSearchPath, BASE + "/api/points/search"],
       [API.current.allPointsPath, BASE + "/api/points/?filter=all"],
       [API.current.sensorReadingPath, BASE + "/api/sensor_readings/"],

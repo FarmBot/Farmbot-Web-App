@@ -36,6 +36,13 @@ export const newTaggedResource = <T extends TR>(kind: T["kind"],
   });
 };
 
+const initialKinds = [
+  "User", "Device", "FirmwareConfig", "FarmwareEnv", "FarmwareInstallation",
+  "WebAppConfig", "SavedGarden", "Curve",
+] as const;
+
+type Bootstrap = Record<typeof initialKinds[number], TR["body"] | TR["body"][]>;
+
 export async function fetchSyncData(dispatch: Function) {
   // Overlap downloads, but index each resource after its dependencies.
   const get = async <T extends TR>(
@@ -48,16 +55,9 @@ export async function fetchSyncData(dispatch: Function) {
   };
 
   try {
-    await Promise.all([
-      get("User", API.current.usersPath),
-      get("Device", API.current.devicePath),
-      get("FirmwareConfig", API.current.firmwareConfigPath),
-      get("FarmwareEnv", API.current.farmwareEnvPath),
-      get("FarmwareInstallation", API.current.farmwareInstallationPath),
-      get("WebAppConfig", API.current.webAppConfigPath),
-      get("SavedGarden", API.current.savedGardensPath),
-      get("Curve", API.current.curvesPath),
-    ]);
+    const { data } = await axios.get<Bootstrap>(API.current.bootstrapPath);
+    initialKinds.forEach(kind =>
+      dispatch(resourceReady(kind, newTaggedResource(kind, data[kind]))));
 
     const sequenceDependencies = Promise.all([
       get("PlantTemplate", API.current.plantTemplatePath),
