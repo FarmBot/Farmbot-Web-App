@@ -92,6 +92,8 @@ class ApplicationRecord < ActiveRecord::Base
   end
 
   def broadcast!(label = Transport.current.current_request_id)
+    return self if current_device && current_device.id == RequestStore.store[:provisioning_device_id]
+
     AutoSyncJob.perform_later(broadcast_payload(label),
                               current_device.id,
                               chan_name,

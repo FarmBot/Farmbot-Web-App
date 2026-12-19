@@ -6,6 +6,7 @@ describe Api::DemoAccountsController do
   describe "#create" do
     it "passes forced fallback through queued demo seeding", :slow do
       Transport.current.clear!
+      allow(AutoSyncJob).to receive(:perform_later).and_call_original
       expect(SequenceVersion).not_to receive(:publicly_available)
       expect(Sequences::Install).not_to receive(:run!)
       expect(Rollbar).not_to receive(:error)
@@ -26,6 +27,12 @@ describe Api::DemoAccountsController do
         expect(Sequences::Show.run!(sequence: sequence).fetch(:body)).not_to be_empty
       end
       expect(user.device.reload.account_seeded_at).to be_present
+      expect(AutoSyncJob).not_to have_received(:perform_later)
+        .with(anything, user.device_id, /^sync\.Point\./, anything)
+      plant = user.device.plants.first!
+      plant.update!(name: "Basil")
+      expect(AutoSyncJob).to have_received(:perform_later)
+        .with(anything, user.device_id, "sync.Point.#{plant.id}", anything)
     end
 
     it "persists XL settings before a queued demo sends its login token", :slow do
