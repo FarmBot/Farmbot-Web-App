@@ -11,10 +11,10 @@ module Api
       response.stream.write '['
 
       Sequence.where(device: current_device)
-              .includes(:sequence_publication, :sequence_version)
-              .each_with_index do |s, index|
-        # Load the sequence with all needed associations and convert to JSON
-        seq_json = Sequences::Show.run!(sequence: Sequence.with_usage_reports.find(s.id)).to_json
+              .preload(:primary_nodes, :edge_nodes, :sequence_publication,
+                       sequence_version: :sequence_publication)
+              .find_each(batch_size: 100).with_index do |sequence, index|
+        seq_json = Sequences::Show.run!(sequence: sequence).to_json
         # Append a comma for all but the first element to maintain valid JSON syntax
         response.stream.write ',' unless index.zero?
         response.stream.write seq_json
