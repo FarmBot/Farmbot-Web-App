@@ -1,9 +1,5 @@
 module Api
   class PointsController < Api::AbstractController
-    # NOTE: Soft deleted points will be destroyed
-    # without warning when the device hits
-    # Points::Create::POINT_SOFT_LIMIT
-    HARD_DELETE_AFTER = 2.months
     # "?filter=all", "?filter=old", "?filter=kept"
     ARCHIVAL_SCOPES = {
       "all" => Point.all,
@@ -12,11 +8,6 @@ module Api
     }
 
     def index
-      Point
-        .discarded
-        .where(discarded_at: ...(Time.now - HARD_DELETE_AFTER))
-        .destroy_all
-
       maybe_paginate points(params.fetch(:filter) { "kept" })
     end
 
@@ -51,7 +42,8 @@ module Api
 
     def points(filter = params[:filter])
       @points ||=
-        (ARCHIVAL_SCOPES[filter] || ARCHIVAL_SCOPES["all"]).where(device_params)
+        ARCHIVAL_SCOPES.fetch(filter, Point.all).where(device_params)
+          .where(discarded_at: [nil, Point::RETENTION.ago..])
     end
 
     def device_params

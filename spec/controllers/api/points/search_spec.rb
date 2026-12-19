@@ -9,6 +9,8 @@ describe Api::PointsController do
     it 'queries points' do
       sign_in user
       FactoryBot.create(:generic_pointer, device: device, meta: {foo1: 1})
+      FactoryBot.create(:generic_pointer, device: device, meta: {foo1: 1},
+                         discarded_at: 3.months.ago)
       FactoryBot.create(:generic_pointer, device: device, meta: {bar2: 2})
       post :search,
            body: {meta: {foo1: 1}}.to_json,

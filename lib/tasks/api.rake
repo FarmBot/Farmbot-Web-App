@@ -275,6 +275,7 @@ namespace :api do
 
   desc "Deprecate old FBOS version, delete inactive accounts, etc.."
   task tidy: :environment do
+    Point.purge_expired
     deprecate!
     InactiveAccountJob.perform_later
     trim_logs

@@ -14,6 +14,17 @@ describe Api::PointsController do
       Auth::CreateToken.run!(params)[:token].encoded
     end
 
+    it "lists retained points for this device without modifying either garden" do
+      sign_in user
+      current = FactoryBot.create(:generic_pointer, device: device)
+      expired = FactoryBot.create(:generic_pointer, device: device, discarded_at: 3.months.ago)
+      other = FactoryBot.create(:generic_pointer, discarded_at: 3.months.ago)
+
+      get :index, params: { filter: "all" }
+      expect(json.pluck(:id)).to eq([current.id])
+      expect(Point.where(id: [expired.id, other.id]).count).to eq(2)
+    end
+
     it "shows only discarded points" do
       Point.destroy_all
       old = Plant.create!(x: 5,

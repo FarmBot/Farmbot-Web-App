@@ -1,6 +1,8 @@
 class Point < ApplicationRecord
   include Discard::Model
 
+  RETENTION = 2.months
+
   MAX_AXIS_SIZE = 50_000 # No one has an
                          # axis value > 21k right now - RC
   # Using real constants instead of strings results
@@ -13,6 +15,16 @@ class Point < ApplicationRecord
   has_many :point_group_items, dependent: :destroy
 
   after_discard :maybe_broadcast
+
+  def self.purge_expired
+    discarded.where(discarded_at: ...RETENTION.ago).in_batches(of: 100) do |batch|
+      transaction do
+        batch.lock.preload(:device).each do |point|
+          point.device.auto_sync_transaction { point.destroy! }
+        end
+      end
+    end
+  end
 
   [:x, :y, :z].map do |axis|
     validates axis, numericality: { less_than: MAX_AXIS_SIZE }
