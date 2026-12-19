@@ -64,6 +64,20 @@ describe("toast internal support files", () => {
     expect(typeof action.payload.fallbackLogger).toBe("function");
   });
 
+  it("displays a message queued twice in the same tick only once", () => {
+    jest.useFakeTimers();
+    const fallbackLogger = jest.fn();
+    (store.dispatch as jest.Mock).mockImplementation(({ payload }) => {
+      mockState.app.toasts[payload.id] = payload;
+    });
+    const props = { ...fakeProps(), fallbackLogger };
+    createToastOnce(props);
+    createToastOnce(props);
+    jest.runAllTimers();
+    expect(store.dispatch).toHaveBeenCalledTimes(1);
+    expect(fallbackLogger).toHaveBeenCalledWith(props.message);
+  });
+
   it("uses fallback logger", () => {
     mockState.app.toasts = fakeToasts();
     jest.useFakeTimers();

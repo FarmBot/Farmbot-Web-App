@@ -21,6 +21,8 @@ import {
   runDemoMovementCommand, setCurrent,
 } from "../actions";
 import * as lodash from "lodash";
+import * as crud from "../../../api/crud";
+import { TaggedLog } from "farmbot";
 import {
   getDemoMovementTarget,
   getDemoMovementSpeed,
@@ -82,6 +84,88 @@ describe("runActions()", () => {
     );
     jest.runAllTimers();
     expect(info).toHaveBeenCalledWith("Hello, world!", TOAST_OPTIONS().info);
+  });
+
+  const logBatches = (): TaggedLog[][] =>
+    mockDispatch.mock.calls
+      .filter(([action]) => action?.type == Actions.BATCH_INIT)
+      .map(([action]) => action.payload);
+
+  it("saves logs in order and continues after a failure", async () => {
+    jest.useFakeTimers();
+    const save = jest.spyOn(crud, "save");
+    try {
+      const position = JSON.stringify({ x: 1, y: 2, z: 3 });
+      runActions([
+        { type: "send_message", args: ["info", "X={{x}}", "", position] },
+        { type: "send_message", args: ["success", "Done", "toast", position, 2] },
+        { type: "wait_ms", args: [500] },
+        { type: "send_message", args: ["warn", "Next", "", position] },
+      ]);
+      jest.runOnlyPendingTimers();
+      jest.advanceTimersByTime(499);
+      expect(logBatches()).toHaveLength(1);
+      const [first, second] = logBatches()[0];
+      expect(first.body).toMatchObject({ message: "X=1", x: 1, y: 2, z: 3 });
+      expect(second.body).toMatchObject({
+        type: "success", message: "Done", channels: ["toast"], verbosity: 2,
+      });
+      expect(info).toHaveBeenCalledWith("Done", TOAST_OPTIONS().success);
+      jest.advanceTimersByTime(1);
+      const third = logBatches()[1][0];
+      expect(third.body.message).toEqual("Next");
+      mockResources = buildResourceIndex([first, second, third]);
+      expect(save).not.toHaveBeenCalled();
+      const firstSave = Promise.withResolvers<void>();
+      mockDispatch.mockReturnValueOnce(firstSave.promise);
+      jest.advanceTimersByTime(19500);
+      expect(save.mock.calls).toEqual([[first.uuid]]);
+      jest.advanceTimersByTime(500);
+      expect(save).toHaveBeenCalledTimes(1);
+      firstSave.reject(Error("offline"));
+      await Promise.resolve();
+      jest.runOnlyPendingTimers();
+      expect(save.mock.calls).toEqual([[first.uuid], [second.uuid]]);
+      await Promise.resolve();
+      jest.runOnlyPendingTimers();
+      expect(save).toHaveBeenLastCalledWith(third.uuid);
+      expect(save).toHaveBeenCalledTimes(3);
+      await Promise.resolve();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it("keeps distinct log IDs and skips saves for replaced logs", async () => {
+    jest.useFakeTimers();
+    const save = jest.spyOn(crud, "save");
+    try {
+      runActions([
+        { type: "send_message", args: ["info", "Ready", "toast", "{}"] },
+        { type: "send_message", args: ["info", "Ready", "toast", "{}"] },
+      ]);
+      jest.runOnlyPendingTimers();
+      const [a, b] = logBatches()[0];
+      expect(a.uuid).not.toBe(b.uuid);
+      mockResources = buildResourceIndex([b]);
+      jest.runAllTimers();
+      expect(save.mock.calls).toEqual([[b.uuid]]);
+      await Promise.resolve();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it("yields to emergency stop during a burst of messages", () => {
+    jest.useFakeTimers();
+    runActions(lodash.range(50).map(i => ({
+      type: "send_message", args: ["info", "Sample " + i, "", "{}"],
+    })));
+    jest.runOnlyPendingTimers();
+    eStop();
+    jest.runAllTimers();
+    expect(logBatches()).toHaveLength(1);
+    expect(logBatches()[0].length).toBeLessThan(50);
   });
 
   it("shows an error for invalid message types", () => {

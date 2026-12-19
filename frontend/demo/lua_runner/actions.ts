@@ -485,12 +485,59 @@ export const eStop = () => {
   });
 };
 
+// Yield between bursts so a long stream of messages can still be stopped.
+const MAX_LOG_BATCH = 10;
+
+// Keep the active log at the front while other batches become due.
+const pendingLogSaves: string[] = [];
+const saveNextLog = async () => {
+  const uuid = pendingLogSaves[0];
+  // A refresh can replace the local logs while a save is pending.
+  if (store.getState().resources.index.references[uuid]) {
+    try {
+      await store.dispatch(crud.save(uuid) as unknown as UnknownAction);
+    } catch {
+      // The save action reports the failure. Continue with the other logs.
+    }
+  }
+  pendingLogSaves.shift();
+  // Give the browser a chance to paint between requests.
+  if (pendingLogSaves.length) { setTimeout(() => { void saveNextLog(); }); }
+};
+
+const sendMessages = (messages: Action[]) => {
+  const logs = messages.flatMap(({ args }) => {
+    const type = "" + args[0];
+    if (!isMessageType(type)) {
+      error(`Invalid message type: ${type}`);
+      return [];
+    }
+    const channels = ("" + args[2]).split(",") as ALLOWED_CHANNEL_NAMES[];
+    const position = JSON.parse("" + args[3]) as XyzNumber;
+    const message = interpolatePosition("" + args[1], position);
+    if (channels.includes("toast")) {
+      info(message, TOAST_OPTIONS()[type]);
+    }
+    return crud.init("Log", {
+      message, type, ...position, channels, verbosity: args[4] as number,
+    }).payload;
+  });
+  if (!logs.length) { return; }
+  store.dispatch({ type: Actions.BATCH_INIT, payload: logs });
+  setTimeout(() => {
+    const idle = pendingLogSaves.length == 0;
+    pendingLogSaves.push(...logs.map(log => log.uuid));
+    if (idle) { void saveNextLog(); }
+  }, 20000);
+};
+
 export const runActions = (
   actions: Action[],
 ) => {
   let delay = 0;
   let notified = false;
-  actions.map(action => {
+  let messages: Action[] = [];
+  actions.forEach((action, i) => {
     const estopped =
       store.getState().bot.hardware.informational_settings.locked;
     if (estopped && action.type !== "emergency_unlock") {
@@ -526,34 +573,12 @@ export const runActions = (
     const getFunc = () => {
       switch (action.type) {
         case "send_message":
-          const type = "" + action.args[0];
-          if (!isMessageType(type)) {
-            return () => {
-              error(`Invalid message type: ${type}`);
-            };
-          }
-          const channelsStr = "" + action.args[2];
-          const channels = channelsStr.split(",") as ALLOWED_CHANNEL_NAMES[];
-          const logPosition = JSON.parse("" + action.args[3]) as XyzNumber;
-          const msg = interpolatePosition("" + action.args[1], logPosition);
-          const verbosity = action.args[4] as number;
-          return () => {
-            if (channels.includes("toast")) {
-              info(msg, TOAST_OPTIONS()[type]);
-            }
-            const initAction = crud.init("Log", {
-              message: msg,
-              type: type,
-              ...logPosition,
-              channels,
-              verbosity,
-            });
-            store.dispatch(initAction as unknown as UnknownAction);
-            setTimeout(() => {
-              store.dispatch(
-                crud.save(initAction.payload.uuid) as unknown as UnknownAction);
-            }, 20000);
-          };
+          messages.push(action);
+          if (messages.length < MAX_LOG_BATCH &&
+            actions[i + 1]?.type == "send_message") { return; }
+          const batch = messages;
+          messages = [];
+          return () => sendMessages(batch);
         case "print":
           return () => {
             console.log(action.args[0]);

@@ -1,5 +1,6 @@
 import { generateReducer } from "../redux/generate_reducer";
 import { joinKindAndId } from "./join_kind_and_id";
+import { arrayWrap } from "./util";
 import { GridItem, RestResources } from "./interfaces";
 import {
   applyResourceUpdate,
@@ -107,14 +108,18 @@ export const emptyState = (): RestResources => {
   };
 };
 
+const logWriteKind = (payload: TaggedResource | TaggedResource[]) =>
+  arrayWrap(payload).every(r => r.kind == "Log") ? "Log" : undefined;
+
 // These writes update the common indexes without mutating unrelated bodies.
 const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) => {
   switch (action.type) {
     case Actions.SAVE_POINTS_OK:
     case Actions.DELETE_POINT_OK:
       return "Point";
+    case Actions.BATCH_INIT:
     case Actions.INIT_RESOURCE:
-      return (action.payload as TaggedResource).kind == "Log" ? "Log" : undefined;
+      return logWriteKind(action.payload as TaggedResource | TaggedResource[]);
     case Actions.SAVE_RESOURCE_OK: {
       const { kind } = action.payload as TaggedResource;
       return ["Device", "Log", "Point", "WebAppConfig"].includes(kind)

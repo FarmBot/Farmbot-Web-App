@@ -234,6 +234,25 @@ describe("resource reducer", () => {
       .toBe(state.index.references[plant.uuid]);
   });
 
+  it("adds a batch of logs without replacing unrelated resources", () => {
+    const plant = fakePlant();
+    const existing = fakeLog();
+    const state = buildResourceIndex([plant, existing]);
+    const logs = [fakeLog(), fakeLog()];
+    const { index } = resourceReducer(state, {
+      type: Actions.BATCH_INIT, payload: logs,
+    });
+    expect(index.byKind.Point).toBe(state.index.byKind.Point);
+    expect(index.references[existing.uuid]).toBe(
+      state.index.references[existing.uuid]);
+    logs.forEach(log => {
+      expect(index.byKind.Log[log.uuid]).toBe(log.uuid);
+      expect(index.references[log.uuid]).toEqual(log);
+      expect(state.index.byKind.Log[log.uuid]).toBeUndefined();
+      expect(state.index.references[log.uuid]).toBeUndefined();
+    });
+  });
+
   it("indexes a saved plant and updates group counts and curve usage", () => {
     const curve = fakeCurve();
     curve.body.id = 42;
