@@ -1,6 +1,10 @@
 require "spec_helper"
 
 describe "Active Job adapter behavior" do
+  it "polls once a second when idle" do
+    expect(Delayed::Worker.sleep_delay).to eq(1)
+  end
+
   let(:job_class) do
     stub_const("InlineProbeJob", Class.new(ApplicationJob) do
       queue_as :default
