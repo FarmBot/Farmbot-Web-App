@@ -18,10 +18,12 @@ import { Navigate } from "react-router";
 import { Path } from "../internal_urls";
 import { mapStateToProps } from "./state_to_props";
 
-export const RawLogs = (props: LogsPanelProps) => {
-  props.dispatch({ type: Actions.OPEN_POPUP, payload: "jobs" });
+export const RawLogs = ({ dispatch }: LogsPanelProps) => {
+  React.useEffect(() => {
+    dispatch({ type: Actions.OPEN_POPUP, payload: "jobs" });
+  }, [dispatch]);
   return <Page className="logs-page">
-    <Navigate to={Path.plants()} />
+    <Navigate to={Path.plants()} replace={true} />
     <p>Logs have moved to the navigation bar.</p>
   </Page>;
 };

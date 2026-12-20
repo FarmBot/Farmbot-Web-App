@@ -15,6 +15,7 @@ import * as crud from "../../api/crud";
 import { mapStateToProps } from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
 import { Actions } from "../../constants";
+import { Path } from "../../internal_urls";
 import { fakeDevice } from "../../__test_support__/resource_index_builder";
 
 describe("<Logs />", () => {
@@ -314,8 +315,11 @@ describe("<RawLogs />", () => {
 
   it("renders page", () => {
     const p = fakeProps();
-    const { container } = render(<RawLogs {...p} />);
+    const { container, rerender } = render(<RawLogs {...p} />);
+    rerender(<RawLogs {...p} />);
+    expect(p.dispatch).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("moved");
+    expect(mockNavigate).toHaveBeenCalledWith(Path.plants());
     expect(p.dispatch).toHaveBeenCalledWith(
       { type: Actions.OPEN_POPUP, payload: "jobs" });
   });

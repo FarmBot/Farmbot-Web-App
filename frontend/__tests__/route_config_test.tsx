@@ -33,6 +33,14 @@ describe("ROUTE_DATA", () => {
     expect(input().value).toEqual("13");
   });
 
+  it("opens the logs shortcut inside the designer", () => {
+    const logs = ROUTE_DATA.find(route => route.path == Path.logs());
+    const designer = ROUTE_DATA.find(route => route.path == Path.designer());
+    expect(React.isValidElement(logs?.element)).toBe(true);
+    expect(logs?.element).toEqual(designer?.element);
+    expect(logs?.children?.[0].path).toEqual("");
+  });
+
   it("has 404", () => {
     const lastRoute = last(ROUTE_DATA);
     if (lastRoute) {

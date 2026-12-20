@@ -120,7 +120,11 @@ export const preloadPanel = (path: string) =>
 export const ROUTE_DATA: RouteObject[] = [
   { path: Path.app("controls"), element: <Navigate to={Path.controls()} /> },
   { path: Path.app("messages"), element: <Navigate to={Path.messages()} /> },
-  { path: Path.logs(), element: <Logs /> },
+  // The logs shortcut opens a nav popup. Keep the garden through its redirect.
+  {
+    path: Path.logs(), element: <FarmDesigner />,
+    children: [{ path: "", element: <Logs /> }],
+  },
   { path: Path.sequencePage(":sequence_name"), element: <Sequences /> },
   { path: Path.sequencePage(), element: <Sequences /> },
   {
