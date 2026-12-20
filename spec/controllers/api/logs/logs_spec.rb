@@ -5,6 +5,20 @@ describe Api::LogsController do
   let(:user) { FactoryBot.create(:user) }
   let!(:logs) { FactoryBot.create_list(:log, 5, device: user.device) }
 
+  %i[index search].each do |action|
+    it "returns serialized log fields from #{action}" do
+      sign_in user
+      user.device.web_app_config.update!(info_log: 2)
+      log = FactoryBot.create(:log, device: user.device, type: "info", verbosity: 2,
+                                    channels: ["toast"], message: "Watering", x: 0, y: -10)
+      get action
+      row = json.find { |entry| entry[:id] == log.id }
+      expect(row).to include(message: "Watering", channels: ["toast"], x: 0, y: -10,
+                             type: "info", verbosity: 2, created_at: log.created_at.to_i)
+      expect(row).not_to have_key(:device_id)
+    end
+  end
+
   describe "#index" do
     it "lists last x logs" do
       sign_in user

@@ -34,7 +34,7 @@ module Api
         .where(where_clause, *where_values)
         .where(search_params)
 
-      render json: logs
+      render_flat_collection logs
     end
 
     def create
@@ -42,7 +42,7 @@ module Api
     end
 
     def index
-      render json: current_device.limited_log_list
+      render_flat_collection current_device.limited_log_list
     end
 
     def destroy
