@@ -18,7 +18,7 @@ import { selectAllPointGroups, selectAllPoints } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
 import { resourceReady } from "../../sync/actions";
 import {
-  fakeCurve, fakeWebAppConfig,
+  fakeCurve, fakeFbosConfig, fakeWebAppConfig,
   fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { PlantPointer } from "farmbot/dist/resources/api_resources";
@@ -47,6 +47,39 @@ describe("resource reducer", () => {
     expect(loaded.loaded).toEqual(["FarmEvent"]);
     expect(loaded.index).toBe(state.index);
     expect(resourceReducer(loaded, ready).loaded).toEqual(["FarmEvent"]);
+  });
+
+  it("loads and replaces logs while sharing unrelated plant data", () => {
+    const plant = fakePlant();
+    const state = buildResourceIndex([plant]);
+    const log = fakeLog();
+    const next = resourceReducer(state, resourceReady("Log", log));
+    expect(state.loaded).not.toContain("Log");
+    expect(next.loaded).toContain("Log");
+    expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
+    expect(next.index.references[plant.uuid]).toBe(
+      state.index.references[plant.uuid]);
+
+    const replacement = fakeLog();
+    const refreshed = resourceReducer(next, resourceReady("Log", replacement));
+    expect(next.index.byKind.Log[log.uuid]).toEqual(log.uuid);
+    expect(next.index.references[log.uuid]).toEqual(log);
+    expect(refreshed.index.references[log.uuid]).toBeUndefined();
+    expect(refreshed.index.references[replacement.uuid]).toEqual(replacement);
+    expect(refreshed.loaded.filter(k => k == "Log")).toHaveLength(1);
+  });
+
+  it("tracks a loaded boot sequence in the new index", () => {
+    const sequence = fakeSequence();
+    sequence.body.id = 12;
+    const state = buildResourceIndex([sequence]);
+    Object.freeze(state.index.inUse["Sequence.FbosConfig"]);
+    const config = fakeFbosConfig();
+    config.body.boot_sequence_id = sequence.body.id;
+    const next = resourceReducer(state, resourceReady("FbosConfig", config));
+    expect(next.index.inUse["Sequence.FbosConfig"]).toEqual({
+      [sequence.uuid]: { [config.uuid]: true },
+    });
   });
 
   it("returns fresh consumer state", () => {

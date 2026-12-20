@@ -144,15 +144,51 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
 const cloneByKind = (index: RestResources["index"], kind: TaggedResource["kind"]) =>
   ({ ...index.byKind, [kind]: { ...index.byKind[kind] } });
 
+const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
+  kind: TaggedResource["kind"]) => {
+  const { index } = state;
+  const references = { ...index.references };
+  if (kind == "Sequence") {
+    // Sanitizing an edit also tags nodes in the other sequences.
+    Object.keys(index.byKind.Sequence).forEach(uuid => {
+      references[uuid] = defensiveClone(index.references[uuid]);
+    });
+  } else if (action.type == Actions.EDIT_RESOURCE) {
+    const { uuid } = action.payload as EditResourceParams;
+    references[uuid] = defensiveClone(findByUuid(index, uuid));
+  }
+  return {
+    ...state,
+    index: {
+      ...index,
+      references,
+      ...(kind == "Sequence" && {
+        sequenceMetas: { ...index.sequenceMetas },
+        sequenceFolders: defensiveClone(index.sequenceFolders),
+      }),
+      all: { ...index.all },
+      byKind: cloneByKind(index, kind),
+      byKindAndId: { ...index.byKindAndId },
+      inUse: { ...index.inUse },
+    },
+  };
+};
+
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   if (action.type == Actions.DELETE_POINT_START
     || action.type == Actions.GRID_SAVE_START) {
     return { ...state, index: { ...state.index } };
   }
   const { index } = state;
-  if (action.type == Actions.RESOURCE_READY
-    && !(action.payload as SyncBodyContents<TaggedResource>).body.length) {
-    return { ...state, loaded: [...state.loaded] };
+  if (action.type == Actions.RESOURCE_READY) {
+    const { body, kind } = action.payload as SyncBodyContents<TaggedResource>;
+    // Folder and boot-sequence hooks update nested indexes in place.
+    if (["Folder", "FbosConfig"].includes(kind) && body.length) {
+      return defensiveClone(state);
+    }
+    const next = { ...state, loaded: [...state.loaded] };
+    if (!body.length) { return next; }
+    return cloneIndexedWrite(next, action, kind);
   }
   if (action.type == Actions.FOLDER_SEARCH
     || action.type == Actions.FOLDER_TOGGLE
@@ -164,33 +200,7 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
     };
   }
   const kind = indexedWriteKind(state, action);
-  if (kind) {
-    const references = { ...index.references };
-    if (kind == "Sequence") {
-      // Sanitizing an edit also tags nodes in the other sequences.
-      Object.keys(index.byKind.Sequence).forEach(uuid => {
-        references[uuid] = defensiveClone(index.references[uuid]);
-      });
-    } else if (action.type == Actions.EDIT_RESOURCE) {
-      const { uuid } = action.payload as EditResourceParams;
-      references[uuid] = defensiveClone(findByUuid(index, uuid));
-    }
-    return {
-      ...state,
-      index: {
-        ...index,
-        references,
-        ...(kind == "Sequence" && {
-          sequenceMetas: { ...index.sequenceMetas },
-          sequenceFolders: defensiveClone(index.sequenceFolders),
-        }),
-        all: { ...index.all },
-        byKind: cloneByKind(index, kind),
-        byKindAndId: { ...index.byKindAndId },
-        inUse: { ...index.inUse },
-      },
-    };
-  }
+  if (kind) { return cloneIndexedWrite(state, action, kind); }
   if (action.type != Actions.SAVE_RESOURCE_START) {
     return defensiveClone(state);
   }
