@@ -1,16 +1,14 @@
 import React from "react";
 import moment from "moment";
 import { success, error } from "../../toast/toast";
-import {
-  getIndexOfUuid, getNextIndexes, ImageFlipper, selectNextImage,
-} from "./image_flipper";
+import { getIndexOfUuid, ImageFlipper, selectNextImage } from "./image_flipper";
 import {
   PhotosProps, PhotoButtonsProps, PhotoFooterProps, PhotosComponentState,
   MoveToLocationProps,
 } from "./interfaces";
 import { formatTime } from "../../util";
 import { destroy } from "../../api/crud";
-import { isNumber, isUndefined, range, round } from "lodash";
+import { isNumber, isUndefined, round } from "lodash";
 import { isBotOnline } from "../../devices/must_be_online";
 import { t } from "../../i18next_wrapper";
 import { ImageShowMenu, ImageShowMenuTarget } from "./image_show_menu";
@@ -113,19 +111,9 @@ export const MoveToLocation = (props: MoveToLocationProps) => {
     defaultAxes={props.defaultAxes} />;
 };
 
-// The marks are decorative. Match Blueprint's half-height offset for 6px ticks.
-const PhotoMarks = React.memo(({ max }: { max: number }) =>
-  <div aria-hidden={true}
-    className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider`}>
-    {range(max + 1).map(index =>
-      <span key={index}
-        className={`${Classes.SLIDER_HANDLE} ${Classes.START} slider-image`}
-        style={{ left: `calc(${(index / max * 100).toFixed(2)}% - 3px)` }} />)}
-  </div>);
-
 export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
   state: PhotosComponentState = {
-    crop: true, rotate: true, fullscreen: false,
+    crop: true, rotate: true, fullscreen: false, scrubbing: false,
   };
 
   fullscreenFlipperRef = React.createRef<ImageFlipper>();
@@ -168,7 +156,7 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
       dispatch(destroy(currentImageUuid))
         .then(() => {
           success(t("Image Deleted."));
-          const { nextIndex } = getNextIndexes(images, currentImageUuid, 1);
+          const nextIndex = getIndexOfUuid(images, currentImageUuid) + 1;
           this.props.dispatch(selectNextImage(images, nextIndex));
         })
         .catch(() => error(t("Could not delete image.")));
@@ -187,6 +175,7 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
   ImageFlipper = ({ id }: { id: string }) =>
     <ImageFlipper id={id}
       ref={id == "fullscreen-flipper" ? this.fullscreenFlipperRef : undefined}
+      preload={!this.state.scrubbing}
       autoFocus={true}
       currentImage={this.props.currentImage}
       dispatch={this.props.dispatch}
@@ -210,10 +199,14 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
     return "";
   };
 
-  onSliderChange = (index: number) =>
+  stopScrubbing = () => this.setState({ scrubbing: false });
+
+  onSliderChange = (index: number) => {
+    if (!this.state.scrubbing) { this.setState({ scrubbing: true }); }
     this.props.dispatch(selectNextImage(
       this.props.images,
       this.highestIndex - Math.min(index, this.highestIndex)));
+  };
 
   render() {
     return <div className="photos">
@@ -245,8 +238,14 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
           canCrop={this.canCrop} />
       </PhotoFooter>
       {this.props.images.length > 1 &&
-        <div className={"sliders"}>
-          <PhotoMarks max={this.highestIndex} />
+        <div className={"sliders"}
+          onTouchCancel={this.stopScrubbing}
+          onBlur={this.stopScrubbing}>
+          <div aria-hidden={true}
+            className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider`}>
+            <span className="photo-marks"
+              style={{ backgroundSize: `${100 / this.highestIndex}% 100%` }} />
+          </div>
           <Slider
             className={"input-slider"}
             handleHtmlProps={{ "aria-label": t("Photos") }}
@@ -256,6 +255,7 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
             labelRenderer={this.renderLabel}
             value={this.getImageIndex(this.props.currentImage)}
             onChange={this.onSliderChange}
+            onRelease={this.stopScrubbing}
             showTrackFill={false} />
         </div>}
     </div>;

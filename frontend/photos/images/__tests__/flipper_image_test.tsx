@@ -118,6 +118,24 @@ describe("<FlipperImage />", () => {
     expect(p.onImageLoad).toHaveBeenCalled();
   });
 
+  it("reports the processed image dimensions after the placeholder", () => {
+    const p = fakeProps();
+    const { container, rerender } = render(<FlipperImage {...p} />);
+    const load = (width: number, height: number) => {
+      const img = container.querySelector(".flipper-image img") as HTMLImageElement;
+      Object.defineProperties(img, {
+        naturalWidth: { value: width, configurable: true },
+        naturalHeight: { value: height, configurable: true },
+      });
+      fireEvent.load(img);
+    };
+    load(100, 100);
+    const body = { ...p.image.body, attachment_processed_at: "2026-01-01" };
+    rerender(<FlipperImage {...p} image={{ ...p.image, body }} />);
+    load(640, 480);
+    expect(p.onImageLoad).toHaveBeenLastCalledWith({ width: 640, height: 480 });
+  });
+
   it("transforms image", () => {
     const p = fakeProps();
     p.image.body.id = undefined;
@@ -151,7 +169,7 @@ describe("<FlipperImage />", () => {
       value: 2, configurable: true,
     });
     act(() => mapImageCallback?.(fakeImg));
-    expect(p.onImageLoad).toHaveBeenCalledWith(fakeImg);
+    expect(p.onImageLoad).toHaveBeenCalledWith({ width: 1, height: 2 });
     const svg = container.querySelector("svg");
     expect(svg).toHaveAttribute("width", "1");
     expect(svg).toHaveAttribute("height", "2");

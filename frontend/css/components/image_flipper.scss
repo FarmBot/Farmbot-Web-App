@@ -317,6 +317,15 @@ body:has(.app.darl) {
       }
     }
   }
+  .photo-marks {
+    position: absolute;
+    top: 0.53rem;
+    left: -2.5px;
+    height: 0.55rem;
+    width: 100%;
+    background: linear-gradient(to left,
+      color.adjust($dark_gray, $alpha: -0.75) 0.5px, transparent 0.5px);
+  }
   .bp6-slider {
     margin-left: 2rem;
     width: 90%;

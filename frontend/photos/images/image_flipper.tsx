@@ -1,7 +1,5 @@
 import React from "react";
-import {
-  ImageFlipperProps, ImageFlipperState, PlaceholderImgProps,
-} from "./interfaces";
+import { ImageFlipperProps, ImageSize, PlaceholderImgProps } from "./interfaces";
 import { Content, Actions } from "../../constants";
 import { t } from "../../i18next_wrapper";
 import { FlipperImage } from "./flipper_image";
@@ -13,18 +11,7 @@ export const PLACEHOLDER_FARMBOT = "/placeholder_farmbot.jpg";
 export const PLACEHOLDER_FARMBOT_DARK = "/placeholder_farmbot_dark.jpg";
 
 export const getIndexOfUuid = (images: TaggedImage[], uuid: UUID | undefined) =>
-  uuid ? images.map(x => x.uuid).indexOf(uuid) : 0;
-
-export const getNextIndexes = (
-  images: TaggedImage[],
-  currentImageUuid: UUID | undefined,
-  increment: -1 | 1,
-) => {
-  const currentIndex = getIndexOfUuid(images, currentImageUuid);
-  const nextIndex = currentIndex + increment;
-  const indexAfterNext = currentIndex + (increment * 2);
-  return { nextIndex, indexAfterNext };
-};
+  uuid ? images.findIndex(x => x.uuid === uuid) : 0;
 
 export const selectNextImage = (images: TaggedImage[], index: number) =>
   (dispatch: Function) => {
@@ -42,39 +29,32 @@ export const PlaceholderImg = (props: PlaceholderImgProps) =>
       width={props.width} height={props.height} />
   </div>;
 
-export class ImageFlipper extends
-  React.Component<ImageFlipperProps, ImageFlipperState> {
-  state: ImageFlipperState = { disableNext: true, disablePrev: false };
+export class ImageFlipper extends React.Component<ImageFlipperProps> {
 
-  onImageLoad = (img: HTMLImageElement) => {
-    this.props.dispatch({
-      type: Actions.SET_IMAGE_SIZE,
-      payload: { width: img.naturalWidth, height: img.naturalHeight }
-    });
+  onImageLoad = (size: ImageSize) => {
+    const { width, height } = this.props.currentImageSize;
+    if (width !== size.width || height !== size.height) {
+      this.props.dispatch({ type: Actions.SET_IMAGE_SIZE, payload: size });
+    }
   };
 
-  get uuids() { return this.props.images.map(x => x.uuid); }
-
   go = (increment: -1 | 1) => () => {
-    const currentImageUuid = this.props.currentImage?.uuid;
-    const { nextIndex, indexAfterNext } =
-      getNextIndexes(this.props.images, currentImageUuid, increment);
-    const tooHigh = (index: number): boolean => index > this.uuids.length - 1;
-    const tooLow = (index: number): boolean => index < 0;
-    if (!tooHigh(nextIndex) && !tooLow(nextIndex)) {
-      this.props.flipActionOverride
-        ? this.props.flipActionOverride(nextIndex)
-        : this.props.dispatch(selectNextImage(this.props.images, nextIndex));
+    const { images, currentImage, flipActionOverride, dispatch } = this.props;
+    const nextIndex = getIndexOfUuid(images, currentImage?.uuid) + increment;
+    if (images[nextIndex]) {
+      flipActionOverride
+        ? flipActionOverride(nextIndex)
+        : dispatch(selectNextImage(images, nextIndex));
     }
-    this.setState({
-      disableNext: tooLow(indexAfterNext),
-      disablePrev: tooHigh(indexAfterNext),
-    });
   };
 
   render() {
     const { images, currentImage } = this.props;
-    const multipleImages = images.length > 1;
+    const index = getIndexOfUuid(images, currentImage?.uuid);
+    const nearby = this.props.preload && currentImage && index >= 0
+      ? [1, -1, 2, -2].map(offset => images[index + offset])
+        .filter(image => image?.body.attachment_processed_at)
+      : [];
     const dark = this.props.id === "fullscreen-flipper";
     return <div className={`image-flipper ${this.props.id}`} id={this.props.id}
       onKeyDown={e => {
@@ -86,8 +66,9 @@ export class ImageFlipper extends
         }
       }}>
       {currentImage && images.length > 0
-        ? <FlipperImage
-          key={currentImage.uuid}
+        ? [currentImage, ...nearby].map(image => <FlipperImage
+          key={image.uuid}
+          hidden={image.uuid !== currentImage.uuid}
           crop={this.props.crop}
           transformImage={this.props.transformImage}
           dispatch={this.props.dispatch}
@@ -98,10 +79,10 @@ export class ImageFlipper extends
           hover={this.props.hover}
           onImageLoad={this.onImageLoad}
           dark={dark}
-          image={currentImage} />
+          image={image} />)
         : <PlaceholderImg textOverlay={Content.NO_IMAGES_YET}
           dark={dark} />}
-      {multipleImages && !this.state.disablePrev &&
+      {index < images.length - 1 &&
         <button
           onClick={this.go(1)}
           autoFocus={this.props.autoFocus}
@@ -109,7 +90,7 @@ export class ImageFlipper extends
           className="image-flipper-left fb-button">
           <i className={"fa fa-chevron-left"} />
         </button>}
-      {multipleImages && !this.state.disableNext &&
+      {index > 0 &&
         <button
           onClick={this.go(-1)}
           title={t("next image")}
