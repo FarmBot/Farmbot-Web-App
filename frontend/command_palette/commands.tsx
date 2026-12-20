@@ -2443,7 +2443,7 @@ const gardenCommand = (props: BuildCommandProps): Command => {
       id: "snapshot",
       ...localized("Snapshot current"),
       aliases: ["save current garden", "capture garden", "snapshot garden"],
-      execute: () => snapshotGarden(props.navigate),
+      execute: () => props.dispatch(snapshotGarden(props.navigate)),
     },
     {
       id: "create",

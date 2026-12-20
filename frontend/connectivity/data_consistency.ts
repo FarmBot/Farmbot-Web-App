@@ -9,6 +9,10 @@ import { set } from "lodash";
 export const pendingPointDeletes = new Map<number, Set<number>>();
 export const pendingReadingDeletes = new Map<number, Set<number>>();
 
+// Delayed snapshot broadcasts can arrive after a user edits or deletes a
+// template. Remember the completed request IDs for this browser session.
+export const appliedSnapshots = new Set<string>();
+
 // Collect early grid creation echoes until the grid is indexed together.
 export interface GridWrite {
   kind: GridItem["kind"];

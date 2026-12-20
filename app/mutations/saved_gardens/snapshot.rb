@@ -7,14 +7,15 @@ module SavedGardens
     optional do
       string :name, default: "Untitled Garden"
       string :notes, empty: true
+      boolean :include_templates, default: false
     end
 
     def execute
       SavedGarden.transaction do
-        @garden = SavedGarden.create!(inputs)
-        create_templates_from_plants
+        @garden = SavedGarden.create!(inputs.except(:include_templates))
+        templates = create_templates_from_plants
+        include_templates ? { garden: @garden, templates: templates } : ""
       end
-      ""
     end
 
     def create_templates_from_plants

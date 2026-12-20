@@ -64,6 +64,20 @@ describe Api::SavedGardensController do
   end
 
   describe "#snapshot" do
+    it "returns the new garden and only its templates when requested" do
+      sign_in user
+      plant = FactoryBot.create(:plant, device: user.device)
+      FactoryBot.create(:plant)
+      post :snapshot, body: { name: "Bed", include_templates: true }.to_json
+      expect(response.status).to eq(200)
+      garden = user.device.saved_gardens.find_by!(name: "Bed")
+      expect(json[:garden]).to include(id: garden.id, name: "Bed")
+      expect(json[:templates]).to contain_exactly(
+        include(id: garden.plant_templates.sole.id, saved_garden_id: garden.id,
+                name: plant.name, x: plant.x, y: plant.y)
+      )
+    end
+
     it "creates a saved garden from an existing garden" do
       SavedGarden.destroy_all
       PlantTemplate.destroy_all
@@ -72,6 +86,7 @@ describe Api::SavedGardensController do
       templates_b4 = user.device.plant_templates.count
       plants = FactoryBot.create_list(:plant, 3, device: user.device)
       post :snapshot, body: {}.to_json
+      expect(response.body).to be_empty
       expect(response.status).to eq(200)
       expect(user.device.plant_templates.count).to eq(plants.length)
       expect(user.device.saved_gardens.count).to be > gardens_b4

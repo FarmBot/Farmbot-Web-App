@@ -7,7 +7,7 @@ import { Change, handleInbound } from "./auto_sync_handle_inbound";
 import {
   SyncPayload, MqttDataResult, Reason, UpdateMqttData,
 } from "./interfaces";
-import { outstandingRequests } from "./data_consistency";
+import { appliedSnapshots, outstandingRequests } from "./data_consistency";
 import { newTaggedResource } from "../sync/actions";
 import { isEqual } from "lodash";
 
@@ -173,6 +173,10 @@ export const autoSync = (dispatch: Function, getState: GetState) => {
     if (data.status == "UPDATE" || data.status == "DELETE") {
       if (first && (data.kind != first.kind || data.status != first.status)) {
         flush();
+      }
+      if (data.status == "UPDATE" && appliedSnapshots.has(data.sessionId)
+        && (data.kind == "SavedGarden" || data.kind == "PlantTemplate")) {
+        return;
       }
       if (data.kind == "Point" || data.kind == "SensorReading") {
         return handleInbound(dispatch, getState, data, enqueue);

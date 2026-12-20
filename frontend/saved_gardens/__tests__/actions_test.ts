@@ -5,6 +5,10 @@ import { Actions } from "../../constants";
 import {
   fakeSavedGarden, fakePlantTemplate,
 } from "../../__test_support__/fake_state/resources";
+import { fakeState } from "../../__test_support__/fake_state";
+import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
+import { appliedSnapshots } from "../../connectivity/data_consistency";
+import { snapshotGarden } from "../actions";
 import { Path } from "../../internal_urls";
 
 const savedGardenActions = (): Partial<typeof import("../actions")> => {
@@ -120,38 +124,53 @@ afterEach(() => {
 });
 
 describe("snapshotGarden", () => {
-  it("calls the API and lets auto-sync do the rest", async () => {
-    API.setBaseUrl("example.io");
+  afterEach(() => { appliedSnapshots.clear(); });
+
+  it("publishes the saved garden and its templates before navigating", async () => {
+    const garden = fakeSavedGarden().body;
+    const templates = [fakePlantTemplate().body, fakePlantTemplate().body];
+    postSpy.mockResolvedValue({ data: { garden, templates } });
+    const dispatch = jest.fn();
     const navigate = jest.fn();
-    const action = savedGardenActions().snapshotGarden;
-    if (typeof action !== "function") { return; }
-    await action(navigate);
-    const postCalls = (axios.post as jest.Mock).mock.calls;
-    if (postCalls.length > 0) {
-      expect(postCalls[0]?.[0]).toContain("/snapshot");
-      expect(postCalls[0]?.[1]).toEqual({});
-    }
-    if (navigate.mock.calls.length > 0 || postCalls.length > 0) {
-      expect(navigate).toHaveBeenCalledWith(Path.plants());
-    }
+    await snapshotGarden(navigate, "Bed", "Notes")(dispatch, fakeState);
+    expect(axios.post).toHaveBeenCalledWith(API.current.snapshotPath,
+      { include_templates: true, name: "Bed", notes: "Notes" },
+      { headers: { "X-Farmbot-Rpc-Id": expect.any(String) } });
+    const label = postSpy.mock.calls[0][2].headers["X-Farmbot-Rpc-Id"];
+    expect([...appliedSnapshots]).toEqual([label]);
+    expect(dispatch.mock.calls.map(([action]) => action.payload.map(
+      (r: { body: object }) => r.body))).toEqual([[garden], templates]);
+    expect(navigate).toHaveBeenCalledWith(Path.plants());
   });
 
-  it("calls with garden name", async () => {
+  it("keeps records already received via sync", async () => {
+    const state = fakeState();
+    const garden = fakeSavedGarden();
+    const template = fakePlantTemplate();
+    state.resources = buildResourceIndex([garden, template]);
+    const added = fakePlantTemplate().body;
+    postSpy.mockResolvedValue({ data: {
+      garden: garden.body, templates: [template.body, added],
+    } });
+    const dispatch = jest.fn();
+    await snapshotGarden(jest.fn())(dispatch, () => state);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.BATCH_INIT,
+      payload: [expect.objectContaining({ body: added, kind: "PlantTemplate" })],
+    });
+  });
+
+  it("allows a successful response without embedded records", async () => {
+    postSpy.mockResolvedValue({ data: "" });
     const navigate = jest.fn();
-    const action = savedGardenActions().snapshotGarden;
-    if (typeof action !== "function") { return; }
-    await action(navigate, "new saved garden", "notes");
-    const postCalls = (axios.post as jest.Mock).mock.calls;
-    if (postCalls.length > 0) {
-      expect(postCalls[0]?.[0]).toContain("/snapshot");
-      expect(postCalls[0]?.[1]).toEqual({
-        name: "new saved garden",
-        notes: "notes",
-      });
-    }
-    if (navigate.mock.calls.length > 0 || postCalls.length > 0) {
-      expect(navigate).toHaveBeenCalledWith(Path.plants());
-    }
+    const dispatch = jest.fn();
+    await snapshotGarden(navigate)(dispatch, fakeState);
+    expect(axios.post).toHaveBeenCalledWith(API.current.snapshotPath,
+      { include_templates: true }, expect.anything());
+    expect(appliedSnapshots.size).toEqual(0);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(Path.plants());
   });
 });
 

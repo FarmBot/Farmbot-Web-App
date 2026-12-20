@@ -25,7 +25,7 @@ export const GardenSnapshot = (props: GardenSnapshotFormProps) => {
   const snapshot = () => {
     const { currentSavedGarden, plantTemplates } = props;
     !currentSavedGarden
-      ? snapshotGarden(navigate, gardenName, gardenNotes)
+      ? props.dispatch(snapshotGarden(navigate, gardenName, gardenNotes))
       : props.dispatch(copySavedGarden({
         navigate,
         newSGName: gardenName,

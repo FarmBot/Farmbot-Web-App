@@ -16,13 +16,13 @@ import { SpecialStatus, TaggedResource, TaggedSequence } from "farmbot";
 import { Actions } from "../../constants";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
-  fakePlant, fakeSensorReading, fakeSequence,
+  fakePlant, fakePlantTemplate, fakeSavedGarden, fakeSensorReading, fakeSequence,
 } from "../../__test_support__/fake_state/resources";
 import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
 import { GetState } from "../../redux/interfaces";
 import { SyncPayload, UpdateMqttData, Reason } from "../interfaces";
 import {
-  outstandingRequests, pendingReadingDeletes, storeUUID,
+  appliedSnapshots, outstandingRequests, pendingReadingDeletes, storeUUID,
 } from "../data_consistency";
 import { unpackUUID } from "../../util";
 import { cloneDeep, omit, range } from "lodash";
@@ -163,6 +163,7 @@ describe("autoSync bursts", () => {
     jest.useRealTimers();
     outstandingRequests.all.clear();
     pendingReadingDeletes.clear();
+    appliedSnapshots.clear();
   });
 
   const setup = (...resources: TaggedResource[]) => {
@@ -180,6 +181,20 @@ describe("autoSync bursts", () => {
     store.subscribe(changed);
     return { store, send, index, changed };
   };
+
+  it("preserves edits and deletions when snapshot echoes arrive", () => {
+    const garden = fakeSavedGarden();
+    const template = fakePlantTemplate();
+    const { send, changed, index } = setup(garden);
+    appliedSnapshots.add("snapshot");
+    send(garden, { ...garden.body, name: "Original" }, "snapshot");
+    send(template, template.body, "snapshot");
+    expect(changed).not.toHaveBeenCalled();
+    send(garden, { ...garden.body, name: "Renamed" });
+    send(template, template.body);
+    expect(index().references[garden.uuid]?.body).toMatchObject({ name: "Renamed" });
+    expect(Object.keys(index().byKind.PlantTemplate)).toHaveLength(1);
+  });
 
   it("publishes the latest value per point in a single store update", () => {
     const plant = fakePlant();

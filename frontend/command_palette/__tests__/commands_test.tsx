@@ -829,6 +829,7 @@ describe("buildCommands()", () => {
     command?.actions?.[0].execute();
     command?.actions?.[1].execute();
     expect(snapshotGarden).toHaveBeenCalledWith(navigate);
+    expect(dispatch).toHaveBeenCalledWith("snapshot-action");
     expect(newSavedGarden).toHaveBeenCalledWith(navigate, "", "");
     expect(dispatch).toHaveBeenCalledWith("new-garden-action");
   });
