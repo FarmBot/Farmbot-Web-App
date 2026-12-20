@@ -215,6 +215,31 @@ describe("<Tools />", () => {
     expect(container).toContainHTML("toolbay5");
   });
 
+  it("moves a tool past another without reattaching their models", () => {
+    const p = fakeProps();
+    p.toolSlots = savedToolSlots(["seeder", "weeder"]);
+    p.mountedToolId = 1;
+    const { container, rerender } = render(<Tools {...p} />);
+    const slots = () => container.querySelectorAll("[name='slot']");
+    const [seeder, weeder] = Array.from(slots());
+    const seederMesh = seeder.querySelector("[name='seeder']");
+    const weederMesh = weeder.querySelector("[name='weeder']");
+    expect(seederMesh).toBeTruthy();
+    expect(weederMesh).toBeTruthy();
+    const position = seeder.getAttribute("position");
+    const moved = savedToolSlots(["seeder", "weeder"]);
+    moved[0].toolSlot.body.y = 200;
+    rerender(<Tools {...p} toolSlots={moved} />);
+    expect(slots()).toHaveLength(2);
+    expect(slots()[0]).toBe(seeder);
+    expect(slots()[1]).toBe(weeder);
+    expect(seeder.querySelector("[name='seeder']")).toBe(seederMesh);
+    expect(weeder.querySelector("[name='weeder']")).toBe(weederMesh);
+    expect(seeder.getAttribute("position")).not.toEqual(position);
+    rerender(<Tools {...p} toolSlots={moved.slice(1)} />);
+    expect(slots()[0]).toBe(weeder);
+  });
+
   it("hides offset markers by default and updates the debug toggle", () => {
     const p = fakeProps();
     p.toolSlots = savedToolSlots(["seeder"]);
