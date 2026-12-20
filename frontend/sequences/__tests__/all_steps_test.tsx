@@ -1,7 +1,12 @@
 import React from "react";
+import { mockDispatch } from "../../__test_support__/fake_dispatch";
+import { Actions } from "../../constants";
+import { Path } from "../../internal_urls";
 import { AllSteps, AllStepsProps } from "../all_steps";
 import { createEvent, render, fireEvent } from "@testing-library/react";
-import { fakeSequence } from "../../__test_support__/fake_state/resources";
+import {
+  fakeSequence, fakeWebAppConfig,
+} from "../../__test_support__/fake_state/resources";
 import { maybeTagStep, getStepTag } from "../../resources/sequence_tagging";
 import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
 import { emptyState } from "../../resources/reducer";
@@ -83,14 +88,48 @@ describe("<AllSteps />", () => {
     expect(p.onDrop).toHaveBeenCalledWith(0, "fake key");
   });
 
-  it("displays hover highlight", () => {
+  it("highlights visualized steps locally in the 3D editor", () => {
     const p = fakeProps();
-    p.visualized = "uuid";
-    p.sequence.body.body = [{ kind: "wait", args: { milliseconds: 0 } }];
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = true;
+    p.resources = buildResourceIndex([config]).index;
+    p.sequence.body.body = [{ kind: "wait", args: { milliseconds: 1000 } }];
     p.sequence.body.body.map(step => maybeTagStep(step));
-    p.hoveredStep = getStepTag(p.sequence.body.body[0]);
+    const { container, rerender } = render(<AllSteps {...p} />);
+    const step = container.querySelector(".sequence-step")!;
+    expect(step.classList.contains("visualized")).toBeFalsy();
+    rerender(<AllSteps {...p} visualized={p.sequence.uuid} />);
+    expect(step.classList.contains("visualized")).toBeTruthy();
+    fireEvent.mouseEnter(step);
+    fireEvent.mouseLeave(step);
+    expect(p.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("shares step hover with a linked map", () => {
+    const designer = jest.spyOn(Path, "inDesigner").mockReturnValue(true);
+    const p = fakeProps();
+    const dispatch = jest.fn();
+    p.dispatch = mockDispatch(dispatch);
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = false;
+    p.resources = buildResourceIndex([config]).index;
+    p.visualized = p.sequence.uuid;
+    p.sequence.body.body = [1000, 500].map(milliseconds =>
+      ({ kind: "wait", args: { milliseconds } }));
+    p.sequence.body.body.map(step => maybeTagStep(step));
+    p.hoveredStep = getStepTag(p.sequence.body.body[1]);
     const { container } = render(<AllSteps {...p} />);
-    expect(container.innerHTML).toContain("hovered");
+    const steps = container.querySelectorAll(".sequence-step");
+    expect(steps[1].classList.contains("hovered")).toEqual(true);
+    fireEvent.mouseEnter(steps[0]);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.HOVER_SEQUENCE_STEP, payload: getStepTag(p.sequence.body.body[0]),
+    });
+    fireEvent.mouseLeave(steps[0]);
+    designer.mockRestore();
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: Actions.HOVER_SEQUENCE_STEP, payload: undefined,
+    });
   });
 
   it("doesn't display hover highlight", () => {
