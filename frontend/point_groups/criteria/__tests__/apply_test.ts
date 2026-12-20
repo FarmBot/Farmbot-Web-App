@@ -181,6 +181,17 @@ describe("pointsSelectedByGroup()", () => {
       .toEqual([point, plant, otherPlant]);
   });
 
+  it("lists each match once for a criteria-only group", () => {
+    const group = fakePointGroup();
+    group.body.point_ids = [];
+    group.body.criteria.string_eq = { "meta.color": ["red"] };
+    const point = fakePoint();
+    point.body.meta.color = "red";
+    const other = fakePoint();
+    other.body.meta.color = "blue";
+    expect(pointsSelectedByGroup(group, [point, other, point])).toEqual([point]);
+  });
+
   it("returns group points", () => {
     const group = fakePointGroup();
     group.body.point_ids = [1];

@@ -1,4 +1,4 @@
-import { get, uniq, gt, lt, isNumber, isEqual } from "lodash";
+import { property, uniq, gt, lt, isNumber, isEqual } from "lodash";
 import { TaggedPoint, TaggedPointGroup } from "farmbot";
 import moment from "moment";
 import { parseTimestamp } from "../../util/util";
@@ -23,14 +23,18 @@ const criteriaChecks = (
       const fields: [string, (string | number)[] | undefined][] =
         Object.entries(criteria[key]);
       if (fields.every(([, values]) => !values?.length)) { return []; }
-      return fields.map(([field, values]) =>
-        point => !!values?.includes(get(point.body, field) as string | number));
+      return fields.map(([field, values]) => {
+        const read = property<object, string | number>(field);
+        return point => !!values?.includes(read(point.body));
+      });
     }
     case "number_gt":
     case "number_lt": {
       const compare = key == "number_gt" ? gt : lt;
-      return Object.entries(criteria[key]).map(([field, value]) =>
-        point => isNumber(value) && compare(get(point.body, field), value));
+      return Object.entries(criteria[key]).map(([field, value]) => {
+        const read = property<object, number>(field);
+        return point => isNumber(value) && compare(read(point.body), value);
+      });
     }
     case "day": {
       if (dayCriteriaEmpty(criteria.day)) { return []; }
@@ -64,8 +68,10 @@ export const selectPointsByCriteria = (
 /** Return all points selected by group manual additions and criteria. */
 export const pointsSelectedByGroup =
   (group: TaggedPointGroup, allPoints: TaggedPoint[]) => {
+    const matches = selectPointsByCriteria(group.body.criteria, allPoints);
+    if (!group.body.point_ids.length) { return uniq(matches); }
     const manualIds = new Set(group.body.point_ids);
     return uniq(allPoints
       .filter(p => manualIds.has(p.body.id || 0))
-      .concat(selectPointsByCriteria(group.body.criteria, allPoints)));
+      .concat(matches));
   };

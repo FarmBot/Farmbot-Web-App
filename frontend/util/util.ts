@@ -6,7 +6,6 @@ import type {
   ResourceName,
 } from "farmbot";
 import {
-  sortBy,
   merge,
   isNumber,
 } from "lodash";
@@ -40,7 +39,8 @@ export function betterCompact<T>(input: (T | undefined)[]): T[] {
 
 /** Sorts a list of tagged resources. Unsaved resource get put on the end. */
 export function sortResourcesById<T extends TaggedResource>(input: T[]): T[] {
-  return sortBy(input, (x) => x.body.id || Infinity);
+  return input.slice().sort((a, b) =>
+    (a.body.id || Infinity) - (b.body.id || Infinity));
 }
 
 /**

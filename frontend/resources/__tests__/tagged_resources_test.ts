@@ -41,7 +41,9 @@ describe("isTaggedResource()", () => {
     const invalid = [
       { kind: 42 }, { kind: undefined }, { uuid: 42 }, { uuid: undefined },
       { kind: Object("Tool") }, { uuid: Object("Tool.1.1") },
-      { body: "invalid" },
+      { body: "invalid" }, { body: undefined },
+      // eslint-disable-next-line no-null/no-null
+      { body: null },
     ];
     invalid.forEach(field => {
       const resource = { ...fakeTool(), ...field };

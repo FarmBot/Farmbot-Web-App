@@ -1,4 +1,4 @@
-import { isObject, chain } from "lodash";
+import { chain } from "lodash";
 import { betterCompact } from "../util";
 import { assertUuid } from "./util";
 import {
@@ -45,10 +45,10 @@ export function sanityCheck(x: object): x is TaggedResource {
 
 export function isTaggedResource(x: object): x is TaggedResource {
   const resource = x as Partial<TaggedResource>;
-  if (isObject(resource) &&
+  if (resource &&
     typeof resource.kind == "string" &&
     typeof resource.uuid == "string" &&
-    isObject(resource.body)) {
+    resource.body && typeof resource.body == "object") {
     return true;
   }
   console.error(JSON.stringify(x));

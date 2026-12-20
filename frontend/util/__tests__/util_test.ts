@@ -1,4 +1,5 @@
 import * as Util from "../util";
+import { fakeTool } from "../../__test_support__/fake_state/resources";
 import { fakeTimeSettings } from "../../__test_support__/fake_time_settings";
 
 afterEach(() => {
@@ -47,6 +48,17 @@ describe("util", () => {
       expect(setTimeoutMock).toHaveBeenCalled();
       expect(el.scrollTop).toEqual(10);
     });
+  });
+
+  it("sorts saved resources by ID, leaving drafts last in input order", () => {
+    const tools = [fakeTool(), fakeTool(), fakeTool(), fakeTool()];
+    const [a, b, c, d] = tools;
+    a.body.id = 10;
+    delete b.body.id;
+    c.body.id = 2;
+    delete d.body.id;
+    expect(Util.sortResourcesById(tools)).toEqual([c, a, b, d]);
+    expect(tools).toEqual([a, b, c, d]);
   });
 
   describe("betterCompact", () => {
