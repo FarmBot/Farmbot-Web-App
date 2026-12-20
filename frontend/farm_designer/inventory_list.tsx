@@ -23,11 +23,14 @@ interface InventoryPageProps {
 }
 
 export function useInventoryPage<T extends HTMLElement>(
-  first: boolean, rootSelector: string,
+  required: boolean, rootSelector: string,
 ) {
   // eslint-disable-next-line no-null/no-null
   const ref = React.useRef<T>(null);
-  const [loaded, setLoaded] = React.useState(first || !window.IntersectionObserver);
+  const [loaded, setLoaded] =
+    React.useState(required || !window.IntersectionObserver);
+  // Keyboard navigation can target an offscreen page before it intersects.
+  if (required && !loaded) { setLoaded(true); }
   React.useEffect(() => {
     if (loaded) { return; }
     const page = ref.current!;

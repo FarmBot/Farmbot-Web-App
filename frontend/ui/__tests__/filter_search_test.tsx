@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { range } from "lodash";
 import {
   filterItems, FilterSearch, FilterSearchProps,
 } from "../filter_search";
@@ -117,6 +118,59 @@ describe("<FilterSearch />", () => {
     expect(screen.queryByText(other.label)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText(mint.label));
     expect(p.onChange).toHaveBeenCalledWith(mint);
+  });
+
+  const manyOptions = () => {
+    const p = fakeProps();
+    p.items = range(180).map(value => fakeItem({ value, label: `Item ${value}` }));
+    return p;
+  };
+
+  it("searches every page and skips the heading on Enter", async () => {
+    const p = manyOptions();
+    p.items[0] = fakeItem({ heading: true, headingId: "Plant", label: "Plants" });
+    p.items[118].headingId = "Plant";
+    render(<FilterSearch {...p} />);
+    fireEvent.click(screen.getByText(p.selectedItem.label));
+    const search = await screen.findByRole("combobox");
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.getByText("No results.")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Item 118" } });
+    expect(screen.getByText("Plants")).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.keyUp(search, { key: "Enter" });
+    expect(p.onChange).toHaveBeenCalledWith(p.items[118]);
+  });
+
+  it("loads options for scrolling and keyboard wraparound", async () => {
+    const original = window.IntersectionObserver;
+    const notify: IntersectionObserverCallback[] = [];
+    const observer = (callback: IntersectionObserverCallback) => {
+      notify.push(callback);
+      return { observe: jest.fn(), disconnect: jest.fn() };
+    };
+    window.IntersectionObserver =
+      jest.fn(observer) as unknown as typeof IntersectionObserver;
+    try {
+      const p = manyOptions();
+      p.items[75].heading = true;
+      render(<FilterSearch {...p} />);
+      fireEvent.click(screen.getByText(p.selectedItem.label));
+      const search = await screen.findByRole("combobox");
+      expect(screen.queryByText("Item 60")).toBeNull();
+      expect(screen.queryByText("Item 179")).toBeNull();
+      act(() => notify[0]([{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver));
+      expect(screen.getByText("Item 60")).toBeInTheDocument();
+      fireEvent.keyDown(search, { key: "ArrowUp" });
+      expect(screen.queryByText("Item 110")).toBeNull();
+      expect(screen.getByText("Item 179")).toBeInTheDocument();
+      fireEvent.keyDown(search, { key: "Enter" });
+      fireEvent.keyUp(search, { key: "Enter" });
+      expect(p.onChange).toHaveBeenCalledWith(p.items[179]);
+    } finally {
+      window.IntersectionObserver = original;
+    }
   });
 });
 

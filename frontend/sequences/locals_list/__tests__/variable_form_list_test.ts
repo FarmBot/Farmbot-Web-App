@@ -71,6 +71,23 @@ describe("variableFormList()", () => {
       .toEqual(expect.objectContaining({ headingId: "Weed" }));
   });
 
+  it("shares locations across steps and refreshes them on edits", () => {
+    const plant = fakePlant();
+    plant.body.id = 42;
+    plant.body.name = "Carrot";
+    const resources = buildResourceIndex([plant]).index;
+    const offset = { label: "Offset", value: "offset" };
+    const first = variableFormList(resources, [offset]);
+    const second = variableFormList(resources, []);
+    const item = (list: typeof first) => list.find(ddi => ddi.value === "42");
+    expect(item(first)?.label).toContain("Carrot");
+    expect(item(second)).toBe(item(first));
+    expect(second).not.toContain(offset);
+    const updated = { ...plant, body: { ...plant.body, name: "Radish" } };
+    const next = buildResourceIndex([updated]).index;
+    expect(item(variableFormList(next, []))?.label).toContain("Radish");
+  });
+
   it("returns empty dropdown list", () => {
     const resources = buildResourceIndex([]).index;
     expect(variableFormList(resources, []))

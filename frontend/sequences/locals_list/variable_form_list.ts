@@ -8,6 +8,7 @@ import {
   maybeFindToolSlotById,
 } from "../../resources/selectors";
 import { betterCompact } from "../../util";
+import { memoizeLast } from "../../util/memoize_last";
 import {
   TaggedTool, TaggedPoint, TaggedToolSlotPointer, Xyz, Vector3,
   TaggedSequence,
@@ -24,9 +25,11 @@ import type { MapSelectionResult } from
   "../../three_d_garden/location_selection";
 import { axisIsMounted, mountStageLabel } from "../../tools/mount_stage";
 
+const toolSlots = memoizeLast(selectAllToolSlotPointers);
+
 /** Return tool and location for all tools currently in tool slots. */
 export function activeToolDDIs(resources: ResourceIndex): DropDownItem[] {
-  const slots = selectAllToolSlotPointers(resources);
+  const slots = toolSlots(resources);
   return betterCompact(slots
     .map(slot => {
       const tool = maybeFindToolById(resources, slot.body.tool_id);
@@ -71,6 +74,16 @@ const points2ddi = (allPoints: TaggedPoint[], pointerType: PointerTypeName) =>
     .filter(x => x.body.pointer_type === pointerType)
     .map(formatPoint)
     .filter(x => parseInt("" + x.value) > 0);
+
+// Each move has its own variables, but shares the same garden locations.
+const pointItems = memoizeLast((resources: ResourceIndex) => {
+  const points = selectAllActivePoints(resources);
+  return {
+    plants: points2ddi(points, "Plant"),
+    points: points2ddi(points, "GenericPointer"),
+    weeds: points2ddi(points, "Weed"),
+  };
+});
 
 export const groups2Ddi = (
   groups: TaggedPointGroup[],
@@ -134,10 +147,7 @@ export function variableFormList(
   if (variableType == VariableType.Resource) {
     return [];
   }
-  const allPoints = selectAllActivePoints(resources);
-  const plantDDI = points2ddi(allPoints, "Plant");
-  const genericPointerDDI = points2ddi(allPoints, "GenericPointer");
-  const weedDDI = points2ddi(allPoints, "Weed");
+  const { plants, points, weeds } = pointItems(resources);
   const toolDDI = activeToolDDIs(resources);
   const allGroups = selectAllPointGroups(resources);
   return [COORDINATE_DDI()]
@@ -147,11 +157,11 @@ export function variableFormList(
     .concat(displayGroups ? heading("PointGroup") : [])
     .concat(displayGroups ? groups2Ddi(allGroups) : [])
     .concat(heading("Plant"))
-    .concat(plantDDI)
+    .concat(plants)
     .concat(heading("GenericPointer"))
-    .concat(genericPointerDDI)
+    .concat(points)
     .concat(heading("Weed"))
-    .concat(weedDDI);
+    .concat(weeds);
 }
 
 /** Create drop down item with label; i.e., "Point/Plant (1, 2, 3)" */

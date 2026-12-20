@@ -1,10 +1,46 @@
 import React from "react";
-import { Button, Classes, MenuItem, Alignment } from "@blueprintjs/core";
-import { Select, ItemRenderer } from "@blueprintjs/select";
+import { Button, Classes, Menu, MenuItem, Alignment } from "@blueprintjs/core";
+import {
+  Select, ItemRenderer, ItemListRendererProps, ItemListRenderer,
+} from "@blueprintjs/select";
+import { chunk } from "lodash";
+import { useInventoryPage } from "../farm_designer/inventory_list";
 import { DropDownItem } from "./fb_select";
 import { t } from "../i18next_wrapper";
 
 const SelectComponent = Select.ofType<DropDownItem>();
+
+const PAGE_SIZE = 50;
+type MenuPageProps = Pick<ItemListRendererProps<DropDownItem>,
+  "activeItem" | "renderItem" | "items"> & { start: number };
+
+const MenuPage = ({ items, start, activeItem, renderItem }: MenuPageProps) => {
+  const required = start == 0 || items.some(item => item === activeItem);
+  const { ref, loaded } = useInventoryPage<HTMLLIElement>(
+    required, `.${Classes.MENU}`);
+  if (loaded) {
+    return <>{items.map((item, i) => renderItem(item, start + i))}</>;
+  }
+  // Reserve the same menu width before the rows mount, including wide labels.
+  // Blueprint rows are 30px high. Section headings add a 1px border.
+  const height = 30 * items.length + items.filter(item => item.heading).length;
+  return <li ref={ref} aria-hidden={true} className={Classes.MENU_ITEM}
+    style={{
+      height, whiteSpace: "pre-line", overflowWrap: "anywhere", overflow: "hidden",
+      visibility: "hidden", paddingLeft: "1rem",
+    }}>
+    {items.map(item => item.label).join("\n")}
+  </li>;
+};
+
+const renderMenu: ItemListRenderer<DropDownItem> = props =>
+  <Menu role="listbox" {...props.menuProps} ulRef={props.itemsParentRef}>
+    {props.filteredItems.length
+      ? chunk(props.filteredItems, PAGE_SIZE).map((items, i) =>
+        <MenuPage key={i} start={i * PAGE_SIZE} items={items}
+          activeItem={props.activeItem} renderItem={props.renderItem} />)
+      : <MenuItem disabled text={t("No results.")} />}
+  </Menu>;
 
 export interface FilterSearchProps {
   items: DropDownItem[];
@@ -39,7 +75,9 @@ export class FilterSearch
     return <SelectComponent
       {...flags}
       items={items}
+      itemDisabled={"heading"}
       itemListPredicate={filterItems}
+      itemListRenderer={items.length > PAGE_SIZE ? renderMenu : undefined}
       itemRenderer={this.default}
       noResults={<MenuItem disabled text={t("No results.")} />}
       onItemSelect={this.handleValueChange}
@@ -78,6 +116,8 @@ export class FilterSearch
       const { handleClick, index } = params;
       const i: Partial<DropDownItem> = item || { label: "" };
       return <MenuItem
+        id={params.id}
+        ref={params.ref}
         className={this.styleFor(i)}
         key={index + (i.label || "")}
         onClick={handleClick}
