@@ -108,18 +108,25 @@ export const emptyState = (): RestResources => {
   };
 };
 
-const logWriteKind = (payload: TaggedResource | TaggedResource[]) =>
-  arrayWrap(payload).every(r => r.kind == "Log") ? "Log" : undefined;
+const batchWriteKind = (payload: TaggedResource | TaggedResource[]) => {
+  const resources = arrayWrap(payload);
+  const kind = resources[0]?.kind;
+  return ["Log", "Point", "SensorReading"].includes(kind)
+    && resources.every(r => r.kind == kind)
+    ? kind
+    : undefined;
+};
 
 // These writes update the common indexes without mutating unrelated bodies.
 const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) => {
+  if ([Actions.BATCH_DESTROY_RESOURCE_OK, Actions.BATCH_INIT, Actions.INIT_RESOURCE]
+    .includes(action.type)) {
+    return batchWriteKind(action.payload as TaggedResource | TaggedResource[]);
+  }
   switch (action.type) {
     case Actions.SAVE_POINTS_OK:
     case Actions.DELETE_POINT_OK:
       return "Point";
-    case Actions.BATCH_INIT:
-    case Actions.INIT_RESOURCE:
-      return logWriteKind(action.payload as TaggedResource | TaggedResource[]);
     case Actions.SAVE_RESOURCE_OK: {
       const { kind } = action.payload as TaggedResource;
       return ["Device", "Log", "Point", "WebAppConfig"].includes(kind)

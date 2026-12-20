@@ -19,7 +19,8 @@ import { EditResourceParams } from "../../api/interfaces";
 import { resourceReady } from "../../sync/actions";
 import {
   fakeCurve, fakeFbosConfig, fakeWebAppConfig,
-  fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSequence, fakeWeed,
+  fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSensorReading,
+  fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { PlantPointer } from "farmbot/dist/resources/api_resources";
 
@@ -564,6 +565,27 @@ describe("resource reducer", () => {
     expect(selectAllPoints(next.index)).toEqual([plant]);
     expect(selectAllPoints(both.index)).toEqual([]);
     expect(selectAllPoints(first.index)).toEqual([weed]);
+  });
+
+  it("keeps batch writes isolated to the affected sensor readings", () => {
+    const plant = fakePlant();
+    const reading = fakeSensorReading();
+    const key = joinKindAndId("SensorReading", reading.body.id);
+    const state = buildResourceIndex([plant]);
+    const added = resourceReducer(state, {
+      type: Actions.BATCH_INIT, payload: [reading],
+    });
+    const removed = resourceReducer(added, {
+      type: Actions.BATCH_DESTROY_RESOURCE_OK, payload: [reading],
+    });
+    expect(added.index.byKindAndId[key]).toEqual(reading.uuid);
+    expect(added.index.references[reading.uuid]).toEqual(reading);
+    [state, removed].forEach(({ index }) => {
+      expect(index.byKindAndId[key]).toBeUndefined();
+      expect(index.references[reading.uuid]).toBeUndefined();
+      expect(index.byKind.Point).toBe(added.index.byKind.Point);
+      expect(index.references[plant.uuid]).toBe(added.index.references[plant.uuid]);
+    });
   });
 
   it("updates group counts and curve usage for an entire grid", () => {

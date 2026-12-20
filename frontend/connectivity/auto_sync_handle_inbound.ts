@@ -6,13 +6,15 @@ import { DeleteMqttData, MqttDataResult, UpdateMqttData } from "./interfaces";
 import { TaggedResource } from "farmbot";
 import type { GridItem } from "../resources/interfaces";
 import {
-  pendingGridSaves, pendingPointDeletes, pendingReadingDeletes,
+  outstandingRequests, pendingGridSaves, pendingPointDeletes, pendingReadingDeletes,
 } from "./data_consistency";
 
+export type Change =
+  | UpdateMqttData<TaggedResource>
+  | DeleteMqttData<TaggedResource>;
+
 // A grid stays out of the editable index until all its writes settle.
-const collectGridChange = (
-  data: UpdateMqttData<TaggedResource> | DeleteMqttData<TaggedResource>,
-) => {
+const collectGridChange = (data: Change) => {
   if (data.kind != "Point" && data.kind != "PlantTemplate") { return false; }
   if (data.status == "UPDATE") {
     const own = pendingGridSaves.get(data.sessionId);
@@ -32,27 +34,30 @@ const collectGridChange = (
   return true;
 };
 
+const collectDelete = ({ kind, id }: DeleteMqttData<TaggedResource>) => {
+  const batch = kind == "Point"
+    ? pendingPointDeletes.get(id)
+    : kind == "SensorReading" && pendingReadingDeletes.get(id);
+  return batch && batch.add(id);
+};
+
 export function handleInbound(dispatch: Function,
   getState: GetState,
-  data: MqttDataResult<TaggedResource>) {
-  if (pendingGridSaves.size && (data.status == "UPDATE" || data.status == "DELETE")
-    && collectGridChange(data)) { return; }
-  switch (data.status) {
-    case "ERR":
-    case "SKIP":
-      return;
-    case "UPDATE":
-      return handleCreateOrUpdate(dispatch, getState, data);
-    case "DELETE":
-      const batch = data.kind == "Point"
-        ? pendingPointDeletes.get(data.id)
-        : data.kind == "SensorReading" && pendingReadingDeletes.get(data.id);
-      if (batch) {
-        batch.add(data.id);
-        return;
-      }
-      const i = getState().resources.index;
-      const r = i.references[maybeDetermineUuid(i, data.kind, data.id) || "NO"];
-      return r ? dispatch(destroyOK(r)) : undefined; // Dont delete untracked.
+  data: MqttDataResult<TaggedResource>,
+  enqueue?: (change: Change) => void) {
+  if (data.status == "ERR" || data.status == "SKIP") { return; }
+  if (pendingGridSaves.size && collectGridChange(data)) { return; }
+  if (data.status == "DELETE" && collectDelete(data)) { return; }
+  if (enqueue) {
+    if (data.status == "DELETE" || !outstandingRequests.all.has(data.sessionId)) {
+      enqueue(data);
+    }
+    return;
   }
+  if (data.status == "UPDATE") {
+    return handleCreateOrUpdate(dispatch, getState, data);
+  }
+  const i = getState().resources.index;
+  const r = i.references[maybeDetermineUuid(i, data.kind, data.id) || "NO"];
+  return r ? dispatch(destroyOK(r)) : undefined;
 }

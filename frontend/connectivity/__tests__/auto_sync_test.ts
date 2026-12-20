@@ -12,16 +12,18 @@ import {
   handleCreateOrUpdate,
 } from "../auto_sync";
 import * as crud from "../../api/crud";
-import { SpecialStatus, TaggedSequence } from "farmbot";
+import { SpecialStatus, TaggedResource, TaggedSequence } from "farmbot";
 import { Actions } from "../../constants";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
-  fakePlant, fakeSequence,
+  fakePlant, fakeSensorReading, fakeSequence,
 } from "../../__test_support__/fake_state/resources";
 import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
 import { GetState } from "../../redux/interfaces";
 import { SyncPayload, UpdateMqttData, Reason } from "../interfaces";
-import { outstandingRequests, storeUUID } from "../data_consistency";
+import {
+  outstandingRequests, pendingReadingDeletes, storeUUID,
+} from "../data_consistency";
 import { unpackUUID } from "../../util";
 import { cloneDeep, omit, range } from "lodash";
 
@@ -111,6 +113,7 @@ describe("handleCreateOrUpdate", () => {
     });
 
   it("ignores an XL demo burst already loaded through the API", () => {
+    jest.useFakeTimers();
     const plants = range(253).map(() => fakePlant());
     const state = fakeState();
     state.resources = buildResourceIndex(plants);
@@ -130,6 +133,9 @@ describe("handleCreateOrUpdate", () => {
     )));
 
     expect(dispatch).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(50));
+    jest.useRealTimers();
+    expect(dispatch).not.toHaveBeenCalled();
     expect(result.current).toBe(initialSnapshot);
     dispatch.mockRestore();
   });
@@ -148,6 +154,119 @@ describe("handleCreateOrUpdate", () => {
     expect(result).toEqual("dispatched");
     expect(dispatch).toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("autoSync bursts", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    outstandingRequests.all.clear();
+    pendingReadingDeletes.clear();
+  });
+
+  const setup = (...resources: TaggedResource[]) => {
+    const state = fakeState();
+    state.resources = buildResourceIndex(resources);
+    const store = createStore(rootReducer, omit(state, "dispatch"));
+    const receive = autoSync(store.dispatch, () => ({
+      ...store.getState(), dispatch: store.dispatch,
+    }));
+    const send = (r: TaggedResource, body?: object, label = "remote") =>
+      receive(`bot/device_9/sync/${r.kind}/${r.body.id}`,
+        toBinary({ args: { label }, body }));
+    const index = () => store.getState().resources.index;
+    const changed = jest.fn();
+    store.subscribe(changed);
+    return { store, send, index, changed };
+  };
+
+  it("publishes the latest value per point in a single store update", () => {
+    const plant = fakePlant();
+    const added = fakePlant();
+    const { send, index, changed } = setup(plant);
+    send(plant, { ...plant.body, x: 1 });
+    jest.advanceTimersByTime(10);
+    send(added, added.body);
+    send(plant, { ...plant.body, x: 2 });
+    storeUUID("local");
+    send(plant, { ...plant.body, x: 3 }, "local");
+    jest.advanceTimersByTime(10);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(index().references[plant.uuid]?.body).toEqual({ ...plant.body, x: 2 });
+    expect(Object.keys(index().byKind.Point)).toHaveLength(2);
+  });
+
+  it("honors a newer local edit and a remote reset to the saved value", () => {
+    const plant = fakePlant();
+    const other = fakePlant();
+    const { send, index, store, changed } = setup(plant, other);
+    send(plant, { ...plant.body, y: 20 });
+    send(other, { ...other.body, y: 22 });
+    send(other, other.body);
+    store.dispatch(crud.edit(plant, { y: 42 }));
+    send(plant, { ...plant.body, y: 20 });
+    jest.advanceTimersByTime(50);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(index().references[plant.uuid]?.body).toEqual({ ...plant.body, y: 42 });
+    expect(index().references[other.uuid]?.body).toEqual(other.body);
+  });
+
+  it("applies deletes in order with creates and changes of resource kind", () => {
+    const plant = fakePlant();
+    const reading = fakeSensorReading();
+    const { send, index } = setup(reading);
+    send(plant, plant.body);
+    send(plant);
+    send(plant);
+    send(reading);
+    expect(Object.keys(index().byKind.Point)).toHaveLength(0);
+    send(plant, plant.body);
+    expect(index().references[reading.uuid]).toBeUndefined();
+    jest.advanceTimersByTime(50);
+    expect(Object.keys(index().byKind.Point)).toHaveLength(1);
+  });
+
+  it("retains the freshest edit through a delayed save and echo", () => {
+    const plant = fakePlant();
+    const saved = { ...plant.body, updated_at: "2026-12-10T01:00:00Z" };
+    const edit = { ...saved, x: 20, updated_at: "2026-12-10T01:01:00Z" };
+    plant.specialStatus = SpecialStatus.SAVING;
+    const { send, index, store } = setup(plant);
+    send(plant, edit);
+    send(plant, saved);
+    store.dispatch({
+      type: Actions.SAVE_POINTS_OK,
+      payload: [{ ...plant, specialStatus: SpecialStatus.SAVED, body: saved }],
+    });
+    jest.advanceTimersByTime(50);
+    send(plant, saved);
+    jest.advanceTimersByTime(50);
+    expect(index().references[plant.uuid]?.body).toEqual(edit);
+  });
+
+  it("applies other resource types immediately after the pending batch", () => {
+    const reading = fakeSensorReading();
+    const sequence = fakeSequence({ id: 1234 });
+    const { send, index, changed } = setup(reading, sequence);
+    send(reading, { ...reading.body, value: 555 });
+    send(sequence);
+    expect(index().references[sequence.uuid]).toBeUndefined();
+    expect(index().references[reading.uuid]?.body).toMatchObject({ value: 555 });
+    jest.advanceTimersByTime(50);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("records confirmations immediately and ignores unknown deletes", () => {
+    const reading = fakeSensorReading();
+    const { send, changed } = setup(reading);
+    const confirmed = new Set<number>();
+    pendingReadingDeletes.set(reading.body.id!, confirmed);
+    send(reading);
+    expect(confirmed.has(reading.body.id!)).toBeTruthy();
+    send(fakeSensorReading());
+    jest.advanceTimersByTime(50);
+    expect(changed).not.toHaveBeenCalled();
   });
 });
 
