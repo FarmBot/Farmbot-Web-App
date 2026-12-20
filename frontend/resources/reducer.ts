@@ -110,7 +110,7 @@ export const emptyState = (): RestResources => {
 // A homogeneous batch can share all other resource buckets.
 const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) => {
   switch (action.type) {
-    case Actions.SAVE_POINTS_OK:
+    case Actions.SAVE_POINTS_RESULT:
     case Actions.DELETE_POINT_OK:
       return "Point";
     case Actions.BATCH_INIT:
@@ -213,7 +213,7 @@ export const resourceReducer =
   generateReducer<RestResources>(emptyState(), cloneResources)
     .beforeEach(beforeEach)
     .afterEach(afterEach)
-    .add<TaggedPoint[]>(Actions.SAVE_POINTS_OK, (s, { payload }) => {
+    .add<TaggedPoint[]>(Actions.SAVE_POINTS_RESULT, (s, { payload }) => {
       indexUpsert(s.index, payload, "ongoing");
       return s;
     })

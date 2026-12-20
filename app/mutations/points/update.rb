@@ -13,9 +13,9 @@ module Points
       float :y
       float :z
       float :radius
-      integer :depth
+      integer :depth, min: -2**31, max: 2**31 - 1
       string :name
-      string :openfarm_slug
+      string :openfarm_slug, max_length: 280
       integer :pullout_direction, in: ToolSlot::PULLOUT_DIRECTIONS
       string :plant_stage, in: CeleryScriptSettingsBag::PLANT_STAGES
       time :planted_at, nils: true
@@ -28,6 +28,11 @@ module Points
       float :mount_offset_y
       float :mount_offset_z
       integer :mount_stage, in: ToolSlot::MOUNT_STAGES
+    end
+
+    def initialize(*args)
+      @curve_checks = yield if block_given?
+      super
     end
 
     def validate

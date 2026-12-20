@@ -52,7 +52,7 @@ FarmBot::Application.routes.draw do
 
     resources(:points, except: []) do
       post :search, on: :collection
-      post :batch, on: :collection
+      match :batch, via: [:post, :patch], on: :collection
     end
 
     # Sequence sharing endpoints:

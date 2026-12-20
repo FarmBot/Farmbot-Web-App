@@ -25,7 +25,7 @@ module Api
       mutate(current_device.with_lock { Points::Create.run(raw_json, device_params) })
     end
 
-    # Return one result per input, preserving partial success at the point limit.
+    # Return one result per input, preserving partial success for creates and edits.
     def batch
       rows = raw_json
       unless valid_batch?(rows)
@@ -34,11 +34,28 @@ module Api
 
       request_id = Transport.current.current_request_id
       results = current_device.with_lock do
-        count = current_device.points.count
         curve_checks = {}
+        if request.patch?
+          ids = rows.map { |row| row[:body][:id] }
+          existing = points.where(id: ids).order(:id).lock.index_by(&:id)
+        else
+          count = current_device.points.count
+        end
         rows.map.with_index do |row, index|
           Transport.current.set_current_request_id(row[:label])
-          create_row(row[:body], count + index, curve_checks)
+          body = row[:body]
+          if body.key?(:meta) && !body[:meta].is_a?(Hash)
+            next { error: { meta: "Expected an object." } }
+          end
+
+          if existing
+            point = existing[body[:id]]
+            next { error: { id: "Point not found." } } unless point
+
+            save_row(Points::Update.new(body, { point: point }, device_params) { curve_checks })
+          else
+            save_row(Points::Create.new(body, device_params) { [count + index, curve_checks] })
+          end
         end
       end
       render json: results
@@ -61,11 +78,16 @@ module Api
 
     private
 
-    def create_row(body, max_count, curve_checks)
-      result = Points::Create.new(body, device_params) { [max_count, curve_checks] }.run
+    def save_row(mutation)
+      # A conflicting tool assignment must not roll back neighboring rows.
+      result = Point.transaction(requires_new: mutation.tool_id.present?) { mutation.run }
       return { error: result.errors.message } unless result.success?
 
       result.result.force_serialization
+    rescue ActiveRecord::RecordNotUnique
+      raise if mutation.tool_id.blank?
+
+      { error: { tool_id: ToolSlot::IN_USE } }
     rescue ActiveRecord::RecordInvalid => e
       { error: e.record.errors.to_hash.transform_values(&:first) }
     end
@@ -73,10 +95,14 @@ module Api
     def valid_batch?(rows)
       return false unless rows.is_a?(Array) && rows.size.between?(1, 100)
 
-      rows.all? do |row|
+      valid = rows.all? do |row|
         row.is_a?(Hash) && row[:body].is_a?(Hash) &&
           row[:label].is_a?(String) && row[:label].size.between?(1, 100)
       end
+      return valid unless valid && request.patch?
+
+      ids = rows.map { |row| row[:body][:id] }
+      ids.all? { |id| id.is_a?(Integer) && id.positive? } && ids.uniq.size == ids.size
     end
 
     def point

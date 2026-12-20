@@ -45,11 +45,11 @@ module Points
     optional do
       hstore :meta
       float :radius, default: 25
-      integer :depth, default: 0
+      integer :depth, min: -2**31, max: 2**31 - 1, default: 0
       integer :pullout_direction, in: ToolSlot::PULLOUT_DIRECTIONS
       integer :tool_id, empty: true
       string :name
-      string :openfarm_slug, default: "not-set"
+      string :openfarm_slug, max_length: 280, default: "not-set"
       string :plant_stage,
              in: CeleryScriptSettingsBag::PLANT_STAGES
       time :planted_at

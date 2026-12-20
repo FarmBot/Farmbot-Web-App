@@ -1,3 +1,6 @@
+import axios from "axios";
+import * as tracking from "../../connectivity/data_consistency";
+import * as toasts from "../../toast_errors";
 import React from "react";
 import { range } from "lodash";
 import { cleanup, fireEvent, render } from "@testing-library/react";
@@ -9,7 +12,7 @@ import {
   WeedsSectionProps,
 } from "../weeds_inventory";
 import { fakeState } from "../../__test_support__/fake_state";
-import { GetState, ReduxAction } from "../../redux/interfaces";
+import { ReduxAction } from "../../redux/interfaces";
 import { resourceReducer } from "../../resources/reducer";
 import { SpecialStatus, TaggedResource } from "farmbot";
 import {
@@ -23,7 +26,6 @@ import {
   buildResourceIndex,
 } from "../../__test_support__/resource_index_builder";
 import { BooleanSetting } from "../../session_keys";
-import * as crud from "../../api/crud";
 import { PanelSection } from "../../plants/plant_inventory";
 import * as pointGroupActions from "../../point_groups/actions";
 import { DEFAULT_CRITERIA } from "../../point_groups/criteria/interfaces";
@@ -57,7 +59,11 @@ beforeEach(() => {
   jest.useRealTimers();
   window.confirm = originalConfirm;
   API.setBaseUrl("");
-  jest.spyOn(crud, "savePending").mockImplementation(() => jest.fn());
+  jest.spyOn(tracking, "startTracking").mockImplementation(jest.fn());
+  jest.spyOn(tracking, "stopTracking").mockImplementation(jest.fn());
+  jest.spyOn(toasts, "toastErrors").mockImplementation(jest.fn());
+  jest.spyOn(axios, "patch");
+  jest.spyOn(axios, "post");
   jest.spyOn(deletePoints, "deletePointsByIds")
     .mockImplementation(jest.fn());
 });
@@ -296,8 +302,11 @@ describe("<WeedsSection />", () => {
     expect(container.innerHTML).toContain("fa-caret-down");
   });
 
-  const approve = async (p: WeedsSectionProps, records: TaggedResource[]) => {
-    const state = fakeState();
+  const approve = async (p: WeedsSectionProps, records: TaggedResource[],
+    state = fakeState()) => {
+    if (!records.some(r => r.kind == "WebAppConfig")) {
+      records = [...records, fakeWebAppConfig()];
+    }
     state.resources = buildResourceIndex(records);
     const dispatch = jest.fn();
     const { container } = render(<WeedsSection {...p} open={true}
@@ -322,45 +331,38 @@ describe("<WeedsSection />", () => {
     first.body.plant_stage = second.body.plant_stage = "pending";
     hidden.body.plant_stage = "pending";
     const current = { ...first, body: { ...first.body, radius: 85 } };
+    const patch = jest.spyOn(axios, "patch").mockImplementation((_url, rows) =>
+      Promise.resolve({ data: Array.isArray(rows) && rows.map(r => r.body) }));
     const records = await approve(p, [current, second, active, hidden, saving]);
     expect(records[saving.uuid]).toEqual(saving);
     expect(records[first.uuid]?.body)
       .toEqual({ ...current.body, plant_stage: "active" });
-    expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.SAVING);
+    expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.SAVED);
     expect(records[hidden.uuid]?.body).toEqual(hidden.body);
-    expect(crud.savePending).toHaveBeenCalledTimes(2);
-    expect(crud.savePending)
-      .toHaveBeenCalledWith(first.uuid, SpecialStatus.DIRTY);
-    expect(crud.savePending)
-      .toHaveBeenCalledWith(second.uuid, SpecialStatus.DIRTY);
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch.mock.calls[0][1]).toEqual([current, second].map(weed => ({
+      label: expect.any(String),
+      body: { ...weed.body, plant_stage: "active" },
+    })));
   });
 
   it("returns only unchanged failed approvals to Pending", async () => {
     const p = fakeProps();
     const [saved, retry, edited] = p.items;
     p.items.forEach(weed => { weed.body.plant_stage = "pending"; });
-    (crud.savePending as jest.Mock).mockImplementation((uuid: string) =>
-      (dispatch: Function, getState: GetState) => {
-        const state = getState();
-        if (uuid == saved.uuid) {
-          dispatch({
-            type: Actions.SAVE_RESOURCE_OK,
-            payload: state.resources.index.references[uuid],
-          });
-          return Promise.resolve();
-        }
-        if (uuid == edited.uuid) {
-          state.resources = resourceReducer(state.resources, {
-            type: Actions.EDIT_RESOURCE, payload: { uuid, update: { radius: 81 } },
-          });
-        }
-        dispatch({
-          type: Actions._RESOURCE_NO,
-          payload: { uuid, statusBeforeError: SpecialStatus.DIRTY },
-        });
-        return Promise.reject(new Error("Approval failed"));
+    const failure = { error: { plant_stage: "Approval failed" } };
+    const state = fakeState();
+    const patch = jest.spyOn(axios, "patch").mockImplementationOnce(() => {
+      state.resources = resourceReducer(state.resources, {
+        type: Actions.EDIT_RESOURCE,
+        payload: { uuid: edited.uuid, update: { radius: 81 } },
       });
-    const records = await approve(p, p.items);
+      return Promise.resolve({ data: [
+        { ...saved.body, plant_stage: "active" }, failure, failure,
+      ] });
+    });
+    const records = await approve(p, p.items, state);
+    expect(patch.mock.calls[0][1]).toHaveLength(3);
     expect(records[saved.uuid]?.specialStatus).toEqual(SpecialStatus.SAVED);
     expect(records[saved.uuid]?.body).toMatchObject({ plant_stage: "active" });
     expect(records[retry.uuid]).toEqual(retry);
@@ -371,7 +373,8 @@ describe("<WeedsSection />", () => {
 
   it("skips missing weeds", async () => {
     await approve(fakeProps(), []);
-    expect(crud.savePending).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
   });
 
   it("leaves pending weeds untouched in read-only mode", async () => {
@@ -382,7 +385,8 @@ describe("<WeedsSection />", () => {
     config.body.user_interface_read_only_mode = true;
     const records = await approve(p, [weed, config]);
     expect(records[weed.uuid]?.body).toEqual(weed.body);
-    expect(crud.savePending).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
   });
 
   it("rejects all", () => {

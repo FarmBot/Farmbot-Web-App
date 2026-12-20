@@ -236,7 +236,7 @@ describe("autoSync bursts", () => {
     send(plant, edit);
     send(plant, saved);
     store.dispatch({
-      type: Actions.SAVE_POINTS_OK,
+      type: Actions.SAVE_POINTS_RESULT,
       payload: [{ ...plant, specialStatus: SpecialStatus.SAVED, body: saved }],
     });
     jest.advanceTimersByTime(50);

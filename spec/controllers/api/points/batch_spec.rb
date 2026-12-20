@@ -61,6 +61,95 @@ describe Api::PointsController do
     expect(user.device.points.count).to eq(2)
   end
 
+  it "updates only owned points, preserving row order, metadata and sync labels" do
+    sign_in user
+    device = user.device
+    first, second, invalid = Array.new(3) do
+      device.points.create!(plant.merge(meta: { note: "Keep" }))
+    end
+    other = FactoryBot.create(:device).points.create!(plant.merge(radius: 22))
+    rows = [
+      { label: "two", body: { id: second.id, radius: 40, device_id: other.device_id } },
+      { label: "other", body: { id: other.id, radius: 10 } },
+      { label: "bad", body: { id: invalid.id, x: Point::MAX_AXIS_SIZE } },
+      { label: "one", body: { id: first.id, meta: { color: "blue" } } },
+    ]
+    allow(AutoSyncJob).to receive(:perform_later).and_call_original
+    patch :batch, body: rows.to_json, format: :json
+
+    expect(response.status).to eq(200)
+    expect(json.pluck(:id)).to eq([second.id, nil, nil, first.id])
+    expect(json[1][:error]).to have_key(:id)
+    expect(json[2][:error]).to have_key(:x)
+    expect(other.reload.radius).to eq(22)
+    expect(invalid.reload.x).to eq(1)
+    expect(second.reload.radius).to eq(40)
+    expect(second.device_id).to eq(device.id)
+    expect(first.reload.meta).to include("color" => "blue", "note" => "Keep")
+    expect(AutoSyncJob).to have_received(:perform_later).twice
+    [0, 3].each do |i|
+      expect(AutoSyncJob).to have_received(:perform_later)
+        .with(include(rows[i][:label]), device.id, "sync.Point.#{json[i][:id]}", anything)
+    end
+  end
+
+  it "reports out-of-range fields without losing valid edits" do
+    sign_in user
+    points = Array.new(3) { user.device.points.create!(plant) }
+    edits = [{ depth: 10 }, { depth: 2**31 }, { openfarm_slug: "a" * 281 }]
+    rows = points.zip(edits).map do |point, edit|
+      { label: point.id.to_s, body: edit.merge(id: point.id) }
+    end
+    patch :batch, body: rows.to_json, format: :json
+
+    expect(points.first.reload.depth).to eq(10)
+    expect(json[1][:error]).to have_key(:depth)
+    expect(json[2][:error]).to have_key(:openfarm_slug)
+  end
+
+  it "isolates invalid metadata and conflicting tool assignments" do
+    sign_in user
+    tool = FactoryBot.create(:tool, device: user.device)
+    points = Array.new(4) { user.device.points.create!(plant) }
+    edits = [{ tool_id: tool.id }, { tool_id: tool.id }, { meta: [1] }, { x: 12 }]
+    rows = points.zip(edits).map do |point, edit|
+      { label: point.id.to_s, body: edit.merge(id: point.id) }
+    end
+    patch :batch, body: rows.to_json, format: :json
+
+    expect(points.first.reload.tool_id).to eq(tool.id)
+    expect(json[1][:error]).to have_key(:tool_id)
+    expect(json[2][:error]).to have_key(:meta)
+    expect(points.last.reload.x).to eq(12)
+  end
+
+  it "checks each curve against the editing device" do
+    sign_in user
+    water = FactoryBot.create(:curve, device: user.device)
+    foreign = FactoryBot.create(:curve)
+    points = Array.new(3) { user.device.points.create!(plant) }
+    rows = points.zip([water, foreign, water]).map do |point, curve|
+      { label: point.id.to_s, body: { id: point.id, water_curve_id: curve.id } }
+    end
+    patch :batch, body: rows.to_json, format: :json
+
+    expect(json.pluck(:water_curve_id)).to eq([water.id, nil, water.id])
+    expect(json[1][:error]).to have_key(:water_curve_id)
+    expect(points[1].reload.water_curve_id).to be_nil
+  end
+
+  it "requires distinct positive integer point IDs for edits" do
+    sign_in user
+    point = user.device.points.create!(plant)
+    [nil, 0, -1, "2", point.id].each do |id|
+      rows = [{ label: "one", body: { id: point.id, x: 10 } },
+              { label: "two", body: { id: id, x: 20 } }]
+      patch :batch, body: rows.to_json, format: :json
+      expect(response.status).to eq(422)
+      expect(point.reload.x).to eq(1)
+    end
+  end
+
   it "keeps successful points up to the device limit" do
     sign_in user
     stub_const("Points::Create::POINT_HARD_LIMIT", 1)
