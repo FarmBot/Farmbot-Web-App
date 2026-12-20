@@ -5,7 +5,6 @@ import {
 import { AxisNumberProperty } from "../../interfaces";
 import { isUndefined, range, round } from "lodash";
 import { selectMostRecentPoints } from "../../../recent_points";
-import { betterCompact } from "../../../../util";
 
 export type GetColor = (z: number) => { rgb: string, a: number };
 
@@ -91,23 +90,20 @@ interface GenerateInterpolationMapDataProps {
   options: InterpolationOptions;
 }
 
-interface PointObject {
-  uuid: string;
-  x: number;
-  y: number;
-  value: number;
-}
-
-const convertToPointObject =
-  (point: TaggedPoint | TaggedSensorReading): PointObject | undefined => {
-    if (isUndefined(point.body.x) || isUndefined(point.body.y)) { return; }
-    const value = point.kind == "SensorReading" ? point.body.value : point.body.z;
-    return { uuid: point.uuid, x: point.body.x, y: point.body.y, value };
+// Store x, y and value together for the inner loop over every grid cell.
+const packPoints =
+  (points: (TaggedPoint | TaggedSensorReading)[]) => {
+    const values = new Float64Array(points.length * 3);
+    let i = 0;
+    for (const point of points) {
+      const { x, y } = point.body;
+      if (isUndefined(x) || isUndefined(y)) { continue; }
+      values[i++] = x;
+      values[i++] = y;
+      values[i++] = point.kind == "SensorReading" ? point.body.value : point.body.z;
+    }
+    return values.subarray(0, i);
   };
-
-const convertToPointObjects =
-  (points: (TaggedPoint | TaggedSensorReading)[]): PointObject[] =>
-    betterCompact(points.map(convertToPointObject));
 
 const getInterpolationPointHash =
   (point: TaggedGenericPointer | TaggedSensorReading) => [
@@ -129,17 +125,19 @@ export const generateData = (props: GenerateInterpolationMapDataProps) => {
   const Key = props.kind == "SensorReading"
     ? MoistureInterpolationKey
     : InterpolationKey;
-  if (localStorage.getItem(Key.hash) == hash) { return; }
+  if (localStorage.getItem(Key.hash) == hash) {
+    return getInterpolationData(props.kind);
+  }
   const data: InterpolationData = [];
-  const pointObjects = convertToPointObjects(points);
+  const packed = packPoints(points);
   range(0, gridSize.x, stepSize).map(x =>
     range(0, gridSize.y, stepSize).map(y => {
-      const z = interpolatedZWithPointObjects(
-        { x, y }, pointObjects, props.options);
-      if (!isUndefined(z)) { data.push({ x, y, z }); }
+      const z = interpolatePacked({ x, y }, packed, props.options);
+      if (!isUndefined(z) && Number.isFinite(z)) { data.push({ x, y, z }); }
     }));
   localStorage.setItem(Key.data, JSON.stringify(data));
   localStorage.setItem(Key.hash, hash);
+  return data;
 };
 
 export const interpolatedZ = (
@@ -147,39 +145,51 @@ export const interpolatedZ = (
   points: (TaggedPoint | TaggedSensorReading)[],
   options: InterpolationOptions,
 ) =>
-  interpolatedZWithPointObjects(
-    position, convertToPointObjects(points), options);
+  interpolatePacked(position, packPoints(points), options);
 
-const interpolatedZWithPointObjects = (
+const interpolatePacked = (
   position: { x: number, y: number },
-  pointObjects: PointObject[],
+  points: Float64Array,
   options: InterpolationOptions,
 ) => {
   const { useNearest, power } = options;
-  let nearest: PointObject | undefined;
-  let nearestDistanceSquared = Infinity;
+  if (!points.length) { return; }
+  if (useNearest) {
+    let nearest = 0;
+    let best = Infinity;
+    for (let i = 0; i < points.length; i += 3) {
+      const dx = position.x - points[i];
+      const dy = position.y - points[i + 1];
+      const distance = dx * dx + dy * dy;
+      if (distance < best) {
+        nearest = i;
+        best = distance;
+      }
+    }
+    return points[nearest + 2];
+  }
+  // Use direct multiplication for the selectable weights, 2 through 32.
+  const integerPower = Number.isInteger(power) && power >= 2 && power <= 32;
+  const odd = power % 2;
   let weightedValueSum = 0;
   let weightSum = 0;
-  const weightPower = power / 2;
-  for (const point of pointObjects) {
-    const xDistance = position.x - point.x;
-    const yDistance = position.y - point.y;
-    const distanceSquared = xDistance * xDistance + yDistance * yDistance;
-    if (distanceSquared < nearestDistanceSquared) {
-      nearest = point;
-      nearestDistanceSquared = distanceSquared;
+  for (let i = 0; i < points.length; i += 3) {
+    const dx = position.x - points[i];
+    const dy = position.y - points[i + 1];
+    const distanceSquared = dx * dx + dy * dy;
+    if (distanceSquared == 0) { return points[i + 2]; }
+    let denominator = distanceSquared;
+    if (power == 4) {
+      denominator *= distanceSquared;
+    } else if (integerPower) {
+      if (odd) { denominator *= Math.sqrt(distanceSquared); }
+      for (let n = 4; n <= power; n += 2) { denominator *= distanceSquared; }
+    } else {
+      denominator = distanceSquared ** (power / 2);
     }
-    if (distanceSquared == 0) { return point.value; }
-    if (!useNearest) {
-      // The default inverse fourth power needs just one more square.
-      const weight = 1 / (weightPower == 2
-        ? distanceSquared * distanceSquared
-        : distanceSquared ** weightPower);
-      weightedValueSum += weight * point.value;
-      weightSum += weight;
-    }
+    const weight = 1 / denominator;
+    weightedValueSum += weight * points[i + 2];
+    weightSum += weight;
   }
-  if (!nearest) { return undefined; }
-  if (useNearest) { return nearest.value; }
   return round(weightedValueSum / weightSum, 2);
 };

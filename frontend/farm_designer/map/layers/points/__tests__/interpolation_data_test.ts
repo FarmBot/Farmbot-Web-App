@@ -101,7 +101,7 @@ describe("interpolation data", () => {
     reading.body.y = 0;
     reading.body.value = 800;
 
-    generateData({
+    const generate = () => generateData({
       kind: "SensorReading",
       points: [reading],
       gridSize: { x: 100, y: 100 },
@@ -109,8 +109,27 @@ describe("interpolation data", () => {
       options: { ...DEFAULT_INTERPOLATION_OPTIONS, stepSize: 100 },
     });
 
-    expect(getInterpolationData("SensorReading"))
-      .toEqual([{ x: 0, y: 0, z: 800 }]);
+    const data = [{ x: 0, y: 0, z: 800 }];
+    expect(generate()).toEqual(data);
+    expect(getInterpolationData("SensorReading")).toEqual(data);
+    expect(generate()).toEqual(data);
+    reading.body.value = 350;
+    expect(generate()).toEqual([{ x: 0, y: 0, z: 350 }]);
+  });
+
+  it("keeps finite cells when the configured power is invalid", () => {
+    const reading = fakeSensorReading();
+    Object.assign(reading.body, { x: 0, y: 0, value: 310 });
+    const generate = () => generateData({
+      kind: "SensorReading",
+      points: [reading],
+      gridSize: { x: 100, y: 100 },
+      getColor: jest.fn(),
+      options: { ...DEFAULT_INTERPOLATION_OPTIONS, power: NaN },
+    });
+    const cells = [{ x: 0, y: 0, z: 310 }];
+    expect(generate()).toEqual(cells);
+    expect(generate()).toEqual(cells);
   });
 
   it("interpolates sensor reading values through the public wrapper", () => {
@@ -127,7 +146,9 @@ describe("interpolation data", () => {
       DEFAULT_INTERPOLATION_OPTIONS)).toEqual(50);
   });
 
-  it.each([[4, 10], [2, 34], [3, 18.89]])(
+  it.each([
+    [2, 34], [3, 18.89], [4, 10], [8, 0.66], [32, 0], [2.5, 25.54],
+  ])(
     "weights readings by inverse distance to power %s", (power, value) => {
       const near = fakeSensorReading();
       const far = fakeSensorReading();
@@ -136,6 +157,17 @@ describe("interpolation data", () => {
       expect(interpolatedZ({ x: 10, y: 0 }, [near, far],
         { ...DEFAULT_INTERPOLATION_OPTIONS, power })).toEqual(value);
     });
+
+  it("uses the first nearest reading on ties and skips empty inputs", () => {
+    const a = fakeSensorReading();
+    const b = fakeSensorReading();
+    Object.assign(a.body, { x: 0, y: 0, value: 80 });
+    Object.assign(b.body, { x: 50, y: 0, value: 140 });
+    const options = { ...DEFAULT_INTERPOLATION_OPTIONS, useNearest: true };
+    const position = { x: 25, y: 0 };
+    expect(interpolatedZ(position, [a, b], options)).toEqual(80);
+    expect(interpolatedZ(position, [], options)).toBeUndefined();
+  });
 
   it("skips points missing interpolation coordinates", () => {
     const missingX = fakePoint();
