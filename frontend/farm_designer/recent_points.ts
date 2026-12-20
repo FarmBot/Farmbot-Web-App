@@ -1,6 +1,6 @@
 import { TaggedGenericPointer, TaggedSensorReading } from "farmbot";
 
-const roundToTens = (value: number) => Math.round(value / 10) * 10;
+export const roundToTens = (value: number) => Math.round(value / 10) * 10;
 
 export function selectMostRecentPoints
   <T extends (TaggedGenericPointer | TaggedSensorReading)>(points: T[]) {

@@ -93,6 +93,48 @@ describe("<LocationInfo />", () => {
       expect(container.textContent?.toLowerCase()).toContain(string));
   });
 
+  it("shows all plants at equally near rounded locations", () => {
+    const p = fakeProps();
+    p.chosenLocation = { x: 100, y: 80, z: 0 };
+    p.plants = [200, 89, 110, 94, 70].map(x => {
+      const plant = fakePlant();
+      Object.assign(plant.body, { x, y: 80, name: "Plant " + x });
+      return plant;
+    });
+    const { container } = track(render(<LocationInfo {...p} />));
+    const header = container.querySelector(".expandable-header") as HTMLElement;
+    expect(header.textContent).toContain("(3)");
+    fireEvent.click(header);
+    const names = Array.from(
+      container.querySelectorAll(".plant-search-item-name"),
+      el => el.textContent);
+    expect(names).toEqual(["Plant 89", "Plant 94", "Plant 110"]);
+  });
+
+  it("reports no nearby items for a partial location", () => {
+    const p = fakeProps();
+    p.chosenLocation = { x: 0, y: undefined, z: undefined };
+    const { container } = track(render(<LocationInfo {...p} />));
+    expect(container.querySelectorAll(".expandable-header").length).toEqual(0);
+  });
+
+  it("shows the nearest geolocated sensor reading", () => {
+    const p = fakeProps();
+    p.chosenLocation = { x: 0, y: 0, z: 0 };
+    const missing = fakeSensorReading();
+    // The sensor readings API accepts null coordinates.
+    // eslint-disable-next-line no-null/no-null
+    Object.assign(missing.body, { x: null, y: 0, value: 111 });
+    const located = fakeSensorReading();
+    Object.assign(located.body, { x: 20, y: 0, value: 222 });
+    p.sensorReadings = [missing, located];
+    const { container } = track(render(<LocationInfo {...p} />));
+    container.querySelectorAll(".expandable-header")
+      .forEach(header => fireEvent.click(header));
+    expect(container.querySelectorAll(".table-row").length).toEqual(1);
+    expect(container.querySelector(".table-row")?.textContent).toContain("222");
+  });
+
   it("handles missing locations", () => {
     const p = fakeProps();
     p.chosenLocation = { x: 0, y: 0, z: 0 };
@@ -169,20 +211,20 @@ describe("<LocationInfo />", () => {
 
   it("sets point data", () => {
     const p = fakeProps();
-    p.chosenLocation = { x: 1, y: 1, z: -123 };
+    p.chosenLocation = { x: 7, y: 5, z: -123 };
     p.currentBotLocation = { x: 10, y: 1, z: 0 };
     const { container } = track(render(
       <NavigationContext.Provider value={mockNavigate}>
         <LocationInfo {...p} />
       </NavigationContext.Provider>));
     expect(container.textContent?.toLowerCase())
-      .toContain("9mm from farmbot");
+      .toContain("5mm from farmbot");
     jest.clearAllMocks();
     fireEvent.click(container.querySelector(".add-point") as HTMLElement);
     expect(p.dispatch).toHaveBeenCalledWith({
       type: Actions.SET_DRAWN_POINT_DATA,
       payload: {
-        name: "Location Point", cx: 1, cy: 1, color: "gray", r: 0,
+        name: "Location Point", cx: 7, cy: 5, color: "gray", r: 0,
         at_soil_level: false,
         z: -123,
       },
