@@ -23,7 +23,7 @@ export interface ControlLabelProps extends ControlRenderOptions {
   enabled?: boolean;
 }
 
-// A coordinate can change on every pointer move. Extrude each digit once
+// A numeric label can change on every pointer move. Extrude each digit once
 // for the lifetime of the label and space it using the font's advance widths.
 const Coordinate = (props: ControlLabelProps) => {
   const font = useFont(ASSETS.fonts.cabinBold);
@@ -67,7 +67,7 @@ const Coordinate = (props: ControlLabelProps) => {
 const LabelText = (props: ControlLabelProps) => {
   if (Number.isSafeInteger(props.children) ||
     (typeof props.children == "string"
-      && /^(?:[XY] )?-?\d+mm$/.test(props.children))) {
+      && /^(?:[XY] )?-?\d+(?:mm|°)$/.test(props.children))) {
     return <Coordinate {...props} />;
   }
   const renderOptions = resolveControlRenderOptions(props);

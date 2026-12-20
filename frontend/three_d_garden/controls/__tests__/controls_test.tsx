@@ -73,6 +73,11 @@ describe("<ControlLabel />", () => {
       glyphs.X.ha * 28 / resolution + glyphs[" "].ha * 28 / resolution, 0, 0,
     ]);
     expect(meshes.mock.calls[1][0].geometry).toBe(first.geometry);
+    meshes.mockClear();
+    rerender(label("-22°"));
+    expect(meshes.mock.calls).toHaveLength(4);
+    expect(meshes.mock.calls[1][0].geometry).toBe(first.geometry);
+    expect(meshes.mock.calls[2][0].geometry).toBe(first.geometry);
     expect(dispose).not.toHaveBeenCalled();
     unmount();
     expect(dispose).toHaveBeenCalledTimes(1);

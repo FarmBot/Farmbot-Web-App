@@ -926,70 +926,35 @@ const SCENE_OBJECT_ROTATION_CONTROL_CORNERS: SceneObjectRotationCorner[] = [
   "x1y0", "x0y1",
 ];
 
-const sceneObjectRotationCornerPoint = (
-  config: Config,
-  bounds: SceneObjectBounds,
-  center: SceneObjectCursor,
-  rotation: number,
+export const sceneObjectRotationControlAngle = (
+  config: Pick<Config, "mirrorX" | "mirrorY">,
+  { x_size, y_size, rotation }: Pick<SceneObject, "x_size" | "y_size" | "rotation">,
   corner: SceneObjectRotationCorner,
-) => {
-  const pivot = pointToRecord(sceneObjectPoint(config, center));
-  const point = pointToRecord(sceneObjectPoint(config, {
-    x: corner.startsWith("x0") ? bounds.x0 : bounds.x1,
-    y: corner.endsWith("y0") ? bounds.y0 : bounds.y1,
-    z: bounds.z0,
-  }));
-  return rotatePointAboutZ(
-    point, pivot, sceneObjectRotation(rotation)[2]);
-};
+) => Math.atan2(
+  corner.endsWith("y0") != config.mirrorY ? -y_size : y_size,
+  corner.startsWith("x0") != config.mirrorX ? -x_size : x_size,
+) + sceneObjectRotation(rotation)[2];
 
 export const sceneObjectRotationControlPoints = (
-  config: Config,
-  bounds: SceneObjectBounds,
-  center: SceneObjectCursor,
-  rotation: number,
-  scale = 1,
-  corner: SceneObjectRotationCorner = "x1y0",
+  radius: number,
+  scale: number,
 ): [number, number, number][] => {
-  const pivot = pointToRecord(sceneObjectPoint(config, center));
-  const rotatedCorner = sceneObjectRotationCornerPoint(
-    config, bounds, center, rotation, corner);
-  const cornerOffset = new Vector3(
-    rotatedCorner.x - pivot.x,
-    rotatedCorner.y - pivot.y,
-    0,
-  );
-  const radius = cornerOffset.length()
-    + ROTATION_CONTROL_SPACING * scale;
   const arc = Math.min(
     ROTATION_CONTROL_ARC,
     ROTATION_CONTROL_MAX_LENGTH * scale / radius,
   );
-  const midpoint = Math.atan2(cornerOffset.y, cornerOffset.x);
-  const start = midpoint - arc / 2;
-  const z = pivot.z + 5;
   return range(ROTATION_CONTROL_SEGMENTS + 1).map(index => {
-    const angle = start
-      + arc * index / ROTATION_CONTROL_SEGMENTS;
-    return [
-      pivot.x + Math.cos(angle) * radius,
-      pivot.y + Math.sin(angle) * radius,
-      z,
-    ];
+    const angle = arc * (index / ROTATION_CONTROL_SEGMENTS - 0.5);
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius, 0];
   });
 };
 
 const sceneObjectRotationRadiusGuidePoints = (
-  pivot: XYZRecord,
   radius: number,
 ): [number, number, number][] =>
   range(ROTATION_GUIDE_SEGMENTS + 1).map(index => {
     const angle = Math.PI * 2 * index / ROTATION_GUIDE_SEGMENTS;
-    return [
-      pivot.x + Math.cos(angle) * radius,
-      pivot.y + Math.sin(angle) * radius,
-      pivot.z + 5,
-    ];
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius, 0];
   });
 
 export const sceneObjectRotationFromPointer = (
@@ -1027,7 +992,6 @@ interface SceneObjectSelectionMarkersProps {
 interface SceneObjectRotationControlProps {
   config: Config;
   sceneObject: TaggedSceneObject;
-  bounds: SceneObjectBounds;
   center: SceneObjectCursor;
   dispatch?: Function;
   focusedField: string;
@@ -1619,7 +1583,6 @@ const rotationArrowHeadRotation = (
 const SceneObjectRotationControl =
   (props: SceneObjectRotationControlProps) => {
     const {
-      bounds,
       center,
       config,
       dispatch,
@@ -1659,20 +1622,20 @@ const SceneObjectRotationControl =
         ),
       }
       : {};
+    // Both corners use the same arc. Transform it as the object turns.
+    const { x_size, y_size } = sceneObject.body;
+    const radius = Math.hypot(x_size, y_size) / 2
+      + ROTATION_CONTROL_SPACING * scale;
+    const points = React.useMemo(() =>
+      sceneObjectRotationControlPoints(radius, scale), [radius, scale]);
+    const curve = React.useMemo(() => new CatmullRomCurve3(
+      points.map(point => new Vector3(...point))), [points]);
+    const [start, next] = points;
+    const previous = points[points.length - 2];
+    const end = points[points.length - 1];
     const renderControl = (corner: SceneObjectRotationCorner) => {
-      const points = sceneObjectRotationControlPoints(
-        config, bounds, center, sceneObject.body.rotation, scale, corner);
-      const start = points[0];
-      const next = points[1];
-      const previous = points[points.length - 2];
-      const end = points[points.length - 1];
-      const labelPoint = points[Math.floor(points.length / 2)];
-      const curve = new CatmullRomCurve3(
-        points.map(point => new Vector3(...point)));
-      const radius = Math.hypot(
-        start[0] - pivot.x,
-        start[1] - pivot.y,
-      );
+      const angle = sceneObjectRotationControlAngle(
+        config, sceneObject.body, corner);
       const active = hoveredControl?.corner == corner || drag?.corner == corner;
       const color = active ? "deepskyblue" : "dodgerblue";
       return <ControlHandle
@@ -1726,6 +1689,8 @@ const SceneObjectRotationControl =
         }}>
         <Group
           name={"scene-object-rotation-control-shape"}
+          position={[pivot.x, pivot.y, pivot.z + 5]}
+          rotation={[0, 0, angle]}
           renderOrder={FACE_SIZE_RENDER_ORDER}>
           <Mesh
             name={"scene-object-rotation-control-arc"}
@@ -1769,11 +1734,7 @@ const SceneObjectRotationControl =
           </Cone>
           <ControlLabel
             name={"scene-object-rotation-control-label"}
-            position={[
-              labelPoint[0],
-              labelPoint[1],
-              labelPoint[2] + ROTATION_CONTROL_WIDTH * scale * 2,
-            ]}
+            position={[radius, 0, ROTATION_CONTROL_WIDTH * scale * 2]}
             fontSize={FACE_SIZE_LABEL_SIZE * scale}
             color={color}
             depthTest={true}
@@ -1786,14 +1747,14 @@ const SceneObjectRotationControl =
       </ControlHandle>;
     };
     const radiusGuide = drag?.radius ?? hoveredControl?.radius;
-    const radiusGuidePoints = radiusGuide !== undefined
-      ? sceneObjectRotationRadiusGuidePoints(
-        pivot, radiusGuide)
-      : undefined;
+    const radiusGuidePoints = React.useMemo(() => radiusGuide === undefined
+      ? undefined
+      : sceneObjectRotationRadiusGuidePoints(radiusGuide), [radiusGuide]);
     return <>
       {radiusGuidePoints &&
         <Line
           name={"scene-object-edit-rotation-radius-guide"}
+          position={[pivot.x, pivot.y, pivot.z + 5]}
           points={radiusGuidePoints}
           color={"white"}
           lineWidth={2}
@@ -2619,7 +2580,6 @@ export const SceneObjects = (props: SceneObjectsProps) => {
             focusedField={
               props.designer?.focusedSceneObjectField || ""}
             sceneObject={previewedSceneObject}
-            bounds={bounds}
             center={center}
             interactionLocked={getInteractionLocked}
             setInteractionLocked={setInteractionLocked}
