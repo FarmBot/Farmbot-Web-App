@@ -4,15 +4,27 @@ import { Path } from "./internal_urls";
 import { matchRoutes, Navigate, RouteObject, useLocation } from "react-router";
 
 // Reset resource-specific editor state when only the route parameter changes.
-export const ResourceEditor = ({ Editor }: { Editor: React.ComponentType }) =>
+const ResourceEditor = ({ Editor }: { Editor: React.ComponentType }) =>
   <Editor key={useLocation().pathname} />;
 
 type PanelLoader = () => Promise<{ default: React.ComponentType }>;
 
-const panel = (load: PanelLoader, keyed = false) => {
-  const Component = React.lazy(load);
+export const panel = (load: PanelLoader, keyed = false) => {
+  // A completed hover or focus preload can render without suspending.
+  let Loaded: React.ComponentType | undefined;
+  const preload = async () => {
+    const module = await load();
+    Loaded = module.default;
+    return module;
+  };
+  const Lazy = React.lazy(preload);
+  const Component = () => {
+    // Keep the editor mounted if the preload finishes during navigation.
+    const [View] = React.useState(() => Loaded || Lazy);
+    return <View />;
+  };
   const element = keyed ? <ResourceEditor Editor={Component} /> : <Component />;
-  return { element, load };
+  return { element, load: preload };
 };
 
 const Plants = panel(() => import("./plants/plant_inventory"));

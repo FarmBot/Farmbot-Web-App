@@ -4,12 +4,13 @@ import { render } from "@testing-library/react";
 import { Path } from "../internal_urls";
 import { last } from "lodash";
 import {
-  CHILD_ROUTES, preloadPanel, ResourceEditor, ROUTE_DATA,
+  CHILD_ROUTES, panel, preloadPanel, ROUTE_DATA,
 } from "../route_config";
 
 describe("ROUTE_DATA", () => {
-  it("can start loading each route independently", () => {
+  it("can start loading each page independently", () => {
     const routes = ROUTE_DATA.flatMap(r => [r, ...r.children || []])
+      .filter(route => !("load" in route))
       .filter(({ element }) =>
         React.isValidElement(element) && element.type != Navigate);
     const { container, unmount } = render(<>{routes.map(({ element }, i) =>
@@ -20,16 +21,18 @@ describe("ROUTE_DATA", () => {
     unmount();
   });
 
-  it("keeps edits on the same path and initializes a new resource by ID", () => {
+  it("keeps edits until the resource ID changes", async () => {
     const Editor = () => <input defaultValue={Path.getLastChunk()} />;
+    const route = panel(() => Promise.resolve({ default: Editor }), true);
+    await route.load();
     window.location.pathname = Path.mock(Path.tools(12));
-    const { getByRole, rerender } = render(<ResourceEditor Editor={Editor} />);
+    const { getByRole, rerender } = render(route.element);
     const input = () => getByRole("textbox") as HTMLInputElement;
     input().value = "draft";
-    rerender(<ResourceEditor Editor={Editor} />);
+    rerender(React.cloneElement(route.element));
     expect(input().value).toEqual("draft");
     window.location.pathname = Path.mock(Path.tools(13));
-    rerender(<ResourceEditor Editor={Editor} />);
+    rerender(React.cloneElement(route.element));
     expect(input().value).toEqual("13");
   });
 
@@ -46,6 +49,30 @@ describe("ROUTE_DATA", () => {
     if (lastRoute) {
       expect(lastRoute.path).toEqual("*");
     }
+  });
+});
+
+describe("panel()", () => {
+  it("renders a preloaded destination on the first render", async () => {
+    const load = jest.fn(() => Promise.resolve({ default: () => <input /> }));
+    const route = panel(load);
+    await route.load();
+    const { getByRole } = render(<React.Suspense>
+      {route.element}
+    </React.Suspense>);
+    expect(getByRole("textbox")).toBeVisible();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows navigation after a failed preload", async () => {
+    const load = jest.fn(() => Promise.resolve({ default: () => <input /> }))
+      .mockRejectedValueOnce(new Error("offline"));
+    const route = panel(load);
+    await expect(route.load()).rejects.toThrow("offline");
+    const { findByRole } = render(<React.Suspense>
+      {route.element}
+    </React.Suspense>);
+    expect(await findByRole("textbox")).toBeVisible();
   });
 });
 
