@@ -32,19 +32,21 @@ module CeleryScript
 
     def execute
       ActiveRecord::Base.transaction do
-        # Array indexes correspond to heap addresses, including the null node.
-        models = flat_ir.map do |node|
-          PrimaryNode.create!(kind: node[K], sequence: sequence, comment: node[C])
+        # Reserve IDs first so circular links can be inserted in one pass.
+        ids = primary_node_ids
+        models = flat_ir.map.with_index do |node, index|
+          PrimaryNode.new(id: ids[index], kind: node[K], sequence: sequence, comment: node[C],
+                          parent_arg_name: parent_arg_name_for(node, index),
+                          body_id: ids.fetch(node[B].to_i), parent_id: ids.fetch(node[P].to_i),
+                          next_id: ids.fetch(node[N].to_i))
         end
 
         edges = []
         flat_ir.each_with_index do |node, index|
           model = models[index]
-          model.parent_arg_name = parent_arg_name_for(node, index)
-          model.body_id = models[node[B].to_i].id
-          model.parent_id = models[node[P].to_i].id
-          model.next_id = models[node[N].to_i].id
-          model.save!
+          # insert_all! skips validations and the next-node callback.
+          model.validate!
+          model.next_must_be_body_node(models.fetch(node[N].to_i))
 
           node.each do |key, value|
             next if key.to_s.start_with?(L)
@@ -52,12 +54,21 @@ module CeleryScript
             edges << { kind: key, value: value, sequence_id: sequence.id, primary_node_id: model.id }
           end
         end
+        rows = models.map { |model| model.attributes.except("created_at", "updated_at") }
+        inserted = PrimaryNode.insert_all!(rows, returning: PrimaryNode.column_names)
         EdgeNode.insert_all!(edges, returning: false)
-        models
+        inserted.map { |row| PrimaryNode.instantiate(row) }.index_by(&:id).values_at(*ids)
       end
     end
 
     private
+
+    def primary_node_ids
+      PrimaryNode.with_connection do |db|
+        sequence_name = db.quote(PrimaryNode.sequence_name)
+        db.select_values("SELECT nextval(#{sequence_name}) FROM generate_series(1, #{flat_ir.size})")
+      end
+    end
 
     # Index every primary node in memory by its `HeapAddress`.
     # We need this info in order to fill out the `parent_arg_name` of a node.

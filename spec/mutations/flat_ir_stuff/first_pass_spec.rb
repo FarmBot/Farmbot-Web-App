@@ -28,6 +28,35 @@ describe CeleryScript::FirstPass do
     expect(saved.deep_symbolize_keys.fetch(:body)).to eq(body)
   end
 
+  it "returns persisted nodes in heap order with comments and circular links" do
+    sequence = FakeSequence.create
+    body = [{ kind: "wait", args: { milliseconds: 10 }, comment: "Pause" }]
+    nodes = described_class.run!(sequence: sequence, body: body, args: {})
+    expect(nodes).to all(be_persisted)
+    null, root, step = nodes
+    expect(null.next).to eq(null)
+    expect(root.body).to eq(step)
+    expect(step.parent).to eq(root)
+    expect(step.comment).to eq("Pause")
+    expect(step.next).to eq(null)
+  end
+
+  it "rejects a next link to a node inside an argument" do
+    step = PrimaryNode.new(next_id: 5)
+    target = PrimaryNode.new(id: 5, parent_arg_name: "location")
+    expect { step.next_must_be_body_node(target) }.to raise_error("NO!")
+  end
+
+  it "rejects invalid node kinds without storing part of the tree" do
+    sequence = FakeSequence.create
+    body = [{ kind: "invalid", args: {} }]
+    count = PrimaryNode.count
+    expect {
+      described_class.run!(sequence: sequence, body: body, args: {})
+    }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(PrimaryNode.count).to eq(count)
+  end
+
   EXPECTATIONS = { # Came from the JS implementation which is known good.
     0 => { kind => "nothing",           parent => 0, next_ => 0 },
     1 => { kind => "sequence",          parent => 0, body  => 2 },
