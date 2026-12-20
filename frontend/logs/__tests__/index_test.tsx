@@ -1,6 +1,7 @@
 const mockStorj: Dictionary<number | boolean> = {};
 
 import React from "react";
+import moment from "moment";
 import { fireEvent, render } from "@testing-library/react";
 import { LogsPanel as Logs, RawLogs } from "../index";
 import { TaggedLog, Dictionary } from "farmbot";
@@ -79,6 +80,33 @@ describe("<Logs />", () => {
     verifyFilterState(container, true);
     expect(container.querySelector(".logs-retention-row")?.textContent
       ?.toLowerCase()).toContain("logs older than");
+  });
+
+  it("updates time format, date and message as the panel refreshes", () => {
+    const p = fakeProps();
+    const created = Date.parse("2026-01-03T14:30:00Z");
+    p.logs[0].body.created_at = created / 1000;
+    const cutoff = created + 24 * 60 * 60 * 1000;
+    const clock = jest.spyOn(moment, "now").mockReturnValue(cutoff);
+    try {
+      const { container, rerender } = render(<Logs {...p} />);
+      const time = () => container.querySelector("tbody tr td:last-child")
+        ?.textContent;
+      expect(time()).toEqual("2:30pm");
+      clock.mockReturnValue(cutoff + 1);
+      rerender(<Logs {...p} />);
+      expect(time()).toEqual("Jan 3, 2:30pm");
+      const timeSettings = { ...p.timeSettings, hour24: true, utcOffset: -2 };
+      rerender(<Logs {...p} timeSettings={timeSettings} />);
+      expect(time()).toEqual("Jan 3, 12:30");
+      const [log] = p.logs;
+      const body = { ...log.body, message: "Checking soil" };
+      rerender(<Logs {...p} timeSettings={timeSettings}
+        logs={[{ ...log, body }, p.logs[1]]} />);
+      expect(container.textContent).toContain("Checking soil");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("handles unknown log type", () => {
