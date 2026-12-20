@@ -1,9 +1,10 @@
 import React from "react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { NavigationContext } from "../../routes_helpers";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import {
-  RawEditCurve as EditCurve,
+  RawEditCurve as EditCurve, CurveEditor,
   mapStateToProps,
-  curveDataTableRow,
+  curveDataTableRows,
   copyCurve,
   ScaleMenu,
   TemplatesMenu,
@@ -57,7 +58,7 @@ describe("<EditCurve />", () => {
       sourceFbosConfig: () => ({ value: 0, consistent: true }),
       botSize: fakeBotSize(),
       resourceUsage: {},
-      curves: [],
+      curves: curve ? [curve] : [],
       plants: [],
     };
   };
@@ -99,7 +100,7 @@ describe("<EditCurve />", () => {
     curve.body.data = { 1: 0, 10: 10, 100: 1000 };
     const p = fakeProps(curve);
     const { container } = render(<EditCurve {...p} />);
-    const circles = container.querySelectorAll("circle");
+    const circles = container.querySelectorAll("#other-values circle");
     const lastCircle = circles[circles.length - 1];
     lastCircle && fireEvent.click(lastCircle);
     expect(overwriteSpy).toHaveBeenCalledWith(curve, {
@@ -107,6 +108,67 @@ describe("<EditCurve />", () => {
       type: "water",
       data: { 1: 0, 10: 10, 99: 989, 100: 1000 },
     });
+  });
+
+  const dragCurve = () => {
+    const curve = fakeCurve();
+    curve.uuid = "Curve.1.1";
+    curve.body.data = { 1: 10, 3: 210 };
+    const view = render(<EditCurve {...fakeProps(curve)} />);
+    const svg = view.container.querySelector(".curve-svg")!;
+    fireEvent.mouseDown(svg.querySelector("#values circle")!, { clientY: 20 });
+    fireEvent.mouseMove(svg, { clientY: 10 });
+    return { ...view, curve, svg };
+  };
+
+  it("previews values and commits the selected day on release", () => {
+    const { curve, svg, container, rerender } = dragCurve();
+    const input = container.querySelector<HTMLInputElement>("tbody input");
+    expect(input?.value).toEqual("20");
+    expect(overwriteSpy).not.toHaveBeenCalled();
+    curve.body.data = { 1: 10, 3: 420 };
+    rerender(<EditCurve {...fakeProps(curve)} />);
+    fireEvent.mouseMove(svg, { clientY: 5 });
+    fireEvent.mouseUp(svg);
+    expect(overwriteSpy).toHaveBeenCalledTimes(1);
+    expect(overwriteSpy).toHaveBeenCalledWith(curve,
+      { ...curve.body, data: { 1: 25, 3: 420 } });
+  });
+
+  it("respects a day removed during a drag", () => {
+    const { curve, svg, rerender } = dragCurve();
+    curve.body.data = { 3: 210 };
+    rerender(<EditCurve {...fakeProps(curve)} />);
+    fireEvent.mouseMove(svg, { clientY: 5 });
+    fireEvent.mouseUp(svg);
+    expect(overwriteSpy).not.toHaveBeenCalled();
+  });
+
+  it("saves each curve when leaving mid-drag", () => {
+    const curves = [1, 2].map(id => {
+      const curve = fakeCurve();
+      curve.uuid = `Curve.${id}.1`;
+      curve.body.id = id;
+      curve.body.data = { 1: 10, 3: 210 };
+      return curve;
+    });
+    const p = fakeProps(curves[0]);
+    p.curves = curves;
+    p.findCurve = id => curves.find(c => c.body.id == id);
+    const view = render(<CurveEditor {...p} />);
+    const move = (y: number) => {
+      const svg = view.container.querySelector(".curve-svg")!;
+      fireEvent.mouseDown(svg.querySelector("#values circle")!, { clientY: 20 });
+      fireEvent.mouseMove(svg, { clientY: y });
+    };
+    move(10);
+    location.pathname = Path.mock(Path.curves(2));
+    view.rerender(<CurveEditor {...p} />);
+    move(5);
+    view.unmount();
+    expect(saveSpy.mock.calls).toEqual(curves.map(c => [c.uuid]));
+    expect(overwriteSpy.mock.calls).toEqual(curves.map((c, i) =>
+      [c, { ...c.body, data: { 1: i ? 25 : 20, 3: 210 } }]));
   });
 
   it("saves data", () => {
@@ -249,6 +311,27 @@ describe("<EditCurve />", () => {
     expect(container.querySelectorAll("img").length).toEqual(0);
   });
 
+  it("opens the saved copy from the header", async () => {
+    const curve = fakeCurve();
+    const copy = fakeCurve();
+    copy.uuid = "uuid";
+    copy.body.id = 2;
+    const state = fakeState();
+    state.resources = buildResourceIndex([curve, copy]);
+    const p = fakeProps(curve);
+    p.dispatch = mockDispatch(jest.fn(() => Promise.resolve()), () => state);
+    const navigate = jest.fn();
+    const { container } = render(<NavigationContext.Provider value={navigate}>
+      <EditCurve {...p} />
+    </NavigationContext.Provider>);
+    fireEvent.click(container.querySelector(".fa-copy")!);
+    expect(initSpy).toHaveBeenCalledWith("Curve", {
+      ...curve.body, name: "Fake copy 1", id: undefined,
+    });
+    expect(saveSpy).toHaveBeenCalledWith(copy.uuid);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(Path.curves(2)));
+  });
+
   it("deletes curve", () => {
     const curve = fakeCurve();
     const p = fakeProps(curve);
@@ -318,29 +401,6 @@ describe("copyCurve()", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("copies curve and navigates", async () => {
-    const existingCurve = fakeCurve();
-    existingCurve.body.name = "Fake copy 1";
-    const curves = [existingCurve];
-    const curve = fakeCurve();
-    curve.uuid = "uuid";
-    curve.body.id = 1;
-    const state = fakeState();
-    state.resources = buildResourceIndex([curve]);
-    const navigate = jest.fn();
-    await copyCurve(curves, curve, navigate)(
-      jest.fn(() => Promise.resolve()),
-      () => state,
-    )();
-    expect(initSpy).toHaveBeenCalledWith("Curve", {
-      ...curve.body,
-      name: "Fake copy 2",
-      id: undefined,
-    });
-    expect(saveSpy).toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith(Path.curves(1));
-  });
-
   it("copies curve and doesn't navigate", async () => {
     const existingCurve = fakeCurve();
     existingCurve.body.name = "Fake copy 1";
@@ -365,7 +425,7 @@ describe("copyCurve()", () => {
   });
 });
 
-describe("curveDataTableRow()", () => {
+describe("curveDataTableRows()", () => {
   const fakeProps = (): CurveDataTableRowProps => ({
     dispatch: mockDispatch(),
     curve: fakeCurve(),
@@ -373,13 +433,26 @@ describe("curveDataTableRow()", () => {
     setHovered: jest.fn(),
   });
 
+  it.each([
+    ["water", ["0.01", "0.03", "0.05"]],
+    ["height", ["-", "+55%", "+35%"]],
+  ] as const)("calculates interpolated %s totals", (type, values) => {
+    const p = fakeProps();
+    p.curve.body.type = type;
+    p.curve.body.data = { 1: 10, 3: 21 };
+    const { container } = render(<table><tbody>
+      {curveDataTableRows(p)}
+    </tbody></table>);
+    const cells = container.querySelectorAll("td:last-child");
+    expect([...cells].map(cell => cell.textContent)).toEqual(values);
+  });
+
   it("renders percents", () => {
     const p = fakeProps();
     p.curve.body.type = "height";
     p.curve.body.data = { 1: 1, 2: 5, 3: 1, 4: 2 };
     const { container } = render(<table><tbody>
-      {Object.entries(p.curve.body.data).map((x, i) =>
-        curveDataTableRow(p)(x, i))}
+      {curveDataTableRows(p)}
     </tbody></table>);
     expect(container.textContent).toEqual("1-2+400%3-80%4+100%");
   });
@@ -388,9 +461,9 @@ describe("curveDataTableRow()", () => {
     const p = fakeProps();
     p.curve.body.data = { 1: 0, 5: 5 };
     const { container } = render(<table><tbody>
-      {curveDataTableRow(p)(["3", 3], 0)}
+      {curveDataTableRows(p)}
     </tbody></table>);
-    const button = container.querySelector("button");
+    const button = container.querySelector("tr:nth-child(3) button");
     button && fireEvent.click(button);
     expect(overwriteSpy).toHaveBeenCalledWith(p.curve, {
       name: "Fake",
@@ -404,9 +477,9 @@ describe("curveDataTableRow()", () => {
     p.curve.body.type = "height";
     p.curve.body.data = { 1: 0, 5: 5, 10: 1 };
     const { container } = render(<table><tbody>
-      {curveDataTableRow(p)(["5", 5], 0)}
+      {curveDataTableRows(p)}
     </tbody></table>);
-    const input = container.querySelector("input");
+    const input = container.querySelector("tr:nth-child(5) input");
     input && fireEvent.focus(input);
     input && fireEvent.change(input, { target: { value: "6" } });
     input && fireEvent.blur(input, { target: { value: "6" } });
@@ -420,20 +493,20 @@ describe("curveDataTableRow()", () => {
   it("hovers row", () => {
     const p = fakeProps();
     const { container } = render(<table><tbody>
-      {curveDataTableRow(p)(["5", 5], 0)}
+      {curveDataTableRows(p)}
     </tbody></table>);
     const row = container.querySelector("tr");
     row && fireEvent.mouseEnter(row);
-    expect(p.setHovered).toHaveBeenCalledWith("5");
+    expect(p.setHovered).toHaveBeenCalledWith("1");
     row && fireEvent.mouseLeave(row);
     expect(p.setHovered).toHaveBeenCalledWith(undefined);
   });
 
   it("has hover styling", () => {
     const p = fakeProps();
-    p.hovered = "5";
+    p.hovered = "1";
     const { container } = render(<table><tbody>
-      {curveDataTableRow(p)(["5", 5], 0)}
+      {curveDataTableRows(p)}
     </tbody></table>);
     expect(container.querySelector("tr")?.classList.contains("hovered"))
       .toBeTruthy();
@@ -443,9 +516,12 @@ describe("curveDataTableRow()", () => {
 describe("mapStateToProps()", () => {
   it("returns props", () => {
     const state = fakeState();
-    state.resources = buildResourceIndex([fakeCurve()]);
+    const curve = fakeCurve();
+    curve.body.id = 2;
+    state.resources = buildResourceIndex([curve]);
     const props = mapStateToProps(state);
     expect(props.findCurve(1)).toEqual(undefined);
+    expect(props.findCurve(2)).toEqual(curve);
   });
 });
 

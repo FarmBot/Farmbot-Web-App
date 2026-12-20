@@ -1,4 +1,5 @@
 import React from "react";
+import { flushSync } from "react-dom";
 import { t } from "../i18next_wrapper";
 import { connect } from "react-redux";
 import { SpecialStatus, TaggedCurve } from "farmbot";
@@ -16,13 +17,12 @@ import { Curve } from "farmbot/dist/resources/api_resources";
 import { BlurableInput, FBSelect, Popover } from "../ui";
 import { CurveSvgWithPopover } from "./chart";
 import {
-  populatedData, scaleData, addOrRemoveItem, curveSum, inData, maxDay,
+  populatedData, scaleData, addOrRemoveItem, inData, maxDay,
   maxValue, dataFull, MAX_CURVE_DAY,
 } from "./data_actions";
 import {
   ActionMenuProps, CurveDataTableRowProps, EditCurveProps, EditCurveState,
-  PercentChangeProps,
-  ValueInputProps,
+  CurveDrag, PercentChangeProps, ValueInputProps,
 } from "./interfaces";
 import {
   curveColor, CurveShape, CurveType, CURVE_SHAPE_DDIS, CURVE_TEMPLATES,
@@ -40,7 +40,7 @@ import {
   calcMaxCount, MoreIndicatorIcon,
 } from "../point_groups/criteria/component";
 import { GetState } from "../redux/interfaces";
-import { Navigate, NavigateFunction } from "react-router";
+import { Navigate, NavigateFunction, useLocation } from "react-router";
 import { NavigationContext } from "../routes_helpers";
 
 const columnTitle = (curve: TaggedCurve) => {
@@ -66,6 +66,15 @@ export const mapStateToProps = (props: Everything): EditCurveProps => {
   };
 };
 
+const withDrag = (curve: TaggedCurve, drag?: CurveDrag) => {
+  if (!drag || curve.uuid != drag.uuid || !inData(curve.body.data, drag.day)
+    || curve.body.data[drag.day] == drag.value) {
+    return curve;
+  }
+  const data = { ...curve.body.data, [drag.day]: drag.value };
+  return { ...curve, body: { ...curve.body, data } };
+};
+
 export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState> {
   state: EditCurveState = {
     templates: false, scale: false, hovered: undefined, warningText: false,
@@ -83,7 +92,7 @@ export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState
   componentWillUnmount() {
     if (!this.state.uuid) { return; }
     const id = unpackUUID(this.state.uuid).remoteId;
-    if (!id) {
+    if (this.commitDrag() || !id) {
       this.props.dispatch(crud.save(this.state.uuid));
       return;
     }
@@ -102,6 +111,27 @@ export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState
 
   toggle = (key: keyof EditCurveState) => () =>
     this.setState({ ...this.state, [key]: !this.state[key] });
+
+  commitDrag = () => {
+    const { drag } = this.state;
+    if (!drag) { return; }
+    const curve = this.props.curves.find(c => c.uuid == drag.uuid);
+    if (!curve) { return; }
+    const preview = withDrag(curve, drag);
+    if (preview == curve) { return; }
+    this.props.dispatch(editCurve(curve, { data: preview.body.data }));
+    return true;
+  };
+
+  onDrag = (drag?: CurveDrag) => {
+    if (drag) {
+      // Keep the control point under the pointer even during continuous input.
+      flushSync(() => this.setState({ drag }));
+    } else {
+      this.commitDrag();
+      this.setState({ drag: undefined });
+    }
+  };
 
   setHovered = (hovered: string | undefined) => this.setState({ hovered });
 
@@ -138,7 +168,8 @@ export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState
   navigate: NavigateFunction = url => { this.context?.(url as string); };
 
   render() {
-    const { curve, setHovered } = this;
+    const { setHovered, curve: current } = this;
+    const curve = current && withDrag(current, this.state.drag);
     const { dispatch } = this.props;
     const { hovered } = this.state;
     const curvesPath = Path.curves();
@@ -200,7 +231,7 @@ export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState
               sourceFbosConfig={this.props.sourceFbosConfig}
               botSize={this.props.botSize}
               hovered={hovered} setHovered={setHovered}
-              editable={true} />
+              onDrag={this.onDrag} editable={true} />
             <p className={"full-indicator"}>
               {dataFull(curve.body.data)
                 ? t("Maximum number of control points reached.")
@@ -218,8 +249,7 @@ export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(populatedData(curve.body.data))
-                  .map(curveDataTableRow({ curve, dispatch, hovered, setHovered }))}
+                {curveDataTableRows({ curve, dispatch, hovered, setHovered })}
               </tbody>
             </table>
           </div>
@@ -229,7 +259,10 @@ export class RawEditCurve extends React.Component<EditCurveProps, EditCurveState
   }
 }
 
-export const EditCurve = connect(mapStateToProps)(RawEditCurve);
+export const CurveEditor = (props: EditCurveProps) =>
+  <RawEditCurve key={useLocation().pathname} {...props} />;
+
+export const EditCurve = connect(mapStateToProps)(CurveEditor);
 export default EditCurve;
 
 export const ScaleMenu = (props: ActionMenuProps) => {
@@ -362,9 +395,13 @@ export const copyCurve =
       };
     };
 
-export const curveDataTableRow = (props: CurveDataTableRowProps) =>
-  ([day, value]: [string, number], index: number) => {
-    const { dispatch, curve, hovered, setHovered } = props;
+export const curveDataTableRows = (props: CurveDataTableRowProps) => {
+  const { dispatch, curve, hovered, setHovered } = props;
+  const water = curve.body.type == CurveType.water;
+  const exact: Curve["data"] = water ? {} : populatedData(curve.body.data, true);
+  let volume = 0;
+  return Object.entries(populatedData(curve.body.data)).map(([day, value], i) => {
+    volume += value;
     const active = inData(curve.body.data, day);
     return <tr key={day} className={hovered == day ? "hovered" : ""}
       onMouseEnter={() => setHovered(day)}
@@ -390,17 +427,17 @@ export const curveDataTableRow = (props: CurveDataTableRowProps) =>
           : <p>{value}</p>}
       </td>
       <td>
-        {curve.body.type == CurveType.water
-          ? <p>{curveSum(curve.body.data, day)}</p>
-          : <PercentChange curve={curve} index={index} value={value} />}
+        {water
+          ? <p>{round(volume / 1000, 2)}</p>
+          : <PercentChange prev={exact[i]} value={exact[i + 1]} />}
       </td>
     </tr>;
-  };
+  });
+};
 
 const PercentChange = (props: PercentChangeProps) => {
-  const exactData = populatedData(props.curve.body.data, true);
-  const prev = exactData[props.index] || 0;
-  const value = exactData[props.index + 1];
+  const prev = props.prev || 0;
+  const { value } = props;
   if (prev == 0) { return <p>-</p>; }
   const exactValue = (value - prev) / prev * 100;
   const val = round(exactValue, exactValue < 10 ? 1 : 0);

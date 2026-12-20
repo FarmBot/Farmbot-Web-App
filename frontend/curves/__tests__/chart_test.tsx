@@ -29,6 +29,7 @@ describe("<CurveSvg />", () => {
     sourceFbosConfig: () => ({ value: 0, consistent: true }),
     botSize: fakeBotSize(),
     editable: true,
+    onDrag: jest.fn(),
     hovered: undefined,
     setHovered: jest.fn(),
     setOpen: jest.fn(),
@@ -128,39 +129,53 @@ describe("<CurveSvg />", () => {
     });
   });
 
-  it("starts edit", () => {
+  it("previews a drag relative to its starting position", () => {
     const p = fakeProps();
     p.curve.body.data = TEST_DATA;
     const { container } = render(<CurveSvg {...p} />);
-    const firstValuePoint = container.querySelector("g#values circle");
-    const svg = container.querySelector("svg");
-    firstValuePoint && fireEvent.mouseDown(firstValuePoint);
-    svg && fireEvent.mouseMove(svg, { movementY: -1 });
-    expect(editCurveModule.editCurve).toHaveBeenCalledWith(p.curve,
-      { data: { 1: 5, 10: 10, 50: 500, 100: 1000 } });
-    svg && fireEvent.mouseUp(svg);
-    svg && fireEvent.mouseLeave(svg);
+    const svg = container.querySelector("svg")!;
+    fireEvent.mouseMove(svg, { clientY: 10 });
+    expect(p.onDrag).not.toHaveBeenCalled();
+    fireEvent.mouseDown(container.querySelector("#values circle")!,
+      { clientY: 5 });
+    fireEvent.mouseMove(svg, { clientY: 4 });
+    expect(p.onDrag).toHaveBeenCalledWith({
+      uuid: p.curve.uuid, day: 1, value: 5,
+    });
+    fireEvent.mouseUp(svg);
+    fireEvent.mouseLeave(svg);
+    expect(p.onDrag).toHaveBeenCalledTimes(2);
+    expect(p.onDrag).toHaveBeenLastCalledWith();
   });
 
-  it("edits to zero", () => {
+  it("limits the preview to zero and ends dragging on exit", () => {
     const p = fakeProps();
-    p.curve.body.data = TEST_DATA;
+    p.curve.body.data = { 1: 10, 2: 500 };
     const { container } = render(<CurveSvg {...p} />);
-    const firstValuePoint = container.querySelector("g#values circle");
-    const svg = container.querySelector("svg");
-    firstValuePoint && fireEvent.mouseDown(firstValuePoint);
-    svg && fireEvent.mouseMove(svg, { movementY: 100 });
-    expect(editCurveModule.editCurve).toHaveBeenCalledWith(p.curve,
-      { data: { 1: 0, 10: 10, 50: 500, 100: 1000 } });
+    const svg = container.querySelector("svg")!;
+    fireEvent.mouseDown(container.querySelector("#values circle")!);
+    fireEvent.mouseMove(svg, { clientY: 100 });
+    expect(p.onDrag).toHaveBeenCalledWith({
+      uuid: p.curve.uuid, day: 1, value: 0,
+    });
+    fireEvent.mouseLeave(svg);
+    expect(p.onDrag).toHaveBeenLastCalledWith();
   });
 
-  it("doesn't start edit", () => {
+  it("plots an all-zero curve and accepts a drag above zero", () => {
     const p = fakeProps();
-    p.curve.body.data = TEST_DATA;
-    const { container } = render(<CurveSvg {...p} />);
-    const svg = container.querySelector("svg");
-    svg && fireEvent.mouseMove(svg, { movementY: -1 });
-    expect(editCurveModule.editCurve).not.toHaveBeenCalled();
+    p.curve.body.data = { 1: 0, 3: 0 };
+    const { container } = render(<>
+      <CurveSvg {...p} />
+      <CurveIcon curve={p.curve} />
+    </>);
+    const svg = container.querySelector(".curve-svg")!;
+    expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+    fireEvent.mouseDown(svg.querySelector("#values circle")!, { clientY: 21 });
+    fireEvent.mouseMove(svg, { clientY: 0 });
+    expect(p.onDrag).toHaveBeenCalledWith({
+      uuid: p.curve.uuid, day: 1, value: 10,
+    });
   });
 
   it("adds data", () => {

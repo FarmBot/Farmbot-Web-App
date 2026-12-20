@@ -33,7 +33,14 @@ export interface EditCurveProps {
   resourceUsage: Record<UUID, boolean | undefined>;
 }
 
+export interface CurveDrag {
+  uuid: UUID;
+  day: number;
+  value: number;
+}
+
 export interface EditCurveState {
+  drag?: CurveDrag;
   templates: boolean;
   scale: boolean;
   hovered: string | undefined;
@@ -44,6 +51,7 @@ export interface EditCurveState {
 }
 
 export interface CurveSvgWithPopoverProps {
+  onDrag?(drag?: CurveDrag): void;
   dispatch: Function;
   curve: TaggedCurve;
   sourceFbosConfig: SourceFbosConfig;
@@ -96,6 +104,7 @@ export interface AllCurveInfoProps {
 }
 
 export interface PlotTools {
+  entries: [string, number][];
   normX(day: string | number): number;
   normY(value: number): number;
   xMax: number;
@@ -118,8 +127,7 @@ export interface CurveDataTableRowProps {
 }
 
 export interface PercentChangeProps {
-  curve: TaggedCurve;
-  index: number;
+  prev: number;
   value: number;
 }
 
@@ -136,7 +144,7 @@ export interface DataProps {
   showHoverEffect(day: string | undefined): boolean;
   setHovered(day: string | undefined): void;
   dragging: string | undefined;
-  setDragging(day: string | undefined): void;
+  startDrag(day: string, y: number): void;
   dispatch: Function;
   editable: boolean;
 }
