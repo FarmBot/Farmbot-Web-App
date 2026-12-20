@@ -38,6 +38,20 @@ describe Api::PointsController do
     expect(json.last[:error]).to have_key(:point_limit)
   end
 
+  it "uses the live count near limits after errors and discarded point cleanup" do
+    sign_in user
+    stub_const("Points::Create::POINT_SOFT_LIMIT", 2)
+    stub_const("Points::Create::POINT_HARD_LIMIT", 3)
+    discarded = FactoryBot.create(:generic_pointer, device: user.device, discarded_at: 1.day.ago)
+    rows = [plant.merge(x: Point::MAX_AXIS_SIZE), plant, plant, plant, plant.merge(max_count: 0)]
+      .map.with_index { |body, i| { label: i.to_s, body: body } }
+    post :batch, body: rows.to_json, format: :json
+    expect(json.first[:error]).to have_key(:x)
+    expect(json.last[:error]).to have_key(:point_limit)
+    expect(user.device.points.pluck(:id)).to match_array(json[1..3].pluck(:id))
+    expect(Point.exists?(discarded.id)).to be(false)
+  end
+
   it "rejects malformed and oversized batches before creating points" do
     sign_in user
     row = { label: "one", body: plant }

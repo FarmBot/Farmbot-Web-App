@@ -34,9 +34,10 @@ module Api
 
       request_id = Transport.current.current_request_id
       results = current_device.with_lock do
-        rows.map do |row|
+        count = current_device.points.count
+        rows.map.with_index do |row, index|
           Transport.current.set_current_request_id(row[:label])
-          create_row(row[:body])
+          create_row(row[:body], count + index)
         end
       end
       render json: results
@@ -57,8 +58,8 @@ module Api
 
     private
 
-    def create_row(body)
-      result = Points::Create.run(body, device_params)
+    def create_row(body, max_count)
+      result = Points::Create.new(body, device_params) { max_count }.run
       return { error: result.errors.message } unless result.success?
 
       result.result.force_serialization

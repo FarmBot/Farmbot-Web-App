@@ -63,6 +63,12 @@ module Points
       integer :mount_stage, in: ToolSlot::MOUNT_STAGES
     end
 
+    # Only a device-locked batch can supply this upper bound, never request parameters.
+    def initialize(*args)
+      @max_count = yield if block_given?
+      super
+    end
+
     def validate
       return unless safe_pointer_kind? # Security critical always goes first.
 
@@ -94,8 +100,10 @@ module Points
     end
 
     def validate_resource_count
-      actual =
-        Point.where(device_id: device.id).count
+      # Failed rows and purges can only lower the count within the batch.
+      return if @max_count && @max_count < POINT_SOFT_LIMIT && @max_count < POINT_HARD_LIMIT
+
+      actual = Point.where(device_id: device.id).count
       case actual
       when POINT_SOFT_LIMIT
         device.points.discarded.delete_all
