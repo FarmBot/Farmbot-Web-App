@@ -170,12 +170,24 @@ const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
   };
 };
 
+interface GridSaveResult {
+  gridId: string;
+  saved: GridItem[];
+}
+
 const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   if (action.type == Actions.DELETE_POINT_START
     || action.type == Actions.GRID_SAVE_START) {
     return { ...state, index: { ...state.index } };
   }
   const { index } = state;
+  if (action.type == Actions.GRID_SAVE_COMPLETE) {
+    const { saved } = action.payload as GridSaveResult;
+    // One grid contains either points or saved garden templates.
+    return saved.length
+      ? cloneIndexedWrite(state, action, saved[0].kind)
+      : { ...state, index: { ...index } };
+  }
   if (action.type == Actions.RESOURCE_READY) {
     const { body, kind } = action.payload as SyncBodyContents<TaggedResource>;
     const next = { ...state, loaded: [...state.loaded] };
@@ -310,14 +322,16 @@ export const resourceReducer =
         };
         return s;
       })
-    .add<{ gridId: string, saved: GridItem[] }>(
-      Actions.GRID_SAVE_COMPLETE, (s, { payload }) => {
-        delete s.index.savingGrids?.[payload.gridId];
-        const additions = payload.saved.filter(item =>
-          !s.index.byKindAndId[joinKindAndId(item.kind, item.body.id)]);
-        indexUpsert(s.index, additions, "ongoing");
-        return s;
-      })
+    .add<GridSaveResult>(Actions.GRID_SAVE_COMPLETE, (s, { payload }) => {
+      if (s.index.savingGrids) {
+        s.index.savingGrids = { ...s.index.savingGrids };
+        delete s.index.savingGrids[payload.gridId];
+      }
+      const additions = payload.saved.filter(item =>
+        !s.index.byKindAndId[joinKindAndId(item.kind, item.body.id)]);
+      indexUpsert(s.index, additions, "ongoing");
+      return s;
+    })
     .add<TaggedResource[]>(Actions.BATCH_INIT, (s, { payload }) => {
       // Rebuild point groups and curve usage once for the whole grid.
       if (payload.every(resource => resource.kind === "Point")) {

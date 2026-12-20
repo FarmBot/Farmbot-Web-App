@@ -20,7 +20,7 @@ import { resourceReady } from "../../sync/actions";
 import {
   fakeCurve, fakeFarmEvent, fakeFbosConfig, fakeImage, fakeWebAppConfig,
   fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSensorReading,
-  fakeSequence, fakeWeed,
+  fakePlantTemplate, fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { PlantPointer } from "farmbot/dist/resources/api_resources";
 
@@ -68,6 +68,53 @@ describe("resource reducer", () => {
     expect(refreshed.index.references[log.uuid]).toBeUndefined();
     expect(refreshed.index.references[replacement.uuid]).toEqual(replacement);
     expect(refreshed.loaded.filter(k => k == "Log")).toHaveLength(1);
+  });
+
+  it("finishes a grid alongside other saves and live point updates", () => {
+    const plant = fakePlant();
+    const synced = fakePlant();
+    const duplicate = fakePlant();
+    duplicate.body.id = synced.body.id;
+    const other = fakePlantTemplate();
+    const state = buildResourceIndex([synced]);
+    state.index.savingGrids = { grid: [plant, duplicate], other: [other] };
+    const result = resourceReducer(state, {
+      type: Actions.GRID_SAVE_COMPLETE,
+      payload: { gridId: "grid", saved: [plant, duplicate] },
+    });
+    expect(result.index.savingGrids).toEqual({ other: [other] });
+    expect(result.index.savingGrids?.other).toBe(state.index.savingGrids.other);
+    expect(result.index.byKind.PlantTemplate).toBe(state.index.byKind.PlantTemplate);
+    expect(result.index.references[plant.uuid]).toEqual(plant);
+    expect(result.index.references[synced.uuid]).toEqual(synced);
+    expect(result.index.references[duplicate.uuid]).toBeUndefined();
+    expect(state.index.savingGrids.grid).toEqual([plant, duplicate]);
+    expect(selectAllPoints(state.index)).toEqual([synced]);
+  });
+
+  it("clears the preview when no grid items remain", () => {
+    const state = emptyState();
+    const plant = fakePlant();
+    state.index.savingGrids = { grid: [plant] };
+    const result = resourceReducer(state, {
+      type: Actions.GRID_SAVE_COMPLETE,
+      payload: { gridId: "grid", saved: [] },
+    });
+    expect(result.index.savingGrids).toEqual({});
+    expect(selectAllPoints(result.index)).toEqual([]);
+    expect(state.index.savingGrids.grid).toEqual([plant]);
+  });
+
+  it("indexes a saved garden template without a pending preview", () => {
+    const state = emptyState();
+    const template = fakePlantTemplate();
+    const result = resourceReducer(state, {
+      type: Actions.GRID_SAVE_COMPLETE,
+      payload: { gridId: "grid", saved: [template] },
+    });
+    expect(result.index.byKind.PlantTemplate[template.uuid]).toEqual(template.uuid);
+    expect(result.index.savingGrids).toBeUndefined();
+    expect(state.index.byKind.PlantTemplate).toEqual({});
   });
 
   it("tracks a loaded boot sequence in the new index", () => {
