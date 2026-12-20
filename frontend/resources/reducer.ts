@@ -1,6 +1,5 @@
 import { generateReducer } from "../redux/generate_reducer";
 import { joinKindAndId } from "./join_kind_and_id";
-import { arrayWrap } from "./util";
 import { GridItem, RestResources } from "./interfaces";
 import {
   applyResourceUpdate,
@@ -108,42 +107,26 @@ export const emptyState = (): RestResources => {
   };
 };
 
-const batchWriteKind = (payload: TaggedResource | TaggedResource[]) => {
-  const resources = arrayWrap(payload);
-  const kind = resources[0]?.kind;
-  return ["Log", "Point", "SensorReading"].includes(kind)
-    && resources.every(r => r.kind == kind)
-    ? kind
-    : undefined;
-};
-
-// These writes update the common indexes without mutating unrelated bodies.
+// A homogeneous batch can share all other resource buckets.
 const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) => {
-  if ([Actions.BATCH_DESTROY_RESOURCE_OK, Actions.BATCH_INIT, Actions.INIT_RESOURCE]
-    .includes(action.type)) {
-    return batchWriteKind(action.payload as TaggedResource | TaggedResource[]);
-  }
   switch (action.type) {
     case Actions.SAVE_POINTS_OK:
     case Actions.DELETE_POINT_OK:
       return "Point";
-    case Actions.SAVE_RESOURCE_OK: {
-      const { kind } = action.payload as TaggedResource;
-      return ["Device", "Log", "Point", "WebAppConfig"].includes(kind)
-        ? kind
-        : undefined;
+    case Actions.BATCH_INIT:
+    case Actions.BATCH_DESTROY_RESOURCE_OK: {
+      const resources = action.payload as TaggedResource[];
+      const kind = resources[0]?.kind;
+      return resources.every(r => r.kind == kind) ? kind : undefined;
     }
-    case Actions.OVERWRITE_RESOURCE: {
-      const { uuid } = action.payload as EditResourceParams;
-      const kind = state.index.references[uuid]?.kind;
-      return kind == "Sequence" ? kind : undefined;
-    }
+    case Actions.INIT_RESOURCE:
+    case Actions.DESTROY_RESOURCE_OK:
+    case Actions.SAVE_RESOURCE_OK:
+      return (action.payload as TaggedResource).kind;
+    case Actions.OVERWRITE_RESOURCE:
     case Actions.EDIT_RESOURCE: {
       const { uuid } = action.payload as EditResourceParams;
-      const kind = state.index.references[uuid]?.kind;
-      return kind && ["Device", "Point", "WebAppConfig"].includes(kind)
-        ? kind
-        : undefined;
+      return state.index.references[uuid]?.kind;
     }
   }
 };
@@ -154,13 +137,19 @@ const cloneByKind = (index: RestResources["index"], kind: TaggedResource["kind"]
 const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
   kind: TaggedResource["kind"]) => {
   const { index } = state;
+  // Folder and boot-sequence hooks update nested indexes in place.
+  if (kind == "Folder" || kind == "FbosConfig" ||
+    !Object.prototype.hasOwnProperty.call(index.byKind, kind)) {
+    return defensiveClone(state);
+  }
   const references = { ...index.references };
   if (kind == "Sequence") {
     // Sanitizing an edit also tags nodes in the other sequences.
     Object.keys(index.byKind.Sequence).forEach(uuid => {
       references[uuid] = defensiveClone(index.references[uuid]);
     });
-  } else if (action.type == Actions.EDIT_RESOURCE) {
+  } else if (action.type == Actions.EDIT_RESOURCE ||
+    action.type == Actions.OVERWRITE_RESOURCE) {
     const { uuid } = action.payload as EditResourceParams;
     references[uuid] = defensiveClone(findByUuid(index, uuid));
   }
@@ -189,12 +178,9 @@ const cloneResources = (state: RestResources, action: ReduxAction<unknown>) => {
   const { index } = state;
   if (action.type == Actions.RESOURCE_READY) {
     const { body, kind } = action.payload as SyncBodyContents<TaggedResource>;
-    // Folder and boot-sequence hooks update nested indexes in place.
-    if (["Folder", "FbosConfig"].includes(kind) && body.length) {
-      return defensiveClone(state);
-    }
     const next = { ...state, loaded: [...state.loaded] };
     if (!body.length) { return next; }
+    if (body.some(r => r.kind != kind)) { return defensiveClone(state); }
     return cloneIndexedWrite(next, action, kind);
   }
   if (action.type == Actions.FOLDER_SEARCH
@@ -232,8 +218,10 @@ export const resourceReducer =
       return s;
     })
     .add<TaggedResource>(Actions.SAVE_RESOURCE_OK, (s, { payload }) => {
+      // Tagging saved sequence nodes must leave the submitted snapshot intact.
+      const saved = payload.kind == "Sequence" ? defensiveClone(payload) : payload;
       indexUpsert(s.index, [
-        { ...payload, specialStatus: SpecialStatus.SAVED },
+        { ...saved, specialStatus: SpecialStatus.SAVED },
       ], "ongoing");
       return s;
     })

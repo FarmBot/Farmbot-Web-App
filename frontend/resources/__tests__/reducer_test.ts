@@ -18,7 +18,7 @@ import { selectAllPointGroups, selectAllPoints } from "../selectors";
 import { EditResourceParams } from "../../api/interfaces";
 import { resourceReady } from "../../sync/actions";
 import {
-  fakeCurve, fakeFbosConfig, fakeWebAppConfig,
+  fakeCurve, fakeFarmEvent, fakeFbosConfig, fakeImage, fakeWebAppConfig,
   fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeSensorReading,
   fakeSequence, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
@@ -390,6 +390,97 @@ describe("resource reducer", () => {
         expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
       });
     });
+  });
+
+  it("retains independent image metadata through editing and removal", () => {
+    const plant = fakePlant();
+    const image = fakeImage();
+    const { uuid } = image;
+    const state = buildResourceIndex([plant]);
+    const added = resourceReducer(state, {
+      type: Actions.INIT_RESOURCE, payload: image,
+    });
+    const edited = resourceReducer(added, {
+      type: Actions.EDIT_RESOURCE,
+      payload: { uuid, update: { meta: { x: 123 } } },
+    });
+    const saved = resourceReducer(edited, {
+      type: Actions.SAVE_RESOURCE_OK, payload: edited.index.references[uuid],
+    });
+    const removed = resourceReducer(saved, {
+      type: Actions.DESTROY_RESOURCE_OK, payload: saved.index.references[uuid],
+    });
+    expect(state.index.references[uuid]).toBeUndefined();
+    expect(added.index.references[uuid]).toMatchObject({
+      body: { meta: { x: 0 } },
+    });
+    expect(edited.index.references[uuid]?.specialStatus)
+      .toEqual(SpecialStatus.DIRTY);
+    expect(saved.index.references[uuid]).toMatchObject({
+      specialStatus: SpecialStatus.SAVED, body: { meta: { x: 123, y: 0 } },
+    });
+    expect(removed.index.references[uuid]).toBeUndefined();
+    expect(removed.index.byKind.Image[uuid]).toBeUndefined();
+    [added, edited, saved, removed].forEach(({ index }) => {
+      expect(index.byKind.Point).toBe(state.index.byKind.Point);
+      expect(index.references[plant.uuid]).toBe(state.index.references[plant.uuid]);
+    });
+  });
+
+  it("indexes a saved sequence without modifying shared locals", () => {
+    const sequence = fakeSequence();
+    const state = buildResourceIndex([sequence]);
+    const payload = state.index.references[sequence.uuid] as TaggedSequence;
+    Object.freeze(payload.body.args.locals);
+    const saved = resourceReducer(state, {
+      type: Actions.SAVE_RESOURCE_OK, payload,
+    });
+    const updated = saved.index.references[sequence.uuid] as TaggedSequence;
+    expect(updated.body.args.locals).toEqual(payload.body.args.locals);
+    expect(updated.body.args.locals).not.toBe(payload.body.args.locals);
+  });
+
+  it("isolates every bucket of a mixed sync response", () => {
+    const state = emptyState();
+    const image = fakeImage();
+    const plant = fakePlant();
+    const synced = resourceReducer(state,
+      resourceReady<TaggedResource>("Image", [image, plant]));
+    expect(synced.index.byKind.Point[plant.uuid]).toEqual(plant.uuid);
+    expect(state.index.byKind.Point).toEqual({});
+  });
+
+  it("tracks sequence usage when replacing and deleting farm events", () => {
+    const first = fakeSequence({ id: 3 });
+    const second = fakeSequence({ id: 4 });
+    const event = fakeFarmEvent("Sequence", 3);
+    const state = buildResourceIndex([first, second]);
+    const added = resourceReducer(state, {
+      type: Actions.BATCH_INIT, payload: [event],
+    });
+    const changed = resourceReducer(added, {
+      type: Actions.OVERWRITE_RESOURCE,
+      payload: {
+        uuid: event.uuid,
+        update: { ...event.body, executable_id: 4 },
+        specialStatus: SpecialStatus.DIRTY,
+      },
+    });
+    const removed = resourceReducer(changed, {
+      type: Actions.BATCH_DESTROY_RESOURCE_OK,
+      payload: [changed.index.references[event.uuid]],
+    });
+    expect(added.index.inUse["Sequence.FarmEvent"]).toEqual({
+      [first.uuid]: { [event.uuid]: true },
+    });
+    expect(added.index.references[event.uuid]?.body)
+      .toMatchObject({ executable_id: 3 });
+    expect(changed.index.inUse["Sequence.FarmEvent"]).toEqual({
+      [second.uuid]: { [event.uuid]: true },
+    });
+    expect(removed.index.inUse["Sequence.FarmEvent"]).toEqual({});
+    expect(removed.index.references[second.uuid])
+      .toBe(state.index.references[second.uuid]);
   });
 
   it("EDITs a _RESOURCE", () => {
