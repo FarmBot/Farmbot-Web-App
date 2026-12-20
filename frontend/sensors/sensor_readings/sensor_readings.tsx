@@ -1,4 +1,6 @@
 import React from "react";
+import { memoize } from "lodash";
+import { memoizeLast } from "../../util/memoize_last";
 import { t } from "../../i18next_wrapper";
 import { Popover } from "../../ui";
 import { SensorReadingsProps, SensorReadingsState } from "./interfaces";
@@ -62,11 +64,17 @@ export class SensorReadings
     this.setState({ addReadingMenuOpen: !this.state.addReadingMenuOpen });
   };
 
+  // Share filtered periods across the chart, table, and delete button.
+  filtered = memoizeLast(
+    (readings: TaggedSensorReading[], state: SensorReadingsState) =>
+      memoize(filterSensorReadings(readings, state)),
+    ([prev, a], [next, b]) => prev === next && a.sensor === b.sensor
+      && a.xyzLocation === b.xyzLocation && a.deviation === b.deviation
+      && a.endDate === b.endDate && a.timePeriod === b.timePeriod
+      && a.showPreviousPeriod === b.showPreviousPeriod);
+
   render() {
-    /** Return filtered sensor readings for the specified period.
-     * Must be in render() so that state updates. */
-    const readingsForPeriod =
-      filterSensorReadings(this.props.sensorReadings, this.state);
+    const readingsForPeriod = this.filtered(this.props.sensorReadings, this.state);
 
     return <div className="sensor-history-widget">
       <div className="panel-header">

@@ -128,40 +128,40 @@ const VerticalGridlines = (props: PlotProps) =>
     })}
   </g>;
 
-/** SensorReadings (current and maybe previous time periods) */
-const DataPoints = ({ plotProps, parentProps }: {
-  plotProps: PlotProps, parentProps: SensorReadingPlotProps
-}) =>
-  <g id="sensor-readings">
-    {(["previous", "current"] as const).map(period =>
-      <g id={period} key={period}>
-        {parentProps.readingsForPeriod(period).map(r => {
-          const unixMax = calcEndOfPeriod(plotProps.timePeriod,
-            plotProps.timeMax.unix(), period);
-          /** calculated using scaled plot distance from x-axis end */
-          const cx = plotProps.xMax
-            - (unixMax - readingTime(r)) / plotProps.timeScale;
-          const cy = plotProps.yZero - clamp(r.body.value
-            * (r.body.mode == 0 && r.body.value <= 1 ? 1023 : 1), 0, 1023);
-          const color = period === "current" ? "#ccc" : "#777";
-          const selected = parentProps.hovered === r.uuid;
-          return <g id={r.uuid} key={r.uuid}>
-            <circle fill={color} stroke={color}
-              onMouseEnter={() => parentProps.hover(r.uuid)}
-              onMouseLeave={() => parentProps.hover(undefined)}
-              r={selected ? 25 : 15}
-              cx={cx}
-              cy={cy} />
-            {selected &&
-              <text
-                x={cx + 30}
-                y={cy - 10}>
-                {r.body.value}
-              </text>}
-          </g>;
-        })}
-      </g>)}
+// Keep the plotted points stable while the cursor moves between readings.
+const DataPoints = ({ plotProps, parentProps, period }: {
+  plotProps: PlotProps;
+  parentProps: SensorReadingPlotProps;
+  period: "current" | "previous";
+}) => {
+  const { readingsForPeriod, hover, hovered } = parentProps;
+  const { timePeriod, timeScale, xMax, yZero } = plotProps;
+  const unixMax = calcEndOfPeriod(timePeriod, plotProps.timeMax.unix(), period);
+  const points = React.useMemo(() => {
+    const color = period === "current" ? "#ccc" : "#777";
+    const readings = readingsForPeriod(period);
+    const draw = (r: typeof readings[number], selected: boolean) => {
+      const cx = xMax - (unixMax - readingTime(r)) / timeScale;
+      const cy = yZero - clamp(r.body.value
+        * (r.body.mode == 0 && r.body.value <= 1 ? 1023 : 1), 0, 1023);
+      return <g id={r.uuid} key={r.uuid}>
+        <circle fill={color} stroke={color}
+          onMouseEnter={() => hover(r.uuid)}
+          onMouseLeave={() => hover(undefined)}
+          r={selected ? 25 : 15}
+          cx={cx}
+          cy={cy} />
+        {selected && <text x={cx + 30} y={cy - 10}>{r.body.value}</text>}
+      </g>;
+    };
+    return readings.map(r => ({
+      uuid: r.uuid, point: draw(r, false), selected: () => draw(r, true),
+    }));
+  }, [readingsForPeriod, period, unixMax, timeScale, xMax, yZero, hover]);
+  return <g id={period}>
+    {points.map(p => p.uuid == hovered ? p.selected() : p.point)}
   </g>;
+};
 
 export const SensorReadingsPlot = (props: SensorReadingPlotProps) => {
   const { timePeriod, endDate, timeSettings, showPreviousPeriod } = props;
@@ -188,6 +188,9 @@ export const SensorReadingsPlot = (props: SensorReadingPlotProps) => {
     <Axes yZero={plotProps.yZero} yMax={plotProps.yMax} xMax={plotProps.xMax} />
     <VerticalGridlines {...plotProps} />
     <HorizontalGridlines {...plotProps} />
-    <DataPoints plotProps={plotProps} parentProps={props} />
+    <g id="sensor-readings">
+      <DataPoints plotProps={plotProps} parentProps={props} period="previous" />
+      <DataPoints plotProps={plotProps} parentProps={props} period="current" />
+    </g>
   </svg>;
 };

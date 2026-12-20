@@ -3,7 +3,6 @@ import { FBSelect, Row, BlurableInput } from "../../ui";
 import moment from "moment";
 import { TaggedSensorReading } from "farmbot";
 import { TimePeriodSelectionProps, DateDisplayProps } from "./interfaces";
-import { cloneDeep } from "lodash";
 import { t } from "../../i18next_wrapper";
 import { TimeSettings } from "../../interfaces";
 
@@ -26,8 +25,8 @@ const today = moment().startOf("day").unix();
 /** Return default time period end date sensor readings widget state. */
 export const getEndDate = (sensorReadings: TaggedSensorReading[]) =>
   sensorReadings.length > 0
-    ? moment(cloneDeep(sensorReadings).reverse()[0]
-      .body.read_at).startOf("day").unix()
+    ? moment(sensorReadings[sensorReadings.length - 1].body.read_at)
+      .startOf("day").unix()
     : today;
 
 /** Specify a time period by end date and duration. */

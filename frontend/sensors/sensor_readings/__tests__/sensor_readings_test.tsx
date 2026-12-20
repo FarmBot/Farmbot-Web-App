@@ -1,6 +1,7 @@
 import React from "react";
 import { render, act, fireEvent } from "@testing-library/react";
 import moment from "moment";
+import { range } from "lodash";
 import { SensorReadings } from "../sensor_readings";
 import { SensorReadingsProps } from "../interfaces";
 import {
@@ -78,6 +79,31 @@ describe("<SensorReadings />", () => {
     expect(rows()).toHaveLength(1);
   });
 
+  it("shares the active reading between graph and table after filtering", () => {
+    const p = fakeProps();
+    const a = p.sensorReadings[0];
+    const b = fakeSensorReading();
+    b.body.pin = 2;
+    b.body.value = 234;
+    const sensor = fakeSensor();
+    sensor.body.pin = 2;
+    const ref = React.createRef<SensorReadings>();
+    const { container } = render(<SensorReadings {...p}
+      ref={ref} sensors={[sensor]} sensorReadings={[a, b]} />);
+    const points = () => container.querySelectorAll("#current circle");
+    expect(points()).toHaveLength(2);
+    act(() => ref.current?.setSensor(sensor));
+    expect(points()).toHaveLength(1);
+    fireEvent.mouseEnter(points()[0]);
+    expect(container.querySelector(".table-row.selected")?.textContent)
+      .toContain("234");
+    expect(points()[0]).toHaveAttribute("r", "25");
+    fireEvent.mouseLeave(points()[0]);
+    expect(points()[0]).toHaveAttribute("r", "15");
+    act(() => ref.current?.clearFilters());
+    expect(points()).toHaveLength(2);
+  });
+
   it("toggles add reading menu", () => {
     const { ref } = renderWithRef(fakeProps());
     expect(ref.current?.state.addReadingMenuOpen).toEqual(false);
@@ -147,6 +173,21 @@ describe("<SensorReadings />", () => {
     act(() => { ref.current?.clearFilters(); });
     expect(ref.current?.state.xyzLocation).toEqual(undefined);
     expect(ref.current?.state.sensor).toEqual(undefined);
+  });
+
+  it("confirms all current readings even when showing the previous period", () => {
+    const previous = fakeSensorReading();
+    previous.body.read_at = moment(previous.body.read_at)
+      .subtract(1, "day").toISOString();
+    const p = fakeProps();
+    p.sensorReadings = [previous, ...range(30).map(() => fakeSensorReading())];
+    const { container, getByTitle } = render(<SensorReadings {...p} />);
+    fireEvent.click(container.querySelector("input[type=checkbox]")!);
+    expect(container.querySelectorAll("#previous circle")).toHaveLength(1);
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(getByTitle("delete selected"));
+    expect(confirm).toHaveBeenCalledWith("Delete 30 sensor readings?");
+    confirm.mockRestore();
   });
 
   it("deletes selected readings", () => {

@@ -1,4 +1,5 @@
 import React from "react";
+import moment from "moment";
 import { render, fireEvent } from "@testing-library/react";
 import {
   TimePeriodSelection, getEndDate, DateDisplay,
@@ -77,8 +78,11 @@ describe("<TimePeriodSelection />", () => {
 });
 
 describe("getEndDate()", () => {
-  it("returns recent reading date", () => {
-    expect(getEndDate([fakeSensorReading()])).toEqual(expect.any(Number));
+  it("returns the start of the latest reading's day", () => {
+    const latest = fakeSensorReading();
+    latest.body.read_at = "2020-01-20T12:00:00Z";
+    expect(getEndDate([fakeSensorReading(), latest])).toEqual(
+      moment(latest.body.read_at).startOf("day").unix());
   });
 
   it("returns current date", () => {

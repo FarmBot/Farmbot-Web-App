@@ -22,19 +22,27 @@ interface InventoryPageProps {
   children(): React.ReactNode;
 }
 
-const InventoryPage = ({ first, count, children }: InventoryPageProps) => {
+export function useInventoryPage<T extends HTMLElement>(
+  first: boolean, rootSelector: string,
+) {
   // eslint-disable-next-line no-null/no-null
-  const ref = React.useRef<HTMLDivElement>(null);
+  const ref = React.useRef<T>(null);
   const [loaded, setLoaded] = React.useState(first || !window.IntersectionObserver);
   React.useEffect(() => {
     if (loaded) { return; }
     const page = ref.current!;
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) { setLoaded(true); }
-    }, { root: page.closest(".farm-designer-panels"), rootMargin: "800px 0px" });
+    }, { root: page.closest(rootSelector), rootMargin: "800px 0px" });
     observer.observe(page);
     return () => observer.disconnect();
-  }, [loaded]);
+  }, [loaded, rootSelector]);
+  return { ref, loaded };
+}
+
+const InventoryPage = ({ first, count, children }: InventoryPageProps) => {
+  const { ref, loaded } =
+    useInventoryPage<HTMLDivElement>(first, ".farm-designer-panels");
   return <div ref={ref} style={{ gridRow: `span ${count}` }}>
     {loaded && children()}
   </div>;

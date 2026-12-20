@@ -1,5 +1,6 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react";
+import { act, render, fireEvent } from "@testing-library/react";
+import { range } from "lodash";
 import { SensorReadingsTable } from "../table";
 import { SensorReadingsTableProps } from "../interfaces";
 import {
@@ -93,6 +94,48 @@ describe("<SensorReadingsTable />", () => {
     expect(selected()).toEqual([true, false]);
     rerender(<SensorReadingsTable {...p} />);
     expect(selected()).toEqual([false, false]);
+  });
+
+  it("sizes offscreen pages from the first page and loads them on scroll", () => {
+    const original = window.IntersectionObserver;
+    let reveal: () => void;
+    let resize: () => void;
+    const disconnect = jest.fn();
+    window.IntersectionObserver = jest.fn(callback => {
+      reveal = () => callback([{ isIntersecting: true }]);
+      return { observe: jest.fn(), disconnect };
+    }) as unknown as typeof IntersectionObserver;
+    const sizeObserver = jest.spyOn(globalThis, "ResizeObserver")
+      .mockImplementation(callback => ({
+        observe: () => {
+          resize = () => callback([
+            { contentRect: { height: 900 } } as ResizeObserverEntry,
+          ], {} as ResizeObserver);
+        },
+        unobserve: jest.fn(),
+        disconnect,
+      }));
+    try {
+      const p = fakeProps();
+      const current = range(26).map(() => fakeSensorReading());
+      p.readingsForPeriod = period =>
+        period == "current" ? current : [fakeSensorReading()];
+      const { container, unmount } = render(<SensorReadingsTable {...p} />);
+      const table = container.querySelector(".sensor-history-table-contents");
+      expect(table).toHaveAttribute("aria-rowcount", "27");
+      expect(table?.querySelectorAll(".table-row")).toHaveLength(25);
+      act(() => resize());
+      expect(table?.getAttribute("style")).toContain("--reading-height: 36px");
+      act(() => reveal());
+      expect(table?.querySelectorAll(".table-row")).toHaveLength(27);
+      expect(table?.querySelector(".previous")).toHaveAttribute(
+        "aria-rowindex", "27");
+      unmount();
+      expect(disconnect).toHaveBeenCalledTimes(2);
+    } finally {
+      window.IntersectionObserver = original;
+      sizeObserver.mockRestore();
+    }
   });
 
   it("deletes reading", () => {
