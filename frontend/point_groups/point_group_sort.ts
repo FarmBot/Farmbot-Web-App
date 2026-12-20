@@ -41,7 +41,7 @@ export const SORT_OPTIONS: SortDictionary = {
     return alternating(points, "yx");
   },
   nn(points) {
-    return nn(points) as TaggedPoint[];
+    return nn(points);
   },
 };
 export const sortGroupBy =

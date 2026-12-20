@@ -23,6 +23,18 @@ describe("sort()", () => {
     return array.map(x => x?.body?.name || "NA");
   };
 
+  it("alternates direction in numeric row order, including negative rows", () => {
+    const points = [
+      phony("A", 10, 12), phony("B", 2, 1), phony("C", -1, 0),
+      phony("D", 2, 12), phony("E", -1, -4), phony("F", 10, 1),
+    ];
+    const names = (ps: TaggedPoint[]) => ps.map(p => p.body.name);
+    expect(names(SORT_OPTIONS.xy_alternating(points)))
+      .toEqual(["E", "C", "D", "B", "F", "A"]);
+    expect(names(SORT_OPTIONS.yx_alternating(points)))
+      .toEqual(["E", "C", "B", "F", "A", "D"]);
+  });
+
   it("sorts randomly", () => {
     const results = sort("random");
     expect(results.length).toEqual(fakePoints.length);

@@ -3942,7 +3942,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     });
     return selections;
   }, [
-    addPlantProps?.designer,
+    addPlantProps?.designer.selectedPoints,
     areaSelectedUuids,
     areaSelection,
     groupSelectedPoints,

@@ -3466,11 +3466,22 @@ describe("<GardenModel />", () => {
     actRenderer(() => wrapper.update(<GardenModel {...p}
       currentBotLocation={{ x: 200, y: 100, z: 0 }} />));
     expect(selectionLayer.props.selectedObjects).toBe(selections);
+    const addPlantProps = {
+      ...p.addPlantProps,
+      designer: { ...p.addPlantProps.designer, tryGroupSortType: "nn" as const },
+    };
+    actRenderer(() => wrapper.update(<GardenModel {...p}
+      addPlantProps={addPlantProps} />));
+    expect(selectionLayer.props.selectedObjects).toBe(selections);
     expect(staticLayers.props.onSelectObject({ kind: "point", id: 1 }))
       .toBeTruthy();
     expect(staticLayers.props.onSelectObject({ kind: "weed", id: 999 }))
       .toBeFalsy();
     expect(p.addPlantProps.dispatch).toHaveBeenCalled();
+    const designer = { ...addPlantProps.designer, selectedPoints: [] };
+    actRenderer(() => wrapper.update(<GardenModel {...p}
+      addPlantProps={{ ...addPlantProps, designer }} />));
+    expect(selectionLayer.props.selectedObjects).toEqual([]);
 
     const group = fakePointGroup();
     group.body.id = 2;
