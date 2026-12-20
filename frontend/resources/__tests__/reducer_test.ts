@@ -780,6 +780,22 @@ describe("resource reducer", () => {
     expect(selectAllPointGroups(index)[0].body.member_count).toEqual(1);
   });
 
+  it("updates the folder tree while sharing unrelated resources", () => {
+    const folder = fakeFolder({ id: 402, color: "gray" });
+    const plant = fakePlant();
+    const state = buildResourceIndex([folder, plant]);
+    const next = resourceReducer(state, {
+      type: Actions.EDIT_RESOURCE,
+      payload: { uuid: folder.uuid, update: { color: "pink" } },
+    });
+    expect(next.index.sequenceFolders.folders.folders[0].color).toEqual("pink");
+    expect(state.index.sequenceFolders.folders.folders[0].color).toEqual("gray");
+    expect(folder.body.color).toEqual("gray");
+    expect(next.index.references[plant.uuid])
+      .toBe(state.index.references[plant.uuid]);
+    expect(next.index.byKind.Point).toBe(state.index.byKind.Point);
+  });
+
   it("toggles folder open state", () => {
     const folder = fakeFolder();
     folder.body.id = 1;

@@ -137,8 +137,8 @@ const cloneByKind = (index: RestResources["index"], kind: TaggedResource["kind"]
 const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
   kind: TaggedResource["kind"]) => {
   const { index } = state;
-  // Folder and boot-sequence hooks update nested indexes in place.
-  if (kind == "Folder" || kind == "FbosConfig" ||
+  // The boot-sequence hook updates a nested usage index in place.
+  if (kind == "FbosConfig" ||
     !Object.prototype.hasOwnProperty.call(index.byKind, kind)) {
     return defensiveClone(state);
   }
@@ -158,8 +158,8 @@ const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
     index: {
       ...index,
       references,
-      ...(kind == "Sequence" && {
-        sequenceMetas: { ...index.sequenceMetas },
+      ...(kind == "Sequence" && { sequenceMetas: { ...index.sequenceMetas } }),
+      ...((kind == "Sequence" || kind == "Folder") && {
         sequenceFolders: defensiveClone(index.sequenceFolders),
       }),
       all: { ...index.all },
