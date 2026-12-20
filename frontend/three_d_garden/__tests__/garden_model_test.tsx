@@ -3227,6 +3227,7 @@ describe("<GardenModel />", () => {
   });
 
   it("selects the moving tool mount at its latest coordinates", () => {
+    location.pathname = Path.mock(Path.plants(3));
     restoreActualReactState();
     const p = fakeProps();
     const wrapper = createWrapper(p);
@@ -3531,34 +3532,35 @@ describe("<GardenModel />", () => {
     getModeSpy.mockRestore();
   });
 
-  it("opens multi-select from route selection", () => {
+  it.each(["route", "popup"])("opens multi-select from %s selection", source => {
     location.pathname = Path.mock(Path.plants(1));
-    useStateSpy.mockRestore();
-    const actualUseState = jest.requireActual("react")
-      .useState as typeof React.useState;
-    useStateSpy = jest.spyOn(React, "useState")
-      .mockImplementation(actualUseState);
+    restoreActualReactState();
     const plant = fakePlant();
     plant.body.id = 1;
     const point = fakePoint();
     point.body.id = 2;
+    const popup = fakePlant();
+    popup.body.id = 3;
     const p = fakeProps();
-    p.plants = [plant];
+    p.plants = [plant, popup];
     p.mapPoints = [point];
     const addPlantProps = fakeAddPlantProps();
     addPlantProps.dispatch = jest.fn();
     p.addPlantProps = addPlantProps;
     const addEventSpy = jest.spyOn(window, "addEventListener");
     const wrapper = createWrapper(p);
-    const staticLayers = wrapper.root.findAll(node =>
-      typeof node.props.onSelectObject == "function"
-      && typeof node.props.onPlantHoverChange == "function")[0];
     const selectionLayer =
       wrapper.root.findByType(ThreeDObjectSelectionLayer);
     expect(selectionLayer.props.panelSelection)
       .toEqual({ kind: "plant", id: 1 });
     expect(selectionLayer.props.selection).toBeUndefined();
-    const selectObject = staticLayers.props.onSelectObject;
+    const pointLayer = () => wrapper.root.findByType(PointInstances).props;
+    const current = source == "popup" ? popup : plant;
+    if (source == "popup") {
+      actRenderer(() => { pointLayer().onSelectObject({ kind: "plant", id: 3 }); });
+      actRenderer(() => wrapper.update(<GardenModel {...p}
+        configPosition={{ x: 120, y: 300, z: -50 }} />));
+    }
     const keydownHandler = addEventSpy.mock.calls
       .find(call => call[0] == "keydown")?.[1] as
       ((event: KeyboardEvent) => void) | undefined;
@@ -3571,13 +3573,18 @@ describe("<GardenModel />", () => {
 
     actRenderer(() => {
       keydownHandler?.(new KeyboardEvent("keydown", { ctrlKey: true }));
-      selectObject({ kind: "plant", id: 1 });
-      selectObject({ kind: "point", id: 2 });
+      if (source == "route") {
+        pointLayer().onSelectObject({ kind: "plant", id: 1 });
+      }
+      pointLayer().onSelectObject({ kind: "point", id: 2 });
       keyupHandler?.(new KeyboardEvent("keyup"));
       blurHandler?.();
     });
 
     addEventSpy.mockRestore();
+    expect(addPlantProps.dispatch).toHaveBeenCalledWith({
+      type: Actions.SELECT_POINT, payload: [current.uuid, point.uuid],
+    });
     expect(addPlantProps.dispatch).toHaveBeenCalledWith({
       type: "SET_SELECTION_POINT_TYPE",
       payload: ["Plant", "GenericPointer", "Weed", "ToolSlot"],

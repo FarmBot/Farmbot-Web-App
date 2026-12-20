@@ -109,6 +109,7 @@ import {
   ThreeDDesignerState, ThreeDViewMode,
 } from "../farm_designer/interfaces";
 import { getMode } from "../farm_designer/map/util";
+import { memoizeLast } from "../util/memoize_last";
 import { BotPosition, BotState, UserEnv } from "../devices/interfaces";
 import { MovementState, TimeSettings } from "../interfaces";
 import { Path } from "../internal_urls";
@@ -1396,7 +1397,6 @@ const isStaticGardenLayerIgnoredProp = (
   key: keyof StaticGardenLayersProps,
 ) =>
   key == "markStep"
-  || key == "onSelectObject"
   || key == "onHoverObject"
   || key == "onHoverLabel"
   || key == "onPlantHoverChange";
@@ -2721,6 +2721,8 @@ const routeLocationKey = (
     ? `${selection.x}:${selection.y}:${selection.z}`
     : "";
 
+const selectRouteObject = memoizeLast(routeSelectionFromPath);
+
 export const createGardenRouteSnapshot = (
   pathname: string,
   search: string,
@@ -2733,7 +2735,7 @@ export const createGardenRouteSnapshot = (
   const cropSlug = panel == "plants" && panelItem == "crop_search"
     ? kebabCase(pathParts[designerIndex + 3] || "")
     : "";
-  const selection = routeSelectionFromPath(pathname);
+  const selection = selectRouteObject(pathname);
   const locationSelection =
     routeLocationSelectionFromPath(pathname, search);
   const lastPathPart =
@@ -3510,7 +3512,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     selection: ThreeDObjectSelection,
   ) => {
     if (!dispatch) { return false; }
-    const currentSelection = activePopupSelection || routeSelection;
+    const currentSelection = activePopupSelectionRef.current || routeSelection;
     const currentType = selectionPointTypeFor(currentSelection);
     const selectionType = selectionPointTypeFor(selection);
     const currentUuid = currentSelection &&
@@ -3530,7 +3532,6 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     closePopup();
     return true;
   }, [
-    activePopupSelection,
     closePopup,
     dispatch,
     navigate,
