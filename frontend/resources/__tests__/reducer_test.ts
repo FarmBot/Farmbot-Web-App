@@ -130,6 +130,32 @@ describe("resource reducer", () => {
     });
   });
 
+  it("tracks only the selected boot sequence and shares unrelated data", () => {
+    const first = fakeSequence({ id: 17 });
+    const second = fakeSequence({ id: 18 });
+    const config = fakeFbosConfig();
+    config.body.boot_sequence_id = first.body.id;
+    const plant = fakePlant();
+    const initial = buildResourceIndex([first, second, plant, config]);
+    const usage = initial.index.inUse["Sequence.FbosConfig"];
+    expect(usage).toEqual({ [first.uuid]: { [config.uuid]: true } });
+    Object.freeze(usage);
+    const edit = (boot_sequence_id?: number) => ({
+      type: Actions.EDIT_RESOURCE,
+      payload: { uuid: config.uuid, update: { boot_sequence_id } },
+    });
+    const next = resourceReducer(initial, edit(18));
+    expect(next.index.inUse["Sequence.FbosConfig"]).toEqual({
+      [second.uuid]: { [config.uuid]: true },
+    });
+    expect(usage).toEqual({ [first.uuid]: { [config.uuid]: true } });
+    expect(config.body.boot_sequence_id).toEqual(17);
+    expect(next.index.references[plant.uuid]).toBe(plant);
+    expect(next.index.byKind.Point).toBe(initial.index.byKind.Point);
+    expect(resourceReducer(next, edit()).index.inUse["Sequence.FbosConfig"])
+      .toEqual({});
+  });
+
   it("returns fresh consumer state", () => {
     const firstState = emptyState();
     const secondState = emptyState();

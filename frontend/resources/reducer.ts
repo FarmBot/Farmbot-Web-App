@@ -137,9 +137,7 @@ const cloneByKind = (index: RestResources["index"], kind: TaggedResource["kind"]
 const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
   kind: TaggedResource["kind"]) => {
   const { index } = state;
-  // The boot-sequence hook updates a nested usage index in place.
-  if (kind == "FbosConfig" ||
-    !Object.prototype.hasOwnProperty.call(index.byKind, kind)) {
+  if (!Object.prototype.hasOwnProperty.call(index.byKind, kind)) {
     return defensiveClone(state);
   }
   const references = { ...index.references };

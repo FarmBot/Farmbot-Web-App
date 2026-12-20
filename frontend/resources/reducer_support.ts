@@ -335,18 +335,11 @@ const BEFORE_HOOKS: IndexerHook = {
 const AFTER_HOOKS: IndexerHook = {
   FbosConfig: (i) => {
     const conf = getFbosConfig(i);
-
-    if (conf?.body.boot_sequence_id) {
-      const { boot_sequence_id } = conf.body;
-      const tracker = i.inUse["Sequence.FbosConfig"];
-      const uuid = i.byKindAndId[joinKindAndId("Sequence", boot_sequence_id)];
-      if (uuid) {
-        tracker[uuid] = tracker[uuid] || {};
-        tracker[uuid][conf.uuid] = true;
-      }
-    } else {
-      i.inUse["Sequence.FbosConfig"] = {};
-    }
+    const id = conf?.body.boot_sequence_id;
+    const uuid = id && i.byKindAndId[joinKindAndId("Sequence", id)];
+    i.inUse["Sequence.FbosConfig"] = conf && uuid
+      ? { [uuid]: { [conf.uuid]: true } }
+      : {};
   },
   PinBinding: (i) => {
     i.inUse["Sequence.PinBinding"] = {};
