@@ -2,6 +2,7 @@ import React from "react";
 import { NavigateFunction, useNavigate } from "react-router";
 import { connect } from "react-redux";
 import { Everything, TimeSettings } from "../interfaces";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { PlantInventoryItem } from "./plant_inventory_item";
 import { deleteSelectedPoints } from "../api/delete_points";
 import {
@@ -331,12 +332,59 @@ export class RawSelectPlants
     });
   }
 
-  get selectedPointData() {
+  get selectionSections() {
     const { plants, allPoints, selectionPointType } = this.props;
     if (!this.selected.length) { return []; }
     const points = getFilteredPoints({ plants, allPoints, selectionPointType });
-    return selectedByUuid(points, this.selected);
+    // Adjacent rows of the same type share a height. Keep selection order.
+    const sections: { type: PointType, items: typeof points }[] = [];
+    for (const point of selectedByUuid(points, this.selected)) {
+      const type = point.kind == "PlantTemplate" ? "Plant" : point.body.pointer_type;
+      const previous = sections[sections.length - 1];
+      if (previous?.type == type) {
+        previous.items.push(point);
+      } else {
+        sections.push({ type, items: [point] });
+      }
+    }
+    return sections;
   }
+
+  renderItem = (p: TaggedPoint | TaggedPlant) => {
+    if (p.kind == "PlantTemplate" || p.body.pointer_type == "Plant") {
+      return <PlantInventoryItem
+        key={p.uuid}
+        plant={p as TaggedPlant}
+        hovered={false}
+        dispatch={this.props.dispatch} />;
+    } else {
+      switch (p.body.pointer_type) {
+        case "GenericPointer":
+          return <PointInventoryItem
+            key={p.uuid}
+            tpp={p as TaggedGenericPointer}
+            hovered={false}
+            dispatch={this.props.dispatch} />;
+        case "Weed":
+          return <WeedInventoryItem
+            key={p.uuid}
+            tpp={p as TaggedWeedPointer}
+            hovered={false}
+            dispatch={this.props.dispatch} />;
+        case "ToolSlot":
+          return <ToolSlotInventoryItem
+            key={p.uuid}
+            hovered={false}
+            dispatch={this.props.dispatch}
+            toolSlot={p as TaggedToolSlotPointer}
+            isActive={this.props.isActive}
+            tools={this.props.tools}
+            noUTM={this.props.noUTM}
+            toolTransformProps={this.props.toolTransformProps}
+            hideDropdown={true} />;
+      }
+    }
+  };
 
   get allPointUuids() {
     return this.filteredPoints.map(p => p.uuid);
@@ -374,41 +422,10 @@ export class RawSelectPlants
       <this.ActionButtons />
 
       <DesignerPanelContent panelName={"plant-selection"}>
-        {this.selectedPointData.map(p => {
-          if (p.kind == "PlantTemplate" || p.body.pointer_type == "Plant") {
-            return <PlantInventoryItem
-              key={p.uuid}
-              plant={p as TaggedPlant}
-              hovered={false}
-              dispatch={dispatch} />;
-          } else {
-            switch (p.body.pointer_type) {
-              case "GenericPointer":
-                return <PointInventoryItem
-                  key={p.uuid}
-                  tpp={p as TaggedGenericPointer}
-                  hovered={false}
-                  dispatch={this.props.dispatch} />;
-              case "Weed":
-                return <WeedInventoryItem
-                  key={p.uuid}
-                  tpp={p as TaggedWeedPointer}
-                  hovered={false}
-                  dispatch={this.props.dispatch} />;
-              case "ToolSlot":
-                return <ToolSlotInventoryItem
-                  key={p.uuid}
-                  hovered={false}
-                  dispatch={this.props.dispatch}
-                  toolSlot={p as TaggedToolSlotPointer}
-                  isActive={this.props.isActive}
-                  tools={this.props.tools}
-                  noUTM={this.props.noUTM}
-                  toolTransformProps={this.props.toolTransformProps}
-                  hideDropdown={true} />;
-            }
-          }
-        })}
+        {this.selectionSections.map(({ type, items }, i) =>
+          type == "ToolSlot" || items.length == 1
+            ? items.map(this.renderItem)
+            : <InventoryList key={i} items={items} renderItem={this.renderItem} />)}
       </DesignerPanelContent>
     </DesignerPanel>;
   }

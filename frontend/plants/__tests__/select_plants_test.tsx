@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { range } from "lodash";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import {
   RawSelectPlants as SelectPlants, SelectPlantsProps, mapStateToProps,
   getFilteredPoints, GetFilteredPointsProps, validPointTypes, SelectModeLink,
@@ -233,6 +234,43 @@ describe("<SelectPlants />", () => {
     expect(screen.getByText("2 plants selected")).toBeInTheDocument();
   });
 
+  it("keeps mixed selections in order across inventory pages", () => {
+    const p = fakeProps();
+    const point = fakePoint();
+    point.body.name = "Marker";
+    const mint = fakePlant();
+    mint.body.name = "Mint";
+    p.allPoints = [point];
+    p.plants = range(30).map(i => {
+      const plant = fakePlant();
+      plant.body.name = `Carrot ${i}`;
+      return plant;
+    });
+    p.selected = [...p.plants.map(plant => plant.uuid), point.uuid, mint.uuid];
+    p.plants.push(mint);
+    p.selectionPointType = ["Plant", "GenericPointer"];
+    const original = window.IntersectionObserver;
+    let notify: (entries: Partial<IntersectionObserverEntry>[]) => void;
+    window.IntersectionObserver = jest.fn(callback => {
+      notify = callback;
+      return { observe: jest.fn(), disconnect: jest.fn() };
+    }) as unknown as typeof IntersectionObserver;
+    try {
+      render(<SelectPlants {...p} />);
+      expect(screen.getByText("32 items selected")).toBeInTheDocument();
+      expect(screen.queryByText("Carrot 29")).toBeNull();
+      fireEvent.click(screen.getByTitle("Create group"));
+      expect(createGroupSpy).toHaveBeenCalledWith(expect.objectContaining({
+        pointUuids: p.selected,
+      }));
+      act(() => notify([{ isIntersecting: true }]));
+      expect(screen.getAllByText(/^(Carrot 29|Marker|Mint)$/)
+        .map(row => row.textContent)).toEqual(["Carrot 29", "Marker", "Mint"]);
+    } finally {
+      window.IntersectionObserver = original;
+    }
+  });
+
   it("displays selected plant count: none", () => {
     const p = fakeProps();
     p.selected = undefined;
@@ -414,10 +452,14 @@ describe("<SelectPlants />", () => {
     expect(pointGroupActions.createGroup).toHaveBeenCalled();
   });
 
-  it("doesn't create group", () => {
+  it("shows a saved garden template and blocks group creation", () => {
     const p = fakeProps();
     p.gardenOpenId = 1;
+    const template = fakePlantTemplate();
+    p.plants = [template];
+    p.selected = [template.uuid];
     render(<SelectPlants {...p} />);
+    expect(screen.getByText(template.body.name)).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Create group"));
     expect(pointGroupActions.createGroup).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(Content.ERROR_PLANT_TEMPLATE_GROUP);
