@@ -58,7 +58,7 @@ module Points
     def clean_up_groups
       # Cache relations *before* deleting PGIs.
       pgs = point_groups
-      point_group_items.destroy_all
+      point_group_items.delete_all
       pgs.map do |x|
         # WOW, THIS IS COMPLICATED.
         # Why are you calling `SecureRandom.uuid`, Rick?

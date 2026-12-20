@@ -3,7 +3,7 @@ module Api
     before_action :clean_expired_farm_events, only: [:destroy]
 
     def index
-      maybe_paginate your_point_groups
+      maybe_paginate your_point_groups.preload(:point_group_items)
     end
 
     def show
@@ -29,7 +29,7 @@ module Api
     end
 
     def your_point_groups
-      PointGroup.preload(:point_group_items).where(point_group_params)
+      PointGroup.where(point_group_params)
     end
 
     def point_group_params

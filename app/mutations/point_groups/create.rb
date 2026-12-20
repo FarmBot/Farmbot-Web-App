@@ -20,22 +20,18 @@ module PointGroups
     end
 
     def execute
-      PointGroup.transaction do
-        PointGroupItem.transaction do
-          pg = PointGroup.new(name: name,
-                              device: device,
-                              sort_type: sort_type,
-                              criteria: PointGroup::DEFAULT_CRITERIA.merge((criteria || {}).deep_symbolize_keys))
-          add_point_group_items(pg)
-          pg.save!
-          pg
-        end
-      end
-    end
+      attributes = {
+        name: name, device: device, sort_type: sort_type,
+        criteria: PointGroup::DEFAULT_CRITERIA.merge((criteria || {}).deep_symbolize_keys),
+      }
+      return PointGroup.create!(attributes) if point_ids.empty?
 
-    def add_point_group_items(pg)
-      point_ids.uniq.map do |id|
-        pg.point_group_items << PointGroupItem.new(point_id: id)
+      PointGroup.transaction do
+        PointGroup.auto_sync_debounce do
+          group = PointGroup.create!(attributes)
+          add_members(group, point_ids)
+          group
+        end
       end
     end
   end
