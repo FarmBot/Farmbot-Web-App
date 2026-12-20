@@ -5,7 +5,7 @@ import { Panel } from "../farm_designer/panel_header";
 import { Path } from "../internal_urls";
 import { panelLoaders, preloadPanel } from "../panel_loaders";
 import { last } from "lodash";
-import { ROUTE_DATA } from "../route_config";
+import { ResourceEditor, ROUTE_DATA } from "../route_config";
 
 describe("ROUTE_DATA", () => {
   it("can start loading each route independently", () => {
@@ -18,6 +18,19 @@ describe("ROUTE_DATA", () => {
       </React.Suspense>)}</>);
     expect(container.querySelectorAll("span")).toHaveLength(routes.length);
     unmount();
+  });
+
+  it("keeps edits on the same path and initializes a new resource by ID", () => {
+    const Editor = () => <input defaultValue={Path.getLastChunk()} />;
+    window.location.pathname = Path.mock(Path.tools(12));
+    const { getByRole, rerender } = render(<ResourceEditor Editor={Editor} />);
+    const input = () => getByRole("textbox") as HTMLInputElement;
+    input().value = "draft";
+    rerender(<ResourceEditor Editor={Editor} />);
+    expect(input().value).toEqual("draft");
+    window.location.pathname = Path.mock(Path.tools(13));
+    rerender(<ResourceEditor Editor={Editor} />);
+    expect(input().value).toEqual("13");
   });
 
   it("has 404", () => {

@@ -12,11 +12,9 @@ import {
 import {
   SequenceEditorMiddleActive,
 } from "../sequence_editor_middle_active";
-import { Content } from "../../constants";
+import { Actions, Content } from "../../constants";
 import { isTaggedSequence } from "../../resources/tagged_resources";
-import {
-  setActiveSequenceByName,
-} from "../set_active_sequence_by_name";
+import { setMenuOpen } from "../test_button";
 import { colors, urlFriendly } from "../../util";
 import { edit, save } from "../../api/crud";
 import {
@@ -31,7 +29,7 @@ import { noop } from "lodash";
 import { addNewSequenceToFolder } from "../../folders/actions";
 import { Position } from "@blueprintjs/core";
 import { isMobile } from "../../screen_size";
-import { NavigationContext } from "../../routes_helpers";
+import { NavigationContext, useEditorSelection } from "../../routes_helpers";
 import { NavigateFunction } from "react-router";
 
 interface SequencesState {
@@ -45,10 +43,6 @@ export class RawDesignerSequenceEditor
     processingTitle: false,
     processingColor: false,
   };
-
-  componentDidMount() {
-    if (!this.props.sequence) { setActiveSequenceByName(); }
-  }
 
   get isProcessing() {
     return this.state.processingColor || this.state.processingTitle;
@@ -241,6 +235,17 @@ export const AutoGenerateButton = (props: AutoGenerateButtonProps) => {
     }} />;
 };
 
+export const RoutedSequenceEditor = (props: SequencesProps) => {
+  const ready = useEditorSelection(
+    props.sequence, () => props.sequences, uuid => {
+      props.dispatch(setMenuOpen({ component: undefined, uuid: undefined }));
+      props.dispatch({ type: Actions.SELECT_SEQUENCE, payload: uuid });
+    });
+  return ready
+    ? <RawDesignerSequenceEditor key={props.sequence?.uuid} {...props} />
+    : undefined;
+};
+
 export const DesignerSequenceEditor =
-  connectSequences(RawDesignerSequenceEditor);
+  connectSequences(RoutedSequenceEditor);
 export default DesignerSequenceEditor;

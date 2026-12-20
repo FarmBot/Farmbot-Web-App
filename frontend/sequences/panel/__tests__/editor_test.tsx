@@ -5,7 +5,8 @@ const mockAddNewSequenceToFolder = jest.fn();
 import React from "react";
 import { render, fireEvent, waitFor } from "@testing-library/react";
 import {
-  RawDesignerSequenceEditor as DesignerSequenceEditor, ResourceTitle,
+  RoutedSequenceEditor, RawDesignerSequenceEditor as DesignerSequenceEditor,
+  ResourceTitle,
   ResourceTitleProps,
 } from "../editor";
 import { SequencesProps } from "../../interfaces";
@@ -18,7 +19,7 @@ import {
 } from "../../../__test_support__/fake_sequence_step_data";
 import { mapStateToFolderProps } from "../../../folders/map_state_to_props";
 import { fakeState } from "../../../__test_support__/fake_state";
-import * as setActiveSequenceByNameModule from "../../set_active_sequence_by_name";
+import { Actions } from "../../../constants";
 import { Path } from "../../../internal_urls";
 import { sequencesPanelState } from "../../../__test_support__/panel_state";
 import { Color } from "farmbot";
@@ -33,7 +34,6 @@ import * as popoverModule from "../../../ui/popover";
 import * as folderActions from "../../../folders/actions";
 
 let isMobileSpy: jest.SpyInstance;
-let setActiveSequenceByNameSpy: jest.SpyInstance;
 let editSpy: jest.SpyInstance;
 let saveSpy: jest.SpyInstance;
 let requestAutoGenerationSpy: jest.SpyInstance;
@@ -44,10 +44,6 @@ beforeEach(() => {
   mockIsMobile = false;
   isMobileSpy = jest.spyOn(screenSize, "isMobile")
     .mockImplementation(() => mockIsMobile);
-  setActiveSequenceByNameSpy = jest.spyOn(
-    setActiveSequenceByNameModule,
-    "setActiveSequenceByName",
-  ).mockImplementation(jest.fn());
   editSpy = jest.spyOn(crud, "edit").mockImplementation(jest.fn());
   saveSpy = jest.spyOn(crud, "save").mockImplementation(jest.fn());
   requestAutoGenerationSpy = jest.spyOn(
@@ -64,7 +60,6 @@ beforeEach(() => {
 
 afterEach(() => {
   isMobileSpy.mockRestore();
-  setActiveSequenceByNameSpy.mockRestore();
   editSpy.mockRestore();
   saveSpy.mockRestore();
   requestAutoGenerationSpy.mockRestore();
@@ -95,11 +90,37 @@ describe("<DesignerSequenceEditor />", () => {
     expect(container.textContent?.toLowerCase()).toContain("save");
   });
 
+  it("selects by URL on navigation and retains the editor during a rename", () => {
+    const p = { ...fakeProps(), dispatch: jest.fn() };
+    const next = fakeSequence();
+    next.body.name = "Water all";
+    p.sequences = [next];
+    window.location.pathname = Path.mock(Path.designerSequences("Water_all"));
+    const { container, rerender } = render(<RoutedSequenceEditor {...p} />);
+    expect(container.querySelector(".title")).toBeNull();
+    expect(p.dispatch).toHaveBeenCalledWith({
+      type: Actions.SELECT_SEQUENCE, payload: next.uuid,
+    });
+    rerender(<RoutedSequenceEditor {...p} sequence={next} />);
+    expect(container.textContent).toContain("Water all");
+    p.dispatch.mockClear();
+    next.body.name = "Water seedlings";
+    rerender(<RoutedSequenceEditor {...p} sequence={next} />);
+    expect(p.dispatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Water seedlings");
+    window.location.pathname = Path.mock(Path.designerSequences("Missing"));
+    rerender(<RoutedSequenceEditor {...p} sequence={next} />);
+    expect(p.dispatch).toHaveBeenCalledWith({
+      type: Actions.SELECT_SEQUENCE, payload: undefined,
+    });
+    rerender(<RoutedSequenceEditor {...p} sequence={undefined} />);
+    expect(container.textContent).toContain("No Sequence selected");
+  });
+
   it("handles missing sequence", () => {
     const p = fakeProps();
     p.sequence = undefined;
     const { container } = render(<DesignerSequenceEditor {...p} />);
-    expect(setActiveSequenceByNameSpy).toHaveBeenCalled();
     expect(container.textContent?.toLowerCase()).toContain("no sequence selected");
     expect(container.innerHTML).not.toContain("select color");
     const addButton = container.querySelector("button.fb-button.green");

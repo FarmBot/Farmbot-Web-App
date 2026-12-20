@@ -1,21 +1,20 @@
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 import {
-  RawDesignerRegimenEditor as DesignerRegimenEditor,
+  RoutedRegimenEditor, RawDesignerRegimenEditor as DesignerRegimenEditor,
 } from "../../editor/editor";
 import { RegimenEditorProps } from "../interfaces";
 import { fakeRegimen } from "../../../__test_support__/fake_state/resources";
 import {
   buildResourceIndex,
 } from "../../../__test_support__/resource_index_builder";
-import * as activeRegimen from "../../set_active_regimen_by_name";
+import { Actions } from "../../../constants";
 import { Color } from "farmbot";
 import * as crud from "../../../api/crud";
 import { NavigationContext } from "../../../routes_helpers";
 import { Path } from "../../../internal_urls";
 import * as popover from "../../../ui/popover";
 
-let setActiveRegimenByNameSpy: jest.SpyInstance;
 let editSpy: jest.SpyInstance;
 let popoverSpy: jest.SpyInstance;
 
@@ -23,14 +22,11 @@ beforeEach(() => {
   popoverSpy = jest.spyOn(popover, "Popover")
     .mockImplementation(({ target, content }: popover.PopoverProps) =>
       <div>{target}{content}</div>);
-  setActiveRegimenByNameSpy = jest.spyOn(activeRegimen, "setActiveRegimenByName")
-    .mockImplementation(jest.fn());
   editSpy = jest.spyOn(crud, "edit").mockImplementation(jest.fn());
 });
 
 afterEach(() => {
   popoverSpy.mockRestore();
-  setActiveRegimenByNameSpy.mockRestore();
   editSpy.mockRestore();
 });
 
@@ -48,6 +44,25 @@ describe("<DesignerRegimenEditor />", () => {
     expect(container.textContent?.toLowerCase()).toContain("save");
   });
 
+  it("honors a selected UUID when multiple names share a URL", () => {
+    const p = fakeProps();
+    const current = fakeRegimen();
+    const other = fakeRegimen();
+    current.body.name = "Water Bed";
+    other.body.name = "Water_Bed";
+    p.resources = buildResourceIndex([other, current]).index;
+    window.location.pathname = Path.mock(Path.regimens("Water_Bed"));
+    const { rerender, container } =
+      render(<RoutedRegimenEditor {...p} current={current} />);
+    expect(container.textContent).toContain("Water Bed");
+    expect(p.dispatch).not.toHaveBeenCalled();
+    window.location.pathname = Path.mock(Path.regimens("Missing"));
+    rerender(<RoutedRegimenEditor {...p} current={current} />);
+    expect(p.dispatch).toHaveBeenCalledWith({
+      type: Actions.SELECT_REGIMEN, payload: undefined,
+    });
+  });
+
   it("handles missing regimen", () => {
     const p = fakeProps();
     p.current = undefined;
@@ -57,7 +72,6 @@ describe("<DesignerRegimenEditor />", () => {
       <NavigationContext.Provider value={navigate}>
         <DesignerRegimenEditor {...p} dispatch={dispatch} />
       </NavigationContext.Provider>);
-    expect(activeRegimen.setActiveRegimenByName).toHaveBeenCalled();
     expect(container.textContent?.toLowerCase()).toContain("no regimen selected");
     expect(container.innerHTML).not.toContain("select color");
     fireEvent.click(getByTitle("add new regimen"));

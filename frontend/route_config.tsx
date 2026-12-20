@@ -1,7 +1,7 @@
 import React from "react";
 import { panelLoaders } from "./panel_loaders";
 import { Path } from "./internal_urls";
-import { Navigate, RouteObject } from "react-router";
+import { Navigate, RouteObject, useLocation } from "react-router";
 
 const FarmEvents = React.lazy(panelLoaders.FarmEvents);
 const AddFarmEvent = React.lazy(() => import("./farm_events/add_farm_event"));
@@ -66,6 +66,10 @@ const Sequences = React.lazy(() => import("./sequences/sequences"));
 const FarmDesigner = React.lazy(() => import("./farm_designer"));
 const FourOhFour = React.lazy(() => import("./404"));
 
+// Reset resource-specific editor state when only the route parameter changes.
+export const ResourceEditor = ({ Editor }: { Editor: React.ComponentType }) =>
+  <Editor key={useLocation().pathname} />;
+
 export const CHILD_ROUTES: RouteObject[] = [
   { path: Path.farmEvents(), element: <FarmEvents /> },
   { path: Path.farmEvents("add"), element: <AddFarmEvent /> },
@@ -100,7 +104,8 @@ export const CHILD_ROUTES: RouteObject[] = [
   { path: Path.farmware("add"), element: <DesignerFarmwareAdd /> },
   { path: Path.farmware(":farmware_name"), element: <DesignerFarmwareInfo /> },
   { path: Path.designerSequences(), element: <DesignerSequenceList /> },
-  { path: Path.designerSequences(":sequence_name"), element: <DesignerSequenceEditor /> },
+  { path: Path.designerSequences(":sequence_name"),
+    element: <DesignerSequenceEditor /> },
   { path: Path.regimens(), element: <DesignerRegimenList /> },
   { path: Path.regimens("scheduler"), element: <DesignerRegimenScheduler /> },
   { path: Path.regimens(":regimen_name"), element: <DesignerRegimenEditor /> },
@@ -117,11 +122,11 @@ export const CHILD_ROUTES: RouteObject[] = [
   { path: Path.settings(), element: <DesignerSettings /> },
   { path: Path.tools(), element: <Tools /> },
   { path: Path.tools("add"), element: <AddTool /> },
-  { path: Path.tools(":tool_id"), element: <EditTool /> },
+  { path: Path.tools(":tool_id"), element: <ResourceEditor Editor={EditTool} /> },
   { path: Path.toolSlots("add"), element: <AddToolSlot /> },
   { path: Path.toolSlots(":tool_id"), element: <EditToolSlot /> },
   { path: Path.groups(), element: <GroupListPanel /> },
-  { path: Path.groups(":group_id"), element: <GroupDetail /> },
+  { path: Path.groups(":group_id"), element: <ResourceEditor Editor={GroupDetail} /> },
   { path: Path.weeds(), element: <Weeds /> },
   { path: Path.weeds("add"), element: <CreatePoints /> },
   { path: Path.weeds(":point_id"), element: <EditWeed /> },
