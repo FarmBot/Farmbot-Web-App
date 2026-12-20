@@ -227,6 +227,33 @@ describe("<CommandPalette />", () => {
     expect(COMMAND_PALETTE_OPEN_EVENT).toEqual("farmbot:open-command-palette");
   });
 
+  it("refreshes matching resources while a search is open", () => {
+    const catalog = (name: string) => [{
+      id: "plant:1", name, englishName: name,
+      group: "resources" as const, execute: jest.fn(),
+    }];
+    const build = jest.spyOn(commandsModule, "buildCommands")
+      .mockReturnValue(catalog("Basil"));
+    const dispatch = jest.fn();
+    const palette = () => <MemoryRouter>
+      <RawCommandPalette appState={fakeState()} dispatch={dispatch}
+        initialOpen={true} />
+    </MemoryRouter>;
+    const { getByLabelText, getByRole, rerender } = render(palette());
+    fireEvent.change(getByLabelText("Search commands"), {
+      target: { value: "basil" },
+    });
+    expect(getByRole("option")).toHaveTextContent("Basil");
+    const refreshed = catalog("Thai Basil");
+    build.mockReturnValue(refreshed);
+    rerender(palette());
+    expect(getByRole("option")).toHaveTextContent("Thai Basil");
+    const input = getByLabelText("Search commands");
+    expect(input).toHaveValue("basil");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(refreshed[0].execute).toHaveBeenCalledTimes(1);
+  });
+
   it("limits the rendered command catalog", () => {
     jest.spyOn(commandsModule, "buildCommands").mockReturnValue(
       range(COMMAND_PALETTE_RESULT_LIMIT + 1).map(index => ({

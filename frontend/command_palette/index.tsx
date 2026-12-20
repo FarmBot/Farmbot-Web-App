@@ -6,7 +6,7 @@ import { buildCommands } from "./commands";
 import {
   Command, CommandAction, CommandInputField, RecentCommandExecution,
 } from "./interfaces";
-import { searchCommands } from "./search";
+import { createCommandSearch } from "./search";
 import {
   clearRecentCommands, orderCommandsWithRecents, readRecentCommands,
   recordRecentCommand,
@@ -341,6 +341,7 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
       navigate,
     })
     : [], [open, props.appState, props.dispatch, navigate]);
+  const search = React.useMemo(() => createCommandSearch(commands), [commands]);
   const recentCommands = React.useMemo(
     () => readRecentCommandsForVersion(open, recentVersion),
     [open, recentVersion],
@@ -349,10 +350,11 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   // The ordering helpers read command closures that the compiler cannot infer.
   // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const results = React.useMemo(() => (query
-    ? searchCommands(commands, query)
+    ? search(query)
     : orderCommandsWithRecents(commands, recentCommands))
     .slice(0, COMMAND_PALETTE_RESULT_LIMIT), [
     commands,
+    search,
     query,
     recentCommands,
   ]);

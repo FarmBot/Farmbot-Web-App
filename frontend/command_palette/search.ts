@@ -11,6 +11,10 @@ export const normalizeCommandText = (text: string) => text
 const MAX_SUBSEQUENCE_SCATTER_RATIO = 0.5;
 
 const compactSubsequence = (queryCharacters: string[], text: string) => {
+  if (!text.includes(queryCharacters[0])
+    || !text.includes(queryCharacters[queryCharacters.length - 1])) {
+    return false;
+  }
   const textCharacters = [...text];
   return textCharacters.some((character, start) => {
     if (character != queryCharacters[0]) { return false; }
@@ -29,33 +33,46 @@ const compactSubsequence = (queryCharacters: string[], text: string) => {
   });
 };
 
+const namesFor = (name: string, english: string) =>
+  name == english ? [name] : [name, english];
+
+const prepareCommands = (commands: Command[]) => {
+  const normalize = memoize(normalizeCommandText);
+  return commands.map(command => {
+    const name = normalize(command.name);
+    const english = normalize(command.englishName);
+    const aliases = (command.aliases || []).map(normalize);
+    const actions = command.actions?.map(action => ({
+      action,
+      names: namesFor(
+        (name + " " + normalize(action.name)).trim(),
+        (english + " " + normalize(action.englishName)).trim()),
+      aliases: aliases.concat((action.aliases || []).map(normalize)),
+    }));
+    return { command, names: namesFor(name, english), aliases, actions };
+  });
+};
+
+interface SearchText {
+  names: string[];
+  aliases: string[];
+}
+
 const commandScorer = (rawQuery: string) => {
   const query = normalizeCommandText(rawQuery);
   const tokens = query.split(" ");
   const characters = [...query];
-  // Resource commands share the same actions and aliases across the garden.
-  const normalize = memoize(normalizeCommandText);
-  const nameWithAction = (name: string, action?: string) => action
-    ? `${normalize(name)} ${normalize(action)}`.trim()
-    : normalize(name);
-  const namesFor = (command: Command, action?: CommandAction) => {
-    const name = nameWithAction(command.name, action?.name);
-    const english = nameWithAction(command.englishName, action?.englishName);
-    return name == english ? [name] : [name, english];
-  };
-  return (command: Command, action?: CommandAction) => {
+  const word = " " + query;
+  return ({ names, aliases }: SearchText) => {
     if (!query) { return 1; }
-    const names = namesFor(command, action);
     if (names.includes(query)) { return 1000; }
     if (names.some(text => text.startsWith(query))) { return 900; }
-    const aliases = [...(command.aliases || []), ...(action?.aliases || [])]
-      .map(normalize);
     if (aliases.includes(query)) { return 850; }
-    if (tokens.length == 1 && names.some(text => text.includes(" " + query))) {
+    if (tokens.length == 1 && names.some(text => text.includes(word))) {
       return 800;
     }
-    const all = [...names, ...aliases];
-    if (tokens.every(token => all.some(text => text.includes(token)))) {
+    if (tokens.every(token => names.some(text => text.includes(token))
+      || aliases.some(text => text.includes(token)))) {
       return 700 - tokens.length;
     }
     if (query.length > 2
@@ -67,36 +84,45 @@ const commandScorer = (rawQuery: string) => {
 };
 
 export const scoreCommand = (command: Command, rawQuery: string) =>
-  commandScorer(rawQuery)(command);
+  commandScorer(rawQuery)(prepareCommands([command])[0]);
 
-export const searchCommands = (commands: Command[], query: string) => {
-  const scoreFor = commandScorer(query);
-  return commands
-    .map(command => {
-      const score = scoreFor(command);
-      if (!command.actions?.length) { return { command, score }; }
-      const actionMatches = command.actions
-        .map(action => ({
-          action,
-          score: scoreFor(command, action),
-        }))
-        .filter(result => result.score > 0);
-      const bestActionScore = Math.max(
-        0, ...actionMatches.map(result => result.score));
-      if (score >= bestActionScore) { return { command, score }; }
-      const bestActions = actionMatches
-        .filter(result => result.score == bestActionScore);
-      return {
-        command: { ...command, actions: bestActions.map(result => result.action) },
-        score: bestActionScore,
-      };
-    })
-    .filter(result => result.score > 0)
-    .sort((a, b) => b.score - a.score
-      || (b.command.searchPriority || 0) - (a.command.searchPriority || 0)
-      || (b.command.priority || 0) - (a.command.priority || 0)
-      || Number(!!a.command.unavailable) - Number(!!b.command.unavailable)
-      || a.command.name.length - b.command.name.length
-      || a.command.name.localeCompare(b.command.name))
-    .map(result => result.command);
+// Build only on the first search and release the index with the command list.
+export const createCommandSearch = (commands: Command[]) => {
+  let index: ReturnType<typeof prepareCommands>;
+  return (query: string) => {
+    index ??= prepareCommands(commands);
+    const score = commandScorer(query);
+    return index
+      .map(entry => {
+        const { command, actions } = entry;
+        const base = score(entry);
+        if (!actions || base == 1000) { return { command, score: base }; }
+        let best = base;
+        const matches: CommandAction[] = [];
+        for (const item of actions) {
+          const result = score(item);
+          if (result <= base || result < best) { continue; }
+          if (result > best) {
+            best = result;
+            matches.length = 0;
+          }
+          matches.push(item.action);
+        }
+        return {
+          command: best == base ? command : { ...command, actions: matches },
+          score: best,
+        };
+      })
+      .filter(result => result.score > 0)
+      .sort((a, b) => b.score - a.score
+        || (b.command.searchPriority || 0) - (a.command.searchPriority || 0)
+        || (b.command.priority || 0) - (a.command.priority || 0)
+        || Number(!!a.command.unavailable) - Number(!!b.command.unavailable)
+        || a.command.name.length - b.command.name.length
+        || a.command.name.localeCompare(b.command.name))
+      .map(result => result.command);
+  };
 };
+
+export const searchCommands = (commands: Command[], query: string) =>
+  createCommandSearch(commands)(query);

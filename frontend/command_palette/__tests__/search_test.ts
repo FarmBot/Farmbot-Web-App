@@ -1,5 +1,7 @@
 import { Command } from "../interfaces";
-import { normalizeCommandText, scoreCommand, searchCommands } from "../search";
+import {
+  createCommandSearch, normalizeCommandText, scoreCommand, searchCommands,
+} from "../search";
 
 const command = (update: Partial<Command> = {}): Command => ({
   id: "test",
@@ -128,6 +130,41 @@ describe("command palette search", () => {
     expect(searchCommands([redBellPepper], "beep")).toEqual([]);
     expect(scoreCommand(scattered, "brocco")).toEqual(0);
     expect(scoreCommand(command(), "zzzz")).toEqual(0);
+  });
+
+  it("ranks an exact English action above a localized prefix", () => {
+    const open = {
+      id: "open", name: "Ouvrir", englishName: "Open", execute: jest.fn(),
+    };
+    const camera = command({
+      name: "Caméra Open Settings", englishName: "Camera",
+      actions: [
+        open,
+        { id: "run", name: "Lancer", englishName: "Run", execute: jest.fn() },
+      ],
+    });
+    expect(searchCommands([camera], "camera open")[0].actions).toEqual([open]);
+  });
+
+  it("keeps every tied best action and resets the match for each query", () => {
+    const run = {
+      id: "run", name: "Run", englishName: "Run", aliases: ["start"],
+      execute: jest.fn(),
+    };
+    const open = {
+      id: "open", name: "Ouvrir", englishName: "Open", execute: jest.fn(),
+    };
+    const edit = {
+      id: "edit", name: "Éditer", englishName: "Edit",
+      aliases: ["open"], execute: jest.fn(),
+    };
+    const item = command({ actions: [run, open, edit] });
+    const search = createCommandSearch([item]);
+    expect(search("open")[0].actions).toEqual([edit]);
+    expect(search("take photo open")[0].actions).toEqual([open]);
+    expect(search("photo op")[0].actions).toEqual([open, edit]);
+    expect(search("prendre")[0]).toBe(item);
+    expect(search("start")[0].actions).toEqual([run]);
   });
 
   it("filters actions without splitting a multi-action command", () => {
