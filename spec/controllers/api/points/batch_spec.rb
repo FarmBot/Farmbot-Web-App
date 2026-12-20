@@ -5,6 +5,20 @@ describe Api::PointsController do
   let(:user) { FactoryBot.create(:user) }
   let(:plant) { { pointer_type: "Plant", x: 1, y: 2, name: "Mint" } }
 
+  it "accepts a token without a user agent and preserves FBOS metadata" do
+    device = user.device
+    device.update!(fbos_version: "15.5.3", last_saw_api: 1.day.ago)
+    last_seen = device.reload.last_saw_api
+    request.headers["Authorization"] = "bearer #{SessionToken.issue_to(user).encoded}"
+    request.env.delete("HTTP_USER_AGENT")
+    post :batch, body: [{ label: "mint", body: plant }].to_json, format: :json
+
+    expect(response.status).to eq(200)
+    expect(json.first[:id]).to eq(device.points.sole.id)
+    expect(device.reload.last_saw_api).to eq(last_seen)
+    expect(device.fbos_version).to eq("15.5.3")
+  end
+
   it "returns results in order and syncs each saved point with its label" do
     sign_in user
     other = FactoryBot.create(:device)

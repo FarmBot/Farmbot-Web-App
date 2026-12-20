@@ -235,7 +235,7 @@ module Api
 
       # Attempt 1:
       #   The device is using an HTTP client that does not provide a user-agent.
-      #   We will assume this is an old FBOS version and set it to 0.0.0
+      #   Without a version, leave the device's FBOS metadata alone.
       return NOT_FBOS if ua == FbosDetector::NO_UA_FOUND
 
       # Attempt 2:
@@ -273,11 +273,8 @@ module Api
       when_farmbot_os do
         if bot
           v = fbos_version
-          bot.last_saw_api = Time.now
-          # Do _not_ set the FBOS version to 0.0.0 if the UA header is missing.
           if v > NULL && v < NOT_FBOS
-            bot.fbos_version = v.to_s.first(17)
-            bot.save!
+            bot.update!(last_saw_api: Time.now, fbos_version: v.to_s.first(17))
           end
         end
       end
