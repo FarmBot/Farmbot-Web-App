@@ -211,6 +211,7 @@ describe("<Weeds> />", () => {
   });
 
   it("filters a long weed list and opens the last match in size order", () => {
+    location.pathname = Path.mock(Path.weeds());
     const p = fakeProps();
     p.weeds = range(1, 141).map(id => {
       const weed = fakeWeed();

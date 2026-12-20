@@ -23,7 +23,7 @@ interface InventoryPageProps {
 }
 
 export function useInventoryPage<T extends HTMLElement>(
-  required: boolean, rootSelector: string,
+  required: boolean, rootSelector: string, unload = false,
 ) {
   // eslint-disable-next-line no-null/no-null
   const ref = React.useRef<T>(null);
@@ -31,22 +31,34 @@ export function useInventoryPage<T extends HTMLElement>(
     React.useState(required || !window.IntersectionObserver);
   // Keyboard navigation can target an offscreen page before it intersects.
   if (required && !loaded) { setLoaded(true); }
+  const observe = unload ? !required && !!window.IntersectionObserver : !loaded;
   React.useEffect(() => {
-    if (loaded) { return; }
+    if (!observe) { return; }
     const page = ref.current!;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) { setLoaded(true); }
+      const visible = entries[entries.length - 1].isIntersecting;
+      if (visible || unload) { setLoaded(visible); }
     }, { root: page.closest(rootSelector), rootMargin: "800px 0px" });
     observer.observe(page);
     return () => observer.disconnect();
-  }, [loaded, rootSelector]);
+  }, [observe, rootSelector, unload]);
   return { ref, loaded };
 }
 
 const InventoryPage = ({ first, count, children }: InventoryPageProps) => {
-  const { ref, loaded } =
-    useInventoryPage<HTMLDivElement>(first, ".farm-designer-panels");
-  return <div ref={ref} style={{ gridRow: `span ${count}` }}>
-    {loaded && children()}
+  // Keep just the sizing page and nearby rows mounted as the user scrolls.
+  const { ref, loaded } = useInventoryPage<HTMLDivElement>(
+    first, ".farm-designer-panels", true);
+  const [focused, setFocused] = React.useState(false);
+  // Removing a focused row (e.g. approving a weed) may not fire blur.
+  React.useEffect(() => {
+    if (focused && !ref.current!.contains(document.activeElement)) {
+      setFocused(false);
+    }
+  }, [children, focused, ref]);
+  return <div ref={ref} style={{ gridRow: `span ${count}` }}
+    onFocus={() => setFocused(true)}
+    onBlur={e => setFocused(e.currentTarget.contains(e.relatedTarget))}>
+    {(loaded || focused) && children()}
   </div>;
 };
