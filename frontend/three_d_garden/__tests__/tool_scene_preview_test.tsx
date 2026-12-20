@@ -106,6 +106,7 @@ describe("tool scene preview", () => {
       crosshair: crosshair.visible, ring: selectionRing.visible,
     });
     const gl = {
+      compile: jest.fn(),
       autoClear: true, domElement: source, shadowMap: { autoUpdate: true },
       getRenderTarget: jest.fn(), setRenderTarget: jest.fn(), getPixelRatio: () => 2,
       getViewport: (target: Vector4) => target.copy(priorViewport),
@@ -116,6 +117,12 @@ describe("tool scene preview", () => {
     };
     const state = { gl, scene: garden } as unknown as fiber.RootState;
     draw(state, 0);
+    expect(gl.compile).toHaveBeenCalledWith(garden, expect.any(PerspectiveCamera));
+    // eslint-disable-next-line no-null/no-null
+    expect(gl.setRenderTarget).toHaveBeenLastCalledWith(null);
+    expect(crosshair.visible).toBe(true);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    draw(state, 1 / 120);
     expect(getContext).toHaveBeenCalledWith("2d");
     const passes = gl.render.mock.results.map(result =>
       result.value as ReturnType<typeof capturePass>);
@@ -198,6 +205,7 @@ describe("tool scene preview", () => {
     animate(state, 1 / 120);
     animate(state, 1 / 120);
     expect(ctx.drawImage).toHaveBeenCalledTimes(8);
+    expect(gl.compile).toHaveBeenCalledTimes(1);
 
     bridge.current = undefined;
     gl.render.mockClear();
@@ -221,6 +229,7 @@ describe("tool scene preview", () => {
     source.width = 1800;
     source.height = 1200;
     const gl = {
+      compile: jest.fn(),
       autoClear: true, domElement: source, shadowMap: { autoUpdate: true },
       getRenderTarget: jest.fn(), setRenderTarget: jest.fn(), getPixelRatio: () => 2,
       getViewport: jest.fn(), getScissor: jest.fn(), getScissorTest: () => false,
@@ -248,6 +257,7 @@ describe("tool scene preview", () => {
 
     scene.add(zAxis);
     draw(state, 0);
+    draw(state, 1 / 120);
     const camera = view.mock.calls[0][1] as PerspectiveCamera;
     const anchor = utm.getWorldPosition(new Vector3());
     const target = anchor.clone().add(new Vector3(0, 0, -35));

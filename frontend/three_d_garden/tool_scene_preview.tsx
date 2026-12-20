@@ -278,10 +278,11 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
         highlight?.outlinePass.setSize(width, height);
       }
 
+      const firstFrame = !cameraAnchor;
       frameCamera(anchor);
       const outline = getOutline(scene, focus);
 
-      if (reuseFrame(zAxis, animated)) { return; }
+      if (!firstFrame && reuseFrame(zAxis, animated)) { return; }
 
       gl.getViewport(viewport);
       gl.getScissor(scissor);
@@ -291,6 +292,11 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
       overlays.forEach(object => { object.visible = false; });
       try {
         gl.setRenderTarget(renderTarget);
+        // Let the GPU link the offscreen shaders while the main garden draws.
+        if (firstFrame) {
+          gl.compile(scene, camera);
+          return;
+        }
         gl.autoClear = true;
         gl.render(scene, camera);
         gl.autoClear = false;

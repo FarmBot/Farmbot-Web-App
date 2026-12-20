@@ -58,7 +58,8 @@ const ToolPreviewScene = React.memo(({ target, graphic }: ToolPreview) => {
     return () => observer.disconnect();
   }, [target]);
 
-  useFrame(({ gl }) => {
+  const prepared = React.useRef(false);
+  useFrame(({ gl, invalidate }) => {
     const viewport = gl.domElement.getBoundingClientRect();
     const rect = target.getBoundingClientRect();
     const left = rect.left - viewport.left;
@@ -68,6 +69,15 @@ const ToolPreviewScene = React.memo(({ target, graphic }: ToolPreview) => {
     const clipWidth = Math.min(viewport.width, left + rect.width) - clipLeft;
     const clipHeight = Math.min(viewport.height, bottom + rect.height) - clipBottom;
     if (clipWidth <= 0 || clipHeight <= 0) { return; }
+
+    // Link the visible previews together on startup. A scroll or filter
+    // on an existing canvas should draw newly visible rows immediately.
+    if (!prepared.current && gl.info.render.frame == 0) {
+      gl.compile(scene, camera);
+      prepared.current = true;
+      invalidate();
+      return;
+    }
 
     // Keep the full viewport to preserve framing when a row is partly visible.
     gl.setViewport(left, bottom, rect.width, rect.height);

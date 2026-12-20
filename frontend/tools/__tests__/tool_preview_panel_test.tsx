@@ -52,6 +52,8 @@ describe("<ToolPreviewPanel />", () => {
       .mockReturnValue(new DOMRect(20, 340, 50, 60));
     const gl = {
       domElement: { getBoundingClientRect: () => new DOMRect(10, 100, 180, 200) },
+      info: { render: { frame: 0 } },
+      compile: jest.fn(),
       autoClear: true,
       clear: jest.fn(),
       setClearAlpha: jest.fn(),
@@ -74,6 +76,12 @@ describe("<ToolPreviewPanel />", () => {
     for (const [callback] of views.slice(-2)) {
       callback(state, 0);
     }
+    expect(gl.compile).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(gl.render).not.toHaveBeenCalled();
+    for (const [callback] of views.slice(-2)) {
+      callback(state, 0);
+    }
     expect(gl.setClearAlpha).toHaveBeenCalledWith(0);
     expect(gl.setClearAlpha.mock.invocationCallOrder[0])
       .toBeLessThan(gl.clear.mock.invocationCallOrder[0]);
@@ -84,6 +92,11 @@ describe("<ToolPreviewPanel />", () => {
     expect(gl.render).toHaveBeenCalledWith(
       expect.any(Scene), expect.any(OrthographicCamera));
     const camera = gl.render.mock.calls[0][1] as OrthographicCamera;
+    gl.info.render.frame++;
+    jest.spyOn(offscreen, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(20, 160, 50, 60));
+    views[views.length - 1][0](state, 0);
+    expect(gl.render).toHaveBeenCalledTimes(2);
     expect(camera.position.toArray()).toEqual([200, 0, -35]);
     expect(camera.getWorldDirection(new Vector3())
       .distanceTo(new Vector3(-1, 0, 0))).toBeCloseTo(0);
