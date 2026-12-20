@@ -1,6 +1,6 @@
 import React from "react";
+import { preload } from "react-dom";
 import { Editor, loader } from "@monaco-editor/react";
-loader.config({ paths: { vs: "/assets/monaco" } });
 import { StepParams } from "../interfaces";
 import { Assertion, Lua } from "farmbot/dist/corpus";
 import { editStep } from "../../api/crud";
@@ -8,6 +8,9 @@ import { InputLengthIndicator } from "../inputs/input_length_indicator";
 import { debounce } from "lodash";
 import { Path } from "../../internal_urls";
 import { StateToggleKey, StateToggles } from "../step_ui";
+
+const monacoPath = "/assets/monaco";
+loader.config({ paths: { vs: monacoPath } });
 
 export interface LuaTextAreaProps<Step extends Lua | Assertion>
   extends StepParams<Step> {
@@ -63,7 +66,13 @@ export class LuaTextArea<Step extends Lua | Assertion>
       style={getTextAreaStyleHeight(this.lua)} />;
 
   render() {
-    const monaco = this.props.stateToggles[StateToggleKey.monacoEditor]?.enabled;
+    const monaco = this.props.stateToggles[StateToggleKey.monacoEditor]?.enabled
+      && !this.luaCodeBuffer;
+    if (monaco) {
+      preload(monacoPath + "/loader.js", { as: "script" });
+      preload(monacoPath + "/editor/editor.main.js", { as: "script" });
+      preload(monacoPath + "/editor/editor.main.css", { as: "style" });
+    }
     const expanded = this.props.stateToggles[StateToggleKey.luaExpanded]?.enabled;
     return <div className={"lua-input"}>
       <div className={["lua-editor",
@@ -71,7 +80,7 @@ export class LuaTextArea<Step extends Lua | Assertion>
         expanded ? "expanded" : "",
       ].join(" ")}
       onKeyDown={event => event.stopPropagation()}>
-        {monaco && !this.luaCodeBuffer
+        {monaco
           ? <Editor
             language={"lua"}
             options={{

@@ -1,4 +1,5 @@
 import React from "react";
+import * as ReactDOM from "react-dom";
 import { fireEvent, render } from "@testing-library/react";
 import { LuaTextArea, LuaTextAreaProps } from "../tile_lua_support";
 import { Lua } from "farmbot";
@@ -24,6 +25,33 @@ describe("<LuaTextArea />", () => {
     });
     return component;
   };
+
+  it("preloads the editor assets when enabling Monaco", () => {
+    const preload = jest.spyOn(ReactDOM, "preload").mockImplementation(() => {});
+    try {
+      const p = fakeProps();
+      const { container, rerender } = render(<LuaTextArea {...p} />);
+      expect(preload).not.toHaveBeenCalled();
+      p.stateToggles[StateToggleKey.monacoEditor] =
+        { enabled: true, toggle: jest.fn() };
+      const key = `lua_code_${p.index}`;
+      localStorage.setItem(key, "partial");
+      rerender(<LuaTextArea {...p} />);
+      expect(container.querySelector("textarea")?.value).toEqual("partial");
+      expect(preload).not.toHaveBeenCalled();
+
+      localStorage.removeItem(key);
+      rerender(<LuaTextArea {...p} />);
+      expect(preload).toHaveBeenCalledWith(
+        "/assets/monaco/loader.js", { as: "script" });
+      expect(preload).toHaveBeenCalledWith(
+        "/assets/monaco/editor/editor.main.js", { as: "script" });
+      expect(preload).toHaveBeenCalledWith(
+        "/assets/monaco/editor/editor.main.css", { as: "style" });
+    } finally {
+      preload.mockRestore();
+    }
+  });
 
   it("changes lua", () => {
     const p = fakeProps();
