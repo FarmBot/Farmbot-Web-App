@@ -4,7 +4,7 @@ import {
   DesignerPanel, DesignerPanelContent, DesignerPanelHeader,
 } from "../../farm_designer/designer_panel";
 import { Panel } from "../../farm_designer/panel_header";
-import { mapStateToProps } from "./state_to_props";
+import { mapStateToProps, regimenStateEqual } from "./state_to_props";
 import { RegimenEditorProps } from "./interfaces";
 import { t } from "../../i18next_wrapper";
 import {
@@ -79,5 +79,7 @@ export class RawDesignerRegimenEditor
 }
 
 export const DesignerRegimenEditor =
-  connect(mapStateToProps)(RawDesignerRegimenEditor);
+  connect(mapStateToProps, undefined, undefined, {
+    areStatesEqual: regimenStateEqual,
+  })(RawDesignerRegimenEditor);
 export default DesignerRegimenEditor;

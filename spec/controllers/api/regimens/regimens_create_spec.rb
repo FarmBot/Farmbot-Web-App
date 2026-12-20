@@ -74,12 +74,17 @@ describe Api::RegimensController do
 
       old_regimen_count = Regimen.count
       old_item_count = RegimenItem.count
+      Transport.current.connection.clear!
 
       post :create, body: payload.to_json, format: :json
 
       expect(response.status).to eq(200)
       expect(Regimen.count).to be > old_regimen_count
       expect(RegimenItem.count).to be > old_item_count
+      expect(json[:regimen_items].sole).to include(sequence_id: sequence.id, time_offset: 123)
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
       expect(json[:name]).to eq(name)
       expect(json[:color]).to eq(color)
     end

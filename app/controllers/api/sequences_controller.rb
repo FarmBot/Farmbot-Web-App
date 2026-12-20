@@ -40,7 +40,12 @@ module Api
     end
 
     def destroy
-      mutate Sequences::Destroy.run(sequence: sequence, device: current_device)
+      # Guard the dependency check against concurrent regimen assignments.
+      result = Sequence.transaction do
+        target = current_device.sequences.lock.find(params.expect(:id))
+        Sequences::Destroy.run(sequence: target, device: current_device)
+      end
+      mutate result
     end
 
     # Share your sequence with other people

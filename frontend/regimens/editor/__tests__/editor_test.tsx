@@ -1,5 +1,5 @@
 import React from "react";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import {
   RawDesignerRegimenEditor as DesignerRegimenEditor,
 } from "../../editor/editor";
@@ -11,56 +11,12 @@ import {
 import * as activeRegimen from "../../set_active_regimen_by_name";
 import { Color } from "farmbot";
 import * as crud from "../../../api/crud";
-import * as addRegimenModule from "../../list/add_regimen";
+import { NavigationContext } from "../../../routes_helpers";
+import { Path } from "../../../internal_urls";
 import * as popover from "../../../ui/popover";
-
-const findByPredicate = (
-  node: React.ReactNode,
-  predicate: (element: React.ReactElement<{
-    children?: React.ReactNode;
-    title?: string;
-    onClick?: () => void;
-    onChange?: (color: Color) => void;
-  }>) => boolean,
-): React.ReactElement<{
-  children?: React.ReactNode;
-  title?: string;
-  onClick?: () => void;
-  onChange?: (color: Color) => void;
-}> | undefined => {
-  if (!node) { return undefined; }
-  if (Array.isArray(node)) {
-    for (const child of React.Children.toArray(node)) {
-      const found = findByPredicate(child, predicate);
-      if (found) { return found; }
-    }
-    return undefined;
-  }
-  if (!React.isValidElement(node)) {
-    return undefined;
-  }
-  if (predicate(node as React.ReactElement<{
-    children?: React.ReactNode;
-    title?: string;
-    onClick?: () => void;
-    onChange?: (color: Color) => void;
-  }>)) {
-    return node as React.ReactElement<{
-      children?: React.ReactNode;
-      title?: string;
-      onClick?: () => void;
-      onChange?: (color: Color) => void;
-    }>;
-  }
-  return findByPredicate(
-    (node.props as { children?: React.ReactNode }).children,
-    predicate,
-  );
-};
 
 let setActiveRegimenByNameSpy: jest.SpyInstance;
 let editSpy: jest.SpyInstance;
-let addRegimenSpy: jest.SpyInstance;
 let popoverSpy: jest.SpyInstance;
 
 beforeEach(() => {
@@ -70,15 +26,12 @@ beforeEach(() => {
   setActiveRegimenByNameSpy = jest.spyOn(activeRegimen, "setActiveRegimenByName")
     .mockImplementation(jest.fn());
   editSpy = jest.spyOn(crud, "edit").mockImplementation(jest.fn());
-  addRegimenSpy = jest.spyOn(addRegimenModule, "addRegimen")
-    .mockImplementation(jest.fn());
 });
 
 afterEach(() => {
   popoverSpy.mockRestore();
   setActiveRegimenByNameSpy.mockRestore();
   editSpy.mockRestore();
-  addRegimenSpy.mockRestore();
 });
 
 describe("<DesignerRegimenEditor />", () => {
@@ -98,17 +51,18 @@ describe("<DesignerRegimenEditor />", () => {
   it("handles missing regimen", () => {
     const p = fakeProps();
     p.current = undefined;
-    const { container } = render(<DesignerRegimenEditor {...p} />);
+    const navigate = jest.fn();
+    const dispatch = jest.fn();
+    const { container, getByTitle } = render(
+      <NavigationContext.Provider value={navigate}>
+        <DesignerRegimenEditor {...p} dispatch={dispatch} />
+      </NavigationContext.Provider>);
     expect(activeRegimen.setActiveRegimenByName).toHaveBeenCalled();
     expect(container.textContent?.toLowerCase()).toContain("no regimen selected");
     expect(container.innerHTML).not.toContain("select color");
-    const element = new DesignerRegimenEditor(p).render();
-    const addButton = findByPredicate(element, found =>
-      found.type === "button"
-      && (found.props as { title?: string }).title === "add new regimen");
-    expect(addButton?.props.onClick).toEqual(expect.any(Function));
-    addButton?.props.onClick?.();
-    expect(addRegimenModule.addRegimen).toHaveBeenCalled();
+    fireEvent.click(getByTitle("add new regimen"));
+    dispatch.mock.calls[0][0](jest.fn());
+    expect(navigate).toHaveBeenCalledWith(Path.regimens("New_Regimen_0"));
   });
 
   it("changes color", () => {

@@ -12,6 +12,15 @@ describe Api::SequencesController do
     let(:device) { user.device }
     let(:sequence) { FakeSequence.create(device: device) }
 
+    it "keeps a sequence scheduled in a regimen" do
+      sign_in user
+      regimen = Regimens::Create.run!(device: device, name: "Bed", color: "green",
+                                      regimen_items: [{ time_offset: 0, sequence_id: sequence.id }])
+      delete :destroy, params: { id: sequence.id }
+      expect(response.status).to eq(422)
+      expect(regimen.regimen_items.sole.sequence).to eq(sequence)
+    end
+
     it "destroys a sequence" do
       sign_in user
       input = { id: sequence.id }

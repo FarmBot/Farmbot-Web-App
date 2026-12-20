@@ -31,6 +31,8 @@ describe Api::RegimensController do
       new_count = Regimen.count
       expect(response.status).to eq(200)
       expect(old_count).to be > new_count
+      expect(RegimenItem.where(regimen_id: regimen.id)).to be_empty
+      expect(Sequence.exists?(s.id)).to be(true)
       expect { regimen.reload }.to(raise_error(ActiveRecord::RecordNotFound))
     end
   end

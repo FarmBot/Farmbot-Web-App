@@ -15,6 +15,9 @@ import { groupBy, chain, sortBy } from "lodash";
 import { RegimenEditorProps } from "./interfaces";
 import { RegimenItem } from "farmbot/dist/resources/api_resources";
 
+export const regimenStateEqual = (next: Everything, prev: Everything) =>
+  next.resources === prev.resources && next.dispatch === prev.dispatch;
+
 export const mapStateToProps = (props: Everything): RegimenEditorProps => {
   const { dispatch } = props;
   const { currentRegimen } = props.resources.consumers.regimens;

@@ -19,13 +19,17 @@ module Api
     end
 
     def destroy
-      mutate Regimens::Destroy.run(regimen: the_regimen, device: current_device)
+      result = Regimen.transaction do
+        target = current_device.regimens.lock.find(params.expect(:id))
+        Regimens::Destroy.run(regimen: target, device: current_device)
+      end
+      mutate result
     end
 
     private
 
     def the_regimen
-      your_regimens.find(params.expect(:id))
+      current_device.regimens.find(params.expect(:id))
     end
 
     def your_regimens

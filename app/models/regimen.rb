@@ -6,7 +6,7 @@ class Regimen < ApplicationRecord
   self.table_name = "regimens"
 
   belongs_to :device
-  has_many :regimen_items, dependent: :destroy
+  has_many :regimen_items, dependent: :delete_all
   has_many :farm_events, as: :executable
   has_one :fragment, as: :owner
   validates :device, presence: true

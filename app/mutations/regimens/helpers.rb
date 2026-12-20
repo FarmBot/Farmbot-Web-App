@@ -10,6 +10,20 @@ module Regimens
       end
     end
 
+    # No foreign key protects regimen_items.sequence_id. Recheck ownership
+    # inside the write transaction and hold the sequences through the insert.
+    def insert_items!(target)
+      ids = regimen_items.pluck(:sequence_id).uniq
+      found = device.sequences.where(id: ids).lock("FOR KEY SHARE").pluck(:id)
+      missing = (ids - found).first
+      if missing
+        item = RegimenItem.new(regimen_items.find { |i| i[:sequence_id] == missing })
+        item.errors.add(:sequence, :invalid)
+        raise ActiveRecord::RecordInvalid, item
+      end
+      target.regimen_items.insert_all!(regimen_items, returning: false)
+    end
+
     def validate_sequence_ids
       sequence_ids = regimen_items.pluck(:sequence_id).uniq
       owned_ids = device.sequences.where(id: sequence_ids).pluck(:id)

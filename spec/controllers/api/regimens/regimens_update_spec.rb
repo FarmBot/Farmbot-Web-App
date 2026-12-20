@@ -30,11 +30,28 @@ describe Api::RegimensController do
           },
         ],
       }
+      Transport.current.connection.clear!
       put :update, body: payload.to_json, params: { id: existing.id }
       expect(response.status).to eq(200)
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+      expect(json[:regimen_items].pluck(:time_offset)).to match_array(payload["regimen_items"].pluck("time_offset"))
       expect(existing.reload.regimen_items.count).to eq(payload["regimen_items"].length)
       expect(json[:name]).to eq("something new")
       expect(existing.name).to eq("something new")
+    end
+
+    it "clears all items without removing their sequences" do
+      sign_in user
+      attrs = { name: "Bed", color: "green" }
+      item = { sequence_id: sequence.id, time_offset: 0 }
+      regimen = Regimens::Create.run!(attrs.merge(device: user.device, regimen_items: [item]))
+      put :update, body: attrs.merge(regimen_items: []).to_json, params: { id: regimen.id }
+      expect(response.status).to eq(200)
+      expect(json[:regimen_items]).to eq([])
+      expect(regimen.regimen_items.reload).to be_empty
+      expect(Sequence.exists?(sequence.id)).to be(true)
     end
 
     it "changes variable assignments in `body`" do
