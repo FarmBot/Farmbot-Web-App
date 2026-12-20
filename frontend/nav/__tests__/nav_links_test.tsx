@@ -1,4 +1,4 @@
-import * as panels from "../../panel_loaders";
+import * as panels from "../../route_config";
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 import { NavLinks } from "../nav_links";
@@ -73,7 +73,7 @@ describe("<NavLinks />", () => {
       expect(preload).not.toHaveBeenCalled();
       fireEvent.pointerOver(link);
       jest.advanceTimersByTime(100);
-      expect(preload).toHaveBeenCalledWith("Plants", Path.plants());
+      expect(preload).toHaveBeenCalledWith(Path.plants());
       fireEvent.focus(link);
       expect(preload).toHaveBeenCalledTimes(2);
       expect(p.dispatch).not.toHaveBeenCalled();

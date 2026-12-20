@@ -9,7 +9,7 @@ import {
 import { ExternalUrl } from "../external_urls";
 import { maybeBeacon } from "../help/tours";
 import { Path } from "../internal_urls";
-import { preloadPanel } from "../panel_loaders";
+import { preloadPanel } from "../route_config";
 
 export const getLinks = (): Panel[] => [
   Panel.Plants,
@@ -58,7 +58,7 @@ export const NavLinks = (props: NavLinksProps) => {
         const to = isActive ? Path.designer() : getPanelPath(panel);
         const preload = () => {
           cancelHover();
-          void preloadPanel(panel, to);
+          void preloadPanel(to);
         };
         const hover = () => {
           cancelHover();

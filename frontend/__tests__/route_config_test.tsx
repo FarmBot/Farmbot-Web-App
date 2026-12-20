@@ -1,11 +1,11 @@
 import { Navigate } from "react-router";
 import React from "react";
 import { render } from "@testing-library/react";
-import { Panel } from "../farm_designer/panel_header";
 import { Path } from "../internal_urls";
-import { panelLoaders, preloadPanel } from "../panel_loaders";
 import { last } from "lodash";
-import { ResourceEditor, ROUTE_DATA } from "../route_config";
+import {
+  CHILD_ROUTES, preloadPanel, ResourceEditor, ROUTE_DATA,
+} from "../route_config";
 
 describe("ROUTE_DATA", () => {
   it("can start loading each route independently", () => {
@@ -41,19 +41,25 @@ describe("ROUTE_DATA", () => {
   });
 });
 
-describe("panel loaders", () => {
-  it("loads the default components for navigation", async () => {
-    const modules = await Promise.all(Object.values(panelLoaders)
-      .map(load => load()));
-    modules.forEach(module => expect(module.default).toBeDefined());
+describe("preloadPanel()", () => {
+  it("loads a component for every designer panel", async () => {
+    for (const route of CHILD_ROUTES) {
+      if (route.path == "*") { continue; }
+      expect((await route.load?.())?.default).toBeDefined();
+    }
   });
 
-  it("preloads the current editor or list destination", async () => {
-    expect(await preloadPanel(Panel.Sequences, Path.designerSequences("a")))
-      .toBe(await panelLoaders.SequenceEditor());
-    expect(await preloadPanel(Panel.Regimens, Path.regimens("b")))
-      .toBe(await panelLoaders.RegimenEditor());
-    expect(await preloadPanel(Panel.Sequences, Path.designerSequences()))
-      .toBe(await panelLoaders.Sequences());
+  it("matches the destination, including static routes before IDs", async () => {
+    expect(await preloadPanel(Path.plants(12)))
+      .toBe(await import("../plants/plant_info"));
+    expect(await preloadPanel(Path.plants("select")))
+      .toBe(await import("../plants/select_plants"));
+    expect(await preloadPanel(Path.designerSequences("watering")))
+      .toBe(await import("../sequences/panel/editor"));
+    expect(await preloadPanel(Path.designerSequences()))
+      .toBe(await import("../sequences/panel/list"));
+    expect(await preloadPanel(Path.regimens("a")))
+      .toBe(await import("../regimens/editor/editor"));
+    expect(preloadPanel(Path.designer())).toBeUndefined();
   });
 });

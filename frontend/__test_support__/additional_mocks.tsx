@@ -1,4 +1,5 @@
 import React from "react";
+import { matchRoutes } from "react-router";
 
 jest.mock("browser-speech", () => ({
   talk: jest.fn(),
@@ -86,6 +87,7 @@ jest.mock("@rollbar/react", () => ({
 global.mockNavigate = jest.fn(() => jest.fn());
 
 jest.mock("react-router", () => ({
+  matchRoutes,
   BrowserRouter: jest.fn(({ children }) => <div>{children}</div>),
   MemoryRouter: jest.fn(({ children }) => <div>{children}</div>),
   Route: jest.fn(({ children }) => <div>{children}</div>),
