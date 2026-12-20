@@ -29,13 +29,16 @@ export const getTextureVariant = (
   const existing = variants.get(key);
   if (existing) { return existing; }
 
-  const texture = baseTexture.clone();
+  // Texture.copy marks its source dirty. Copy settings before sharing the
+  // pixels so a new UV transform doesn't upload the same image again.
+  const texture = new Texture();
+  texture.copy({ ...baseTexture, source: texture.source } as Texture);
+  texture.source = baseTexture.source;
   if (options.wrapS != undefined) { texture.wrapS = options.wrapS; }
   if (options.wrapT != undefined) { texture.wrapT = options.wrapT; }
   if (options.repeat) { texture.repeat.set(...options.repeat); }
   if (options.offset) { texture.offset.set(...options.offset); }
   if (options.rotation != undefined) { texture.rotation = options.rotation; }
-  texture.needsUpdate = true;
 
   variants.set(key, texture);
   textureVariantCache.set(baseTexture, variants);
