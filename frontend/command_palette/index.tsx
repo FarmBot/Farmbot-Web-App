@@ -2,11 +2,11 @@ import React from "react";
 import { connect } from "react-redux";
 import { useNavigate } from "react-router";
 import { Everything } from "../interfaces";
-import { buildCommands } from "./commands";
+import { buildCommands, createResourceSelectors } from "./commands";
 import {
   Command, CommandAction, CommandInputField, RecentCommandExecution,
 } from "./interfaces";
-import { createCommandSearch } from "./search";
+import { createCommandSearch, createSearchCache } from "./search";
 import {
   clearRecentCommands, orderCommandsWithRecents, readRecentCommands,
   recordRecentCommand,
@@ -334,14 +334,18 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [validationError, setValidationError] = React.useState<string>();
   const [recentVersion, setRecentVersion] = React.useState(0);
+  const cache = React.useMemo(() => open
+    ? { resources: createResourceSelectors(), search: createSearchCache() }
+    : undefined, [open]);
   const commands = React.useMemo(() => open
     ? buildCommands({
       state: props.appState,
       dispatch: props.dispatch,
       navigate,
-    })
-    : [], [open, props.appState, props.dispatch, navigate]);
-  const search = React.useMemo(() => createCommandSearch(commands), [commands]);
+    }, cache?.resources)
+    : [], [open, props.appState, props.dispatch, navigate, cache]);
+  const search = React.useMemo(() =>
+    createCommandSearch(commands, cache?.search), [commands, cache]);
   const recentCommands = React.useMemo(
     () => readRecentCommandsForVersion(open, recentVersion),
     [open, recentVersion],
@@ -676,7 +680,7 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
       const action = command?.actions?.[selectedAction];
       if (command && action) {
         activateAction(command, action);
-      } else if (command) {
+      } else if (command && !command.actions?.length) {
         execute(command);
       }
     }

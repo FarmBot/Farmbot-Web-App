@@ -254,6 +254,33 @@ describe("<CommandPalette />", () => {
     expect(refreshed[0].execute).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for a valid action when a live update removes the selection", () => {
+    const go = { id: "go", name: "Go", englishName: "Go", execute: jest.fn() };
+    const open = {
+      id: "open", name: "Open", englishName: "Open", execute: jest.fn(),
+    };
+    const command = {
+      id: "plant:1", name: "Basil", englishName: "Basil",
+      group: "resources" as const, actions: [go, open], execute: go.execute,
+    };
+    const build = jest.spyOn(commandsModule, "buildCommands")
+      .mockReturnValue([command]);
+    const palette = () => <MemoryRouter>
+      <RawCommandPalette appState={fakeState()} dispatch={jest.fn()}
+        initialOpen={true} />
+    </MemoryRouter>;
+    const { getByLabelText, rerender } = render(palette());
+    const input = getByLabelText("Search commands");
+    fireEvent.keyDown(input, { key: "ArrowRight" });
+    build.mockReturnValue([{
+      ...command, actions: [{ ...go, unavailable: "Offline" }],
+    }]);
+    rerender(palette());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(go.execute).not.toHaveBeenCalled();
+    expect(open.execute).not.toHaveBeenCalled();
+  });
+
   it("limits the rendered command catalog", () => {
     jest.spyOn(commandsModule, "buildCommands").mockReturnValue(
       range(COMMAND_PALETTE_RESULT_LIMIT + 1).map(index => ({

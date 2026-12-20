@@ -1,4 +1,5 @@
 import React from "react";
+import { memoizeLast } from "../util/memoize_last";
 import { navigateToMap } from "../farm_designer/panel_navigation";
 import { isNumber, startCase } from "lodash";
 import { NavigateFunction } from "react-router";
@@ -2498,13 +2499,14 @@ const currentXY = (state: Everything) => {
   return isNumber(x) && isNumber(y) ? { x: round(x), y: round(y) } : undefined;
 };
 
-const addCommands = (props: BuildCommandProps): Command[] => {
+const addCommands = (
+  props: BuildCommandProps, hasPosition: boolean,
+): Command[] => {
   const index = props.state.resources.index;
   const designer = props.state.resources.consumers.farm_designer;
   const getConfigValue = getWebAppConfigValueFromResources(index);
   const threeDGrid =
     !!getConfigValue(BooleanSetting.three_d_garden);
-  const botXY = currentXY(props.state);
   const locationUnavailable = t("FarmBot position unknown.");
   const decodeHtmlEntities = (value: string) => {
     const textarea = document.createElement("textarea");
@@ -2573,7 +2575,7 @@ const addCommands = (props: BuildCommandProps): Command[] => {
           `${crop.name} at FarmBot`,
           `${crop.name} at current position`,
         ],
-        unavailable: botXY ? undefined : locationUnavailable,
+        unavailable: hasPosition ? undefined : locationUnavailable,
         execute: () => props.dispatch((dispatch: Function, getState: GetState) => {
           const gardenCoords = currentXY(getState());
           if (!gardenCoords) { return false; }
@@ -2670,8 +2672,7 @@ const sensorCommands = (props: BuildCommandProps): Command[] => {
   });
 };
 
-const locatedResourceCommand = (props: BuildCommandProps) => {
-  const unavailable = commandUnavailable(props);
+const locatedResourceCommand = (props: BuildCommandProps, unavailable?: string) => {
   const goXY = localized("Go (XY)");
   const goXYZ = localized("Go (XYZ)");
   const openLabel = localized("Open");
@@ -2735,7 +2736,9 @@ const locatedResourceCommand = (props: BuildCommandProps) => {
   };
 };
 
-const locatedResourceCommands = (props: BuildCommandProps): Command[] => {
+const locatedResourceCommands = (
+  props: BuildCommandProps, unavailable?: string,
+): Command[] => {
   const index = props.state.resources.index;
   const tools = selectAllTools(index);
   const slots = selectAllToolSlotPointers(index);
@@ -2815,7 +2818,7 @@ const locatedResourceCommands = (props: BuildCommandProps): Command[] => {
       deleteUnavailable,
     });
   });
-  return resources.map(locatedResourceCommand(props));
+  return resources.map(locatedResourceCommand(props, unavailable));
 };
 
 interface NavigationResourceCommandData {
@@ -3032,7 +3035,33 @@ const lowerSettingsPriority = (command: Command): Command =>
     ? { ...command, priority: (command.priority || 0) - 1 }
     : command;
 
-export const buildCommands = (props: BuildCommandProps): Command[] => [
+// Keep the two large resource lists for one open palette. Only their
+// underlying resources, targets and availability invalidate them.
+export const createResourceSelectors = () => ({
+  locations: memoizeLast(locatedResourceCommands, ([a, status], [b, previous]) => {
+    const next = a.state.resources.index;
+    const prev = b.state.resources.index;
+    return a.dispatch === b.dispatch && a.navigate === b.navigate
+      && status === previous && next.deletingPoints === prev.deletingPoints
+      && next.byKind.Point === prev.byKind.Point
+      && next.byKind.Tool === prev.byKind.Tool
+      && next.byKind.Device === prev.byKind.Device;
+  }),
+  crops: memoizeLast(addCommands, ([a, available], [b, previous]) => {
+    const next = a.state.resources;
+    const prev = b.state.resources;
+    return a.dispatch === b.dispatch && a.navigate === b.navigate
+      && available === previous
+      && next.consumers.farm_designer === prev.consumers.farm_designer
+      && next.index.byKind.Crop === prev.index.byKind.Crop
+      && next.index.byKind.WebAppConfig === prev.index.byKind.WebAppConfig;
+  }),
+});
+
+export const buildCommands = (
+  props: BuildCommandProps,
+  selectors = createResourceSelectors(),
+): Command[] => [
   ...panelCommands(props),
   shopCommand(),
   followFarmBotCommand(),
@@ -3065,12 +3094,12 @@ export const buildCommands = (props: BuildCommandProps): Command[] => [
   powerCommand(props),
   ...directDeviceCommands(props),
   ...moveToCommands(props),
-  ...locatedResourceCommands(props),
+  ...selectors.locations(props, commandUnavailable(props)),
   ...sensorCommands(props),
   ...peripheralCommands(props),
   ...sequenceCommands(props),
   ...regimenCommands(props),
   gardenCommand(props),
-  ...addCommands(props),
+  ...selectors.crops(props, !!currentXY(props.state)),
   ...resourceNavigationCommands(props),
 ].map(lowerSettingsPriority);

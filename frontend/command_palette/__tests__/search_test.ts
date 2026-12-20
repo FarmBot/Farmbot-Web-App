@@ -1,6 +1,7 @@
 import { Command } from "../interfaces";
 import {
-  createCommandSearch, normalizeCommandText, scoreCommand, searchCommands,
+  createCommandSearch, createSearchCache, normalizeCommandText, scoreCommand,
+  searchCommands,
 } from "../search";
 
 const command = (update: Partial<Command> = {}): Command => ({
@@ -144,6 +145,24 @@ describe("command palette search", () => {
       ],
     });
     expect(searchCommands([camera], "camera open")[0].actions).toEqual([open]);
+  });
+
+  it("shares matches for unchanged commands while the catalog updates", () => {
+    const cache = createSearchCache();
+    const run = {
+      id: "run", name: "Run", englishName: "Run", execute: jest.fn(),
+    };
+    const photo = command({ actions: [run] });
+    const search = createCommandSearch([photo], cache);
+    const match = search("take photo run")[0];
+    expect(match.actions).toEqual([run]);
+    const stop = command({ id: "stop", name: "Stop", englishName: "Stop" });
+    const updated = createCommandSearch([photo, stop], cache);
+    expect(updated("take photo run")[0]).toBe(match);
+    expect(updated("stop")).toEqual([stop]);
+    expect(updated("take photo")).toEqual([photo]);
+    const renamed = { ...photo, name: "Water", englishName: "Water" };
+    expect(createCommandSearch([renamed], cache)("take photo")).toEqual([]);
   });
 
   it("keeps every tied best action and resets the match for each query", () => {

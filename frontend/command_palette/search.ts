@@ -36,9 +36,22 @@ const compactSubsequence = (queryCharacters: string[], text: string) => {
 const namesFor = (name: string, english: string) =>
   name == english ? [name] : [name, english];
 
-const prepareCommands = (commands: Command[]) => {
+interface PreparedCommand extends SearchText {
+  command: Command;
+  actions?: (SearchText & { action: CommandAction })[];
+  last?: { query: string; command: Command; score: number };
+}
+
+export const createSearchCache = () => new WeakMap<Command, PreparedCommand>();
+
+const prepareCommands = (
+  commands: Command[],
+  cache?: ReturnType<typeof createSearchCache>,
+): PreparedCommand[] => {
   const normalize = memoize(normalizeCommandText);
   return commands.map(command => {
+    const cached = cache?.get(command);
+    if (cached) { return cached; }
     const name = normalize(command.name);
     const english = normalize(command.englishName);
     const aliases = (command.aliases || []).map(normalize);
@@ -49,7 +62,9 @@ const prepareCommands = (commands: Command[]) => {
         (english + " " + normalize(action.englishName)).trim()),
       aliases: aliases.concat((action.aliases || []).map(normalize)),
     }));
-    return { command, names: namesFor(name, english), aliases, actions };
+    const entry = { command, names: namesFor(name, english), aliases, actions };
+    cache?.set(command, entry);
+    return entry;
   });
 };
 
@@ -86,32 +101,44 @@ const commandScorer = (rawQuery: string) => {
 export const scoreCommand = (command: Command, rawQuery: string) =>
   commandScorer(rawQuery)(prepareCommands([command])[0]);
 
-// Build only on the first search and release the index with the command list.
-export const createCommandSearch = (commands: Command[]) => {
-  let index: ReturnType<typeof prepareCommands>;
+const matchCommand = (
+  entry: PreparedCommand,
+  score: ReturnType<typeof commandScorer>,
+) => {
+  const { command, actions } = entry;
+  const base = score(entry);
+  if (!actions || base == 1000) { return { command, score: base }; }
+  let best = base;
+  const matches: CommandAction[] = [];
+  for (const item of actions) {
+    const result = score(item);
+    if (result <= base || result < best) { continue; }
+    if (result > best) {
+      best = result;
+      matches.length = 0;
+    }
+    matches.push(item.action);
+  }
+  return {
+    command: best == base ? command : { ...command, actions: matches },
+    score: best,
+  };
+};
+
+// Reuse matches for unchanged commands while the open catalog refreshes.
+export const createCommandSearch = (
+  commands: Command[],
+  cache?: ReturnType<typeof createSearchCache>,
+) => {
+  let index: PreparedCommand[];
   return (query: string) => {
-    index ??= prepareCommands(commands);
+    index ??= prepareCommands(commands, cache);
     const score = commandScorer(query);
     return index
       .map(entry => {
-        const { command, actions } = entry;
-        const base = score(entry);
-        if (!actions || base == 1000) { return { command, score: base }; }
-        let best = base;
-        const matches: CommandAction[] = [];
-        for (const item of actions) {
-          const result = score(item);
-          if (result <= base || result < best) { continue; }
-          if (result > best) {
-            best = result;
-            matches.length = 0;
-          }
-          matches.push(item.action);
-        }
-        return {
-          command: best == base ? command : { ...command, actions: matches },
-          score: best,
-        };
+        if (entry.last?.query == query) { return entry.last; }
+        entry.last = { ...matchCommand(entry, score), query };
+        return entry.last;
       })
       .filter(result => result.score > 0)
       .sort((a, b) => b.score - a.score
