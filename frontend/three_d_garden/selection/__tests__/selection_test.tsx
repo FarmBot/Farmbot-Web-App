@@ -1031,6 +1031,26 @@ describe("selection overlay and popups", () => {
     expect(newZ).toHaveBeenCalledWith(p.plants[0].body.x, p.plants[0].body.y);
   });
 
+  it("keeps rings in selection order as the box grows and shrinks", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    p.plants[0].body.radius = 60;
+    const plant: ThreeDObjectSelection = { kind: "plant", id: 1 };
+    const point: ThreeDObjectSelection = { kind: "point", id: 2 };
+    const layer = (...items: ThreeDObjectSelection[]) =>
+      <ThreeDObjectSelectionLayer {...p} selectedObjects={items} />;
+    const rings = jest.spyOn(overlay, "SelectedObjectRings");
+    const { rerender } = render(layer(plant));
+    rerender(layer(point, plant));
+    const objects = () => rings.mock.calls[rings.mock.calls.length - 1][0].objects;
+    expect(objects().map(item => item.ringRadius)).toEqual([35, 60]);
+    rerender(layer(point));
+    expect(objects().map(item => item.ringRadius)).toEqual([35]);
+    rerender(layer(plant, point));
+    expect(objects().map(item => item.ringRadius)).toEqual([60, 35]);
+    expect(p.getZ).toHaveBeenCalledTimes(2);
+    rings.mockRestore();
+  });
+
   it("moves the ring of a gantry-mounted slot with the bot", () => {
     const p = { ...layerProps(), ...resolveProps() };
     const rings = jest.spyOn(overlay, "SelectedObjectRings");

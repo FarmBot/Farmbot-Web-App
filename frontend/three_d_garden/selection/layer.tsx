@@ -1,11 +1,13 @@
 import React from "react";
+import { memoize } from "lodash";
 import { useSelector } from "react-redux";
 import { Everything } from "../../interfaces";
 import { INITIAL_POSITION } from "../config";
 import { ThreeDObjectSelectionLayerProps } from "./props";
 import {
   objectHasSelectionOverlay, ResolveSelectedObjectProps,
-  ResolvedPopupObject, resolveLocationObject, resolveSelectedObject,
+  ResolvedPopupObject, ResolvedThreeDObject, resolveLocationObject,
+  resolveSelectedObject,
 } from "./resolve";
 import { SelectedObjectOverlay, SelectedObjectRings } from "./overlay";
 import { LocationPopup, ObjectPopup } from "./popups";
@@ -136,16 +138,20 @@ export const ThreeDObjectSelectionLayer = (
     () => !!props.selectedObjects?.some(item => item.kind == "slot"),
     [props.selectedObjects]);
   const ringProps = useResolverProps(props, hasSlots);
+  // The same selections recur as the box sweeps across the garden.
+  const resolveRing = React.useMemo(() => memoize(
+    (item: ThreeDObjectSelection) => resolveSelectedObject(ringProps, item),
+  ), [ringProps]);
   const selectedOverlayObjects = React.useMemo(() => {
-    const objects = [] as NonNullable<typeof selectedObject>[];
+    const objects: ResolvedThreeDObject[] = [];
     props.selectedObjects?.forEach(selection => {
-      const object = resolveSelectedObject(ringProps, selection);
+      const object = resolveRing(selection);
       if (object && objectHasSelectionOverlay(object)) {
         objects.push(object);
       }
     });
     return objects;
-  }, [props.selectedObjects, ringProps]);
+  }, [props.selectedObjects, resolveRing]);
   const popupObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.popupSelection),
     [props.popupSelection, resolverProps]);
