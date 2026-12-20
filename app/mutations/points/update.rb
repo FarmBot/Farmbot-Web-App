@@ -33,9 +33,7 @@ module Points
     def validate
       validate_tool_id
       prevent_removal_of_in_use_tools
-      validate_water_curve_id
-      validate_spread_curve_id
-      validate_height_curve_id
+      validate_curve_ids
     end
 
     def execute

@@ -63,9 +63,9 @@ module Points
       integer :mount_stage, in: ToolSlot::MOUNT_STAGES
     end
 
-    # Only a device-locked batch can supply this upper bound, never request parameters.
+    # Only a device-locked batch supplies the count bound and shared curve checks.
     def initialize(*args)
-      @max_count = yield if block_given?
+      @max_count, @curve_checks = yield if block_given?
       super
     end
 
@@ -74,9 +74,7 @@ module Points
 
       validate_resource_count
       validate_tool
-      validate_water_curve_id
-      validate_spread_curve_id
-      validate_height_curve_id
+      validate_curve_ids
     end
 
     def execute

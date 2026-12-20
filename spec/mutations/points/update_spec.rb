@@ -17,6 +17,18 @@ describe Points::Update do
     expect(point.meta["d"]).to eq("4")
   end
 
+  it "accepts a device curve, rejects foreign curves, and allows clearing" do
+    plant = FactoryBot.create(:plant, device: device)
+    params = { device: device, point: plant }
+    curve = FactoryBot.create(:curve, device: device)
+    Points::Update.run!(params.merge(water_curve_id: curve.id))
+    invalid = Points::Update.run(params.merge(water_curve_id: FactoryBot.create(:curve).id))
+    expect(invalid.errors.message).to have_key("water_curve_id")
+    expect(plant.reload.water_curve_id).to eq(curve.id)
+    Points::Update.run!(params.merge(water_curve_id: nil))
+    expect(plant.reload.water_curve_id).to be_nil
+  end
+
   it "updates tool slot mounting attributes" do
     slot = FactoryBot.create(:tool_slot, device: device)
     attributes = { mount_offset_x: 1.5,

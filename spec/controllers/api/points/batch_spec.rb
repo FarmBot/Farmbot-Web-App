@@ -43,6 +43,24 @@ describe Api::PointsController do
     end
   end
 
+  it "checks shared curves against the device and reports errors by row" do
+    sign_in user
+    water = FactoryBot.create(:curve, device: user.device)
+    height = FactoryBot.create(:curve, type: "height", device: user.device)
+    other = FactoryBot.create(:curve, type: "spread")
+    valid = plant.merge(water_curve_id: water.id, height_curve_id: height.id)
+    invalid = valid.merge(spread_curve_id: other.id)
+    rows = [valid, invalid, invalid, valid].map.with_index { |body, i| { label: i.to_s, body: body } }
+    post :batch, body: rows.to_json, format: :json
+
+    expect(response.status).to eq(200)
+    expect(json.pluck(:water_curve_id)).to eq([water.id, nil, nil, water.id])
+    expect(json.pluck(:height_curve_id)).to eq([height.id, nil, nil, height.id])
+    expect(json[1][:error]).to eq(spread_curve_id: Points::Helpers::BAD_CURVE_ID)
+    expect(json[2][:error]).to eq(json[1][:error])
+    expect(user.device.points.count).to eq(2)
+  end
+
   it "keeps successful points up to the device limit" do
     sign_in user
     stub_const("Points::Create::POINT_HARD_LIMIT", 1)
