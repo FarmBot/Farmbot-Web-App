@@ -50,7 +50,7 @@ import {
   AmbientLight, AxesHelper, Group, Mesh, MeshBasicMaterial,
   Primitive,
 } from "./components";
-import { clamp, isUndefined, kebabCase, range, round, uniq } from "lodash";
+import { clamp, isEqual, isUndefined, kebabCase, range, round, uniq } from "lodash";
 import {
   PointType, TaggedGenericPointer, TaggedImage, TaggedPoint, TaggedPointGroup,
   McuParams, TaggedSensor,
@@ -4037,8 +4037,11 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
         config: soilPointConfig,
       })),
     [mapPoints, previewSoilPoints, soilPointConfig]);
+  // Editing point metadata can leave the entire surface unchanged.
+  const surfaceFor = React.useMemo(() => memoizeLast(getSurface, isEqual), []);
   const soilSurface = React.useMemo(() =>
-    perfMeasure("soilSurfaceMs", () => getSurface(soilPoints)), [soilPoints]);
+    perfMeasure("soilSurfaceMs", () => surfaceFor(soilPoints)),
+  [soilPoints, surfaceFor]);
   React.useEffect(() => {
     perfMeasure("soilStorageMs", () => {
       sessionStorage.setItem("soilSurfaceTriangles",

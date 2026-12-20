@@ -69,6 +69,8 @@ import {
   getSphereCameraFit,
 } from "../camera";
 import * as cameraModule from "../camera";
+import * as triangles from "../triangles";
+import { getZFunc, parseStoredTriangles } from "../triangle_functions";
 import { ASSETS, BigDistance, LIB_DIR } from "../constants";
 import { getCamera } from "../zoom_beacons_constants";
 import { BooleanSetting } from "../../session_keys";
@@ -598,6 +600,27 @@ describe("<GardenModel />", () => {
       {...p}
       config={{ ...p.config, soilHeight: p.config.soilHeight + 1 }} />));
     expect(findBedProps().soilSurfaceGeometry).not.toBe(before);
+  });
+
+  it("uses only the soil coordinates to rebuild the terrain", () => {
+    const p = fakeProps();
+    const point = tagAsSoilHeight(fakePoint());
+    const other = tagAsSoilHeight(fakePoint());
+    other.body.x = 250;
+    other.body.y = 250;
+    const surface = jest.spyOn(triangles, "getSurface");
+    const garden = (name: string, z: number) =>
+      <GardenModel {...p} mapPoints={[other, {
+        ...point, body: { ...point.body, x: 500, y: 500, z, name },
+      }]} />;
+    const { rerender } = render(garden("Marker", -100));
+    rerender(garden("North", -100));
+    expect(surface).toHaveBeenCalledTimes(1);
+    rerender(garden("North", -120));
+    expect(surface).toHaveBeenCalledTimes(2);
+    const stored = sessionStorage.getItem("soilSurfaceTriangles");
+    expect(getZFunc(parseStoredTriangles(stored), 0)(500, 500)).toEqual(-120);
+    surface.mockRestore();
   });
 
   it("updates the soil surface with the preview soil point", () => {
