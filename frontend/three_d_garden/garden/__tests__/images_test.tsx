@@ -1,5 +1,6 @@
 let mockDemo = false;
 import React from "react";
+import { SpecialStatus } from "farmbot";
 import { useThree } from "@react-three/fiber";
 import * as drei from "@react-three/drei";
 import { act, render, screen } from "@testing-library/react";
@@ -609,14 +610,15 @@ describe("<ImageTexture />", () => {
     expect(screen.queryByText("image")).toBeNull();
   });
 
-  it("keeps the soil layer and photo order across highlights", async () => {
+  it.each([false, true])("keeps photo order, demo = %s", async demo => {
+    mockDemo = demo;
     const p = fakeProps();
     p.config.imgCenterX = 0;
     p.config.imgCenterY = 0;
     p.images = [1, 2, 3].map(id => {
       const image = fakeImage();
       image.body.id = id;
-      image.body.attachment_url = `/photos/${id}.jpg`;
+      image.body.attachment_url = demo ? "/soil.png" : `/photos/${id}.jpg`;
       image.body.meta.x = 1;
       image.body.meta.y = 1;
       return image;
@@ -632,14 +634,29 @@ describe("<ImageTexture />", () => {
     await flushPhotos();
     const target = document.querySelector(".render-texture");
     const orders = () => mesh.mock.calls.map(([props]) => props.renderOrder);
-    expect(orders()).toEqual([-3, -2, -1]);
+    const [oldest, middle, newest] = orders();
+    expect(oldest).toBeLessThan(middle!);
+    expect(middle).toBeLessThan(newest!);
+    expect(newest).toBeLessThan(0);
     mesh.mockClear();
     rerender(layer(2));
     expect(orders()).toEqual([0]);
     expect(screen.getByText("image-border")).toBeInTheDocument();
     mesh.mockClear();
     rerender(layer());
-    expect(orders()).toEqual([-2]);
+    expect(orders()).toEqual([middle]);
+    mesh.mockClear();
+    const next = fakeImage();
+    next.body.attachment_url = demo ? "/soil.png" : "/photos/next.jpg";
+    next.body.meta.x = 50;
+    next.body.meta.y = 60;
+    p.images = [next, ...p.images];
+    rerender(layer());
+    await flushPhotos();
+    expect(loader).toHaveBeenCalledTimes(demo ? 1 : 4);
+    expect(orders()).toHaveLength(1);
+    expect(orders()[0]).toBeGreaterThan(newest!);
+    expect(orders()[0]).toBeLessThan(0);
     expect(screen.queryByText("image-border")).toBeNull();
     expect(document.querySelector(".render-texture")).toBe(target);
     mesh.mockRestore();
@@ -679,6 +696,33 @@ describe("<ImageTexture />", () => {
     rerender(<ImageTexture {...p} images={[updated]} addPlantProps={ap} />);
     await flushPhotos();
     expect(screen.getByText("image")).not.toBe(photo);
+  });
+
+  it("refreshes the soil for data changes independently of save state", () => {
+    const p = fakeProps();
+    const photo = fakeImage();
+    const reading = fakeSensorReading();
+    const sensor = fakeSensor();
+    p.images = [photo];
+    p.sensors = [sensor];
+    p.sensorReadings = [reading];
+    const layer = jest.spyOn(drei, "RenderTexture");
+    const { rerender } = render(<ImageTexture {...p} />);
+    layer.mockClear();
+    p.images = [{ ...photo, specialStatus: SpecialStatus.SAVING }];
+    p.sensorReadings = [{ ...reading, specialStatus: SpecialStatus.DIRTY }];
+    p.sensors = [{ ...sensor, body: { ...sensor.body, label: "South" } }];
+    rerender(<ImageTexture {...p} />);
+    expect(layer).not.toHaveBeenCalled();
+    p.sensors = [{ ...sensor, body: { ...sensor.body, pin: 91 } }];
+    rerender(<ImageTexture {...p} />);
+    expect(layer).toHaveBeenCalledTimes(1);
+    p.sensorReadings = [{
+      ...reading, body: { ...reading.body, value: 735 },
+    }];
+    rerender(<ImageTexture {...p} />);
+    expect(layer).toHaveBeenCalledTimes(2);
+    layer.mockRestore();
   });
 
   it("refreshes moisture overlays on the same soil surface", async () => {

@@ -2,7 +2,7 @@ import React from "react";
 import { useThree } from "@react-three/fiber";
 import { TaggedImage, TaggedSensor, TaggedSensorReading } from "farmbot";
 import { Config, SurfaceDebugOption } from "../config";
-import { isNumber, throttle } from "lodash";
+import { isEqual, isNumber, throttle } from "lodash";
 import {
   Decal, OrthographicCamera, Plane, RenderTexture, useTexture,
 } from "@react-three/drei";
@@ -168,13 +168,24 @@ const imageTextureSettingFieldsEqual = (
       prev.addPlantProps?.getConfigValue(field)
       === next.addPlantProps?.getConfigValue(field)));
 
+// Save status changes don't affect the texture.
+type LayerResources = TaggedImage[] | TaggedSensorReading[] | undefined;
+const sameLayerResources = (prev: LayerResources, next: LayerResources) =>
+  prev === next || (!!prev && !!next && prev.length == next.length
+    && prev.every((resource, i) => resource === next[i] ||
+      (resource.uuid == next[i].uuid && isEqual(resource.body, next[i].body))));
+
+const sameMoistureSensors = (prev: TaggedSensor[], next: TaggedSensor[]) =>
+  prev === next || (prev.length == next.length && prev.every(({ body }, i) =>
+    body.pin === next[i].body.pin && body.type === next[i].body.type));
+
 const imageTexturePropsEqual = (
   prev: Readonly<ImageTextureProps>,
   next: Readonly<ImageTextureProps>,
 ) =>
-  prev.images === next.images
-  && prev.sensors === next.sensors
-  && prev.sensorReadings === next.sensorReadings
+  sameLayerResources(prev.images, next.images)
+  && sameMoistureSensors(prev.sensors, next.sensors)
+  && sameLayerResources(prev.sensorReadings, next.sensorReadings)
   && prev.showMoistureReadings === next.showMoistureReadings
   && prev.showMoistureMap === next.showMoistureMap
   && prev.xOffset === next.xOffset
@@ -299,8 +310,11 @@ const ImageTextureBase = (props: ImageTextureProps) => {
     }))), [visible, designer, images, getConfigValue, calibrationZ]);
   // Remounting a formerly highlighted photo must preserve its stacking order.
   const [requests] = React.useState<PhotoRequests>(() => new Map());
+  // Count from the oldest photo so a new capture leaves existing meshes
+  // in place. Negative orders keep all photos below the highlights at zero.
   const photoOrder = React.useMemo(() =>
-    new Map(images?.map((image, index) => [image.uuid, -index - 1])), [images]);
+    new Map(images?.map((image, i) =>
+      [image.uuid, -1 / (images.length - i)])), [images]);
   const urls = React.useMemo(() => new Set(images?.map(photoUrl)), [images]);
   const highlightActive = lastImageArray[0]?.highlighted;
   const commonProps = { width, height, bedWallThickness };
@@ -432,9 +446,7 @@ const imageWrapperPropsEqual = (
   prev: Readonly<ImageWrapperProps>,
   next: Readonly<ImageWrapperProps>,
 ) =>
-  !usesDemoSoilTexture(prev.image)
-  && !usesDemoSoilTexture(next.image)
-  && prev.renderOrder === next.renderOrder
+  prev.renderOrder === next.renderOrder
   && prev.x === next.x
   && prev.y === next.y
   && prev.z === next.z
