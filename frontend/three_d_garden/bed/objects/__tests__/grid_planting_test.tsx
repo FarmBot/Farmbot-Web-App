@@ -29,6 +29,7 @@ import { Actions } from "../../../../constants";
 import * as gridActions from "../../../../plants/grid/create_grid";
 import { initPlantGrid } from "../../../../plants/grid/generate_grid";
 import { PlantGridData } from "../../../../plants/grid/interfaces";
+import { MAX_GRID_PLANTS } from "../../../../plants/grid/grid_math";
 import {
   ControlArrow, ControlDragEvent, ControlHandle, ControlSphere,
 } from "../../../controls";
@@ -331,22 +332,24 @@ describe("3D grid planting", () => {
     act(() =>
       ref.current?.onClick(eventAt(props, { x: 100, y: 200 })));
     expect(screen.getByText("2 x 2")).toBeInTheDocument();
-    expect(container.querySelector("[name='plant-icon-instances']"))
-      .toHaveAttribute("count", "4");
-    const expectSpreadCapacity = (capacity: number) => {
+    const expectPreview = (count: number) => {
+      const icons = container.querySelector("[name='plant-icon-instances']");
+      expect(icons).toHaveAttribute("count", String(count));
+      expect(icons?.getAttribute("args")?.split(",").pop())
+        .toEqual(String(MAX_GRID_PLANTS));
       const batches =
         container.querySelectorAll("[name='plant-spread-instances']");
       expect(batches).toHaveLength(SPREAD_LEVELS.length);
       batches.forEach(mesh => expect(mesh.getAttribute("args")?.split(",").pop())
-        .toEqual(String(capacity)));
+        .toEqual(String(MAX_GRID_PLANTS)));
     };
-    expectSpreadCapacity(4);
+    expectPreview(4);
 
     act(() =>
       ref.current?.onPointerMove(eventAt(props, { x: 400, y: 500 })));
     act(() =>
       ref.current?.onClick(eventAt(props, { x: 400, y: 500 })));
-    expectSpreadCapacity(16);
+    expectPreview(16);
     expect(container.querySelector("[name='grid-planting-popup']"))
       .not.toBeInTheDocument();
     expect(screen.queryByText("Add Grid or Row")).not.toBeInTheDocument();
@@ -854,6 +857,42 @@ describe("3D grid planting", () => {
     rerender(<GridPlanting ref={ref} {...props} config={config} />);
     expect(lines.mock.calls[0][0].points).toEqual([[-450, 0, 0], [450, 0, 0]]);
     expect(lines.mock.calls[1][0].points).toEqual([[0, -300, 0], [0, 300, 0]]);
+  });
+
+  it("keeps the confirmed grid when a preview frame is pending", () => {
+    const props = fakeProps();
+    const ref = React.createRef<GridPlantingController>();
+    const { container } = render(<GridPlanting ref={ref} {...props} />);
+    const frames = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    jest.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+      frames.set(id, callback);
+      return id++;
+    });
+    jest.spyOn(window, "cancelAnimationFrame").mockImplementation(key => {
+      frames.delete(key);
+    });
+    const flush = () => act(() => {
+      const callbacks = [...frames.values()];
+      frames.clear();
+      callbacks.forEach(callback => callback(0));
+    });
+    const move = (x: number) => act(() =>
+      ref.current?.onPointerMove(eventAt(props, { x, y: 500 })));
+    const icons = () => container.querySelector("[name='plant-icon-instances']");
+    act(() => ref.current?.onClick(eventAt(props, { x: 100, y: 200 })));
+    move(400);
+    flush();
+    expect(icons()).toHaveAttribute("count", "16");
+    move(410);
+    flush();
+    expect(icons()).toHaveAttribute("count", "16");
+    move(700);
+    act(() => ref.current?.onClick(eventAt(props, { x: 200, y: 300 })));
+    flush();
+    move(800);
+    flush();
+    expect(icons()).toHaveAttribute("count", "4");
   });
 
   it("rounds extents to the nearest grid point", () => {

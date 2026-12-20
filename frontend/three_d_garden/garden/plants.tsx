@@ -251,8 +251,8 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
       const position = get3DPosition({ x: plant.x, y: plant.y });
       return {
         id: plant.id,
-        x: plant.x,
-        y: plant.y,
+        x: round(plant.x),
+        y: round(plant.y),
         z: zBase + getZ(plant.x, plant.y),
         positionX: position.x,
         positionY: position.y,
@@ -352,6 +352,7 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
       updateState.lastUpdateKey != updateKey;
     if (!lod.begin(state.camera, state.size.height, dirty)) { return; }
     perfMeasure("spreadFrameUpdateMs", () => {
+      const showOverlap = clickToAddMode || editPlantMode;
       const roundedActiveX = round(active.x);
       const roundedActiveY = round(active.y);
       staticInstances.forEach((plant, index) => {
@@ -375,36 +376,28 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
         const mesh = lod.add(index, tempPosition, scale);
         if (!mesh) { return; }
         const slot = mesh.count++;
+        // Three sorts transparent previews by their cached bounds.
+        if (forceWhite && slot == 0) {
+          mesh.boundingSphere = null; // eslint-disable-line no-null/no-null
+        }
         mesh.setMatrixAt(slot, tempMatrix);
         if (mesh.setColorAt) {
           let r = 0;
           let g = 1;
           let b = 0;
-          if (forceWhite) {
+          const reach = spreadRadii.active + spreadRadii.inactive;
+          if (forceWhite || (showOverlap && (!plant.id || plantId == plant.id))) {
             r = 1;
-            g = 1;
             b = 1;
-          } else if (clickToAddMode || editPlantMode) {
+          } else if (showOverlap
+            && Math.abs(plant.x - roundedActiveX) < reach
+            && Math.abs(plant.y - roundedActiveY) < reach) {
             const overlap = getSpreadOverlap({
               spreadRadii,
-              activeDragXY: {
-                x: roundedActiveX,
-                y: roundedActiveY,
-                z: 0,
-              },
-              plantXY: {
-                x: round(plant.x),
-                y: round(plant.y),
-                z: 0,
-              },
+              activeDragXY: { x: roundedActiveX, y: roundedActiveY, z: 0 },
+              plantXY: { x: plant.x, y: plant.y, z: 0 },
             });
-            if (plant.id && plantId != plant.id) {
-              [r, g, b] = overlap.color.rgb;
-            } else {
-              r = 1;
-              g = 1;
-              b = 1;
-            }
+            [r, g, b] = overlap.color.rgb;
           }
           tempColor.setRGB(r, g, b);
           mesh.setColorAt(slot, tempColor);

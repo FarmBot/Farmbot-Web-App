@@ -4,6 +4,7 @@ import { clone } from "lodash";
 import { fakePlant } from "../../../__test_support__/fake_state/resources";
 import { mockDispatch } from "../../../__test_support__/fake_dispatch";
 import { INITIAL } from "../../config";
+import { get3DPositionFunc } from "../../helpers";
 import {
   PlantSpreadInstances,
   PlantSpreadInstancesProps,
@@ -18,7 +19,7 @@ import { setMockInstanceId } from "../../../__test_support__/three_d_mocks";
 import { useFrame } from "@react-three/fiber";
 import * as reactSpring from "@react-spring/three";
 import {
-  DoubleSide,
+  Color, DoubleSide,
   Matrix4, PerspectiveCamera, ShaderLib,
   WebGLProgramParametersWithUniforms,
 } from "three";
@@ -257,6 +258,8 @@ describe("<ThreeDPlantSpread />", () => {
     const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
     frameFn(farView());
     const mesh = allRefs[0].current;
+    // eslint-disable-next-line no-null/no-null
+    expect(mesh).toHaveProperty("boundingSphere", null);
     const colors = (mesh?.setColorAt as jest.Mock).mock.calls
       .map(call => call[1]);
     const material = wrapper.root.findAll(node =>
@@ -478,6 +481,30 @@ describe("<ThreeDPlantSpread />", () => {
     setMatrixAt.mockClear();
     frameFn(state);
     expect(setMatrixAt).not.toHaveBeenCalled();
+  });
+
+  it("colors overlapping plants and leaves distant spreads green", () => {
+    getModeSpy.mockReturnValue(Mode.clickToAdd);
+    location.pathname = Path.mock(Path.cropSearch("mint"));
+    const p = fakeProps();
+    p.spreadVisible = true;
+    p.plants[0].x = 100;
+    p.plants[0].y = 200;
+    p.plants[1].x = 2400;
+    p.plants[1].y = 200;
+    p.activePositionRef.current = get3DPositionFunc(p.config)(p.plants[0]);
+    render(<PlantSpreadInstances {...p} />);
+    const colors: string[] = [];
+    allRefs[0].current = {
+      ...buildMeshRef(),
+      setColorAt: (i: number, color: Color) => colors[i] = color.getHexString(),
+    };
+    const frame = (useFrame as jest.Mock).mock.calls[0][0];
+    frame(farView());
+    expect(colors).toEqual(["ff0000", "00ff00"]);
+    p.activePositionRef.current = get3DPositionFunc(p.config)(p.plants[1]);
+    frame(farView());
+    expect(colors).toEqual(["00ff00", "ff0000"]);
   });
 
   it("updates click-to-add spread when active position changes", () => {

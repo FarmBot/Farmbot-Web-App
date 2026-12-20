@@ -1,7 +1,7 @@
 import React from "react";
 import { Billboard, Html, Line } from "@react-three/drei";
 import { ThreeEvent } from "@react-three/fiber";
-import { clamp, range } from "lodash";
+import { clamp, isEqual, range } from "lodash";
 import { Config } from "../../config";
 import {
   extents as extentsFunc,
@@ -22,6 +22,7 @@ import {
   gridFromExtent,
   GRID_SPACING_STEP,
   initialPlantGrid,
+  MAX_GRID_PLANTS,
   PlantGridValidation,
   quantizeGridInputValue,
   validatePlantGrid,
@@ -1063,7 +1064,8 @@ export const GridPlanting = React.forwardRef<
       : request?.defaultSpacing || 250,
     { x: 2, y: 2 },
   ));
-  const [hover, setHover] = React.useState(initialStart);
+  const [startHover, setStartHover] = React.useState(initialStart);
+  const hover = phase == "pick-start" ? startHover : terminalGardenPoint(grid);
   const [saving, setSaving] = React.useState(false);
   const [adjustingStart, setAdjustingStart] = React.useState(false);
   const [offsetPacking, setOffsetPacking] = React.useState(false);
@@ -1095,9 +1097,10 @@ export const GridPlanting = React.forwardRef<
       getGardenPosition(event.point),
       props.addPlantProps.gridSize,
     );
-    pendingHover.current = nextPosition;
     activePositionRef.current = get3DPosition(nextPosition);
-    if (hoverFrame.current) { return; }
+    if (phase == "edit") { return; }
+    pendingHover.current = nextPosition;
+    if (hoverFrame.current != undefined) { return; }
     hoverFrame.current = requestAnimationFrame(() => {
       hoverFrame.current = undefined;
       const next = pendingHover.current;
@@ -1108,10 +1111,9 @@ export const GridPlanting = React.forwardRef<
           next,
           props.addPlantProps.gridSize,
         );
-        setGrid(nextGrid);
-        setHover(terminalGardenPoint(nextGrid));
+        setGrid(current => isEqual(current, nextGrid) ? current : nextGrid);
       } else {
-        setHover(next);
+        setStartHover(next);
       }
     });
   }, [
@@ -1146,7 +1148,6 @@ export const GridPlanting = React.forwardRef<
       );
       extentBaseGrid.current = nextGrid;
       setGrid(nextGrid);
-      setHover(terminalGardenPoint(nextGrid));
       setPhase("pick-extent");
       return;
     }
@@ -1156,7 +1157,6 @@ export const GridPlanting = React.forwardRef<
       props.addPlantProps.gridSize,
     );
     setGrid(nextGrid);
-    setHover(terminalGardenPoint(nextGrid));
     setPhase("edit");
   }, [
     getGardenPosition,
@@ -1172,9 +1172,14 @@ export const GridPlanting = React.forwardRef<
     onPointerMove: updateHover,
     onClick,
   }), [onClick, updateHover]);
-  React.useEffect(() => () => {
-    hoverFrame.current && cancelAnimationFrame(hoverFrame.current);
-  }, []);
+  // A queued preview must not replace the grid confirmed by a click.
+  React.useLayoutEffect(() => () => {
+    pendingHover.current = undefined;
+    if (hoverFrame.current != undefined) {
+      cancelAnimationFrame(hoverFrame.current);
+      hoverFrame.current = undefined;
+    }
+  }, [phase]);
   const validation = React.useMemo(() => validatePlantGrid(
     grid,
     offsetPacking,
@@ -1195,15 +1200,10 @@ export const GridPlanting = React.forwardRef<
       ),
       offsetPacking,
     );
-    if (hoverFrame.current) {
-      cancelAnimationFrame(hoverFrame.current);
-      hoverFrame.current = undefined;
-    }
-    pendingHover.current = undefined;
     extentBaseGrid.current = nextGrid;
     setAdjustingStart(false);
     setGrid(nextGrid);
-    setHover(nextHover);
+    setStartHover(nextHover);
     if (pointGrid) {
       setPointRadius(DEFAULT_POINT_GRID_RADIUS);
       const drawnPoint = props.addPlantProps.designer.drawnPoint;
@@ -1251,12 +1251,11 @@ export const GridPlanting = React.forwardRef<
       setAdjustingStart(false);
       if (phase == "edit") {
         extentBaseGrid.current = grid;
-        setHover(terminalGardenPoint(grid));
         setPhase("pick-extent");
         return;
       }
       if (phase == "pick-extent") {
-        setHover(gardenStart(grid));
+        setStartHover(gardenStart(grid));
         setPhase("pick-start");
         return;
       }
@@ -1351,11 +1350,9 @@ export const GridPlanting = React.forwardRef<
       offsetPacking,
     )
     : grid;
-  const previewValidation = validatePlantGrid(
-    previewGrid,
-    offsetPacking,
-    props.addPlantProps.gridSize,
-  );
+  const previewValidation = previewGrid == grid
+    ? validation
+    : validatePlantGrid(previewGrid, offsetPacking, props.addPlantProps.gridSize);
   const cropSlug = request.cropSlug || "";
   const metadata = findCropMetadata(cropSlug);
   const icon = findCropIcon(cropSlug);
@@ -1419,6 +1416,7 @@ export const GridPlanting = React.forwardRef<
         visible={true} />
       : <PlantInstances
         plantIconAtlas={INDIVIDUAL_ICONS}
+        iconCapacities={{ [icon]: MAX_GRID_PLANTS }}
         plants={primaryPreviewPlants}
         config={props.config}
         getZ={props.getZ}
@@ -1433,6 +1431,7 @@ export const GridPlanting = React.forwardRef<
         opacity={0.5} />}
     {!pointGrid && phase != "pick-start" &&
       <PlantSpreadInstances
+        instanceCapacity={MAX_GRID_PLANTS}
         plants={previewPlants}
         config={props.config}
         getZ={props.getZ}
