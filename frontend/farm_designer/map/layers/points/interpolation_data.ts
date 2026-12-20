@@ -171,7 +171,10 @@ const interpolatedZWithPointObjects = (
     }
     if (distanceSquared == 0) { return point.value; }
     if (!useNearest) {
-      const weight = 1 / distanceSquared ** weightPower;
+      // The default inverse fourth power needs just one more square.
+      const weight = 1 / (weightPower == 2
+        ? distanceSquared * distanceSquared
+        : distanceSquared ** weightPower);
       weightedValueSum += weight * point.value;
       weightSum += weight;
     }

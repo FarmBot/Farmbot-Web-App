@@ -127,6 +127,16 @@ describe("interpolation data", () => {
       DEFAULT_INTERPOLATION_OPTIONS)).toEqual(50);
   });
 
+  it.each([[4, 10], [2, 34], [3, 18.89]])(
+    "weights readings by inverse distance to power %s", (power, value) => {
+      const near = fakeSensorReading();
+      const far = fakeSensorReading();
+      Object.assign(near.body, { x: 0, y: 0, value: 0 });
+      Object.assign(far.body, { x: 30, y: 0, value: 170 });
+      expect(interpolatedZ({ x: 10, y: 0 }, [near, far],
+        { ...DEFAULT_INTERPOLATION_OPTIONS, power })).toEqual(value);
+    });
+
   it("skips points missing interpolation coordinates", () => {
     const missingX = fakePoint();
     missingX.body.x = undefined as unknown as number;
