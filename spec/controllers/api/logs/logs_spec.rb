@@ -10,10 +10,12 @@ describe Api::LogsController do
       sign_in user
       user.device.web_app_config.update!(info_log: 2)
       log = FactoryBot.create(:log, device: user.device, type: "info", verbosity: 2,
-                                    channels: ["toast"], message: "Watering", x: 0, y: -10)
+                                    channels: ["toast", "espeak"], message: "Watering", x: 0, y: -10)
+      other = FactoryBot.create(:log, type: "info", verbosity: 2)
       get action
+      expect(json.pluck(:id)).not_to include(other.id)
       row = json.find { |entry| entry[:id] == log.id }
-      expect(row).to include(message: "Watering", channels: ["toast"], x: 0, y: -10,
+      expect(row).to include(message: "Watering", channels: ["toast", "espeak"], x: 0, y: -10,
                              type: "info", verbosity: 2, created_at: log.created_at.to_i)
       expect(row).not_to have_key(:device_id)
     end

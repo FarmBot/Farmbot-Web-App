@@ -89,6 +89,17 @@ describe Api::SensorReadingsController do
       expect(json.first[:read_at]).to eq(json.first[:created_at])
     end
 
+    it "returns the recorded time and coordinates when present" do
+      sign_in user
+      other = FactoryBot.create(:sensor_reading)
+      reading.update!(read_at: 1.day.ago.change(usec: 0), x: 3.25, y: nil)
+      get :index
+      expect(json.pluck(:id)).not_to include(other.id)
+      row = json.find { |entry| entry[:id] == reading.id }
+      expect(row).to include(x: 3.25, y: nil, read_at: reading.read_at.as_json)
+      expect(row).not_to have_key(:device_id)
+    end
+
     it "paginates sensor readings" do
       sign_in user
       SensorReading.destroy_all

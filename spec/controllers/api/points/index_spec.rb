@@ -18,7 +18,7 @@ describe Api::PointsController do
       sign_in user
       current = FactoryBot.create(:generic_pointer, device: device)
       expired = FactoryBot.create(:generic_pointer, device: device, discarded_at: 3.months.ago)
-      other = FactoryBot.create(:generic_pointer, discarded_at: 3.months.ago)
+      other = FactoryBot.create(:generic_pointer)
 
       get :index, params: { filter: "all" }
       expect(json.pluck(:id)).to eq([current.id])
@@ -121,12 +121,19 @@ describe Api::PointsController do
     it "serializes each point type with its own fields and precision" do
       sign_in user
       plant = FactoryBot.create(:plant, device: device, x: 1.7)
-      marker = FactoryBot.create(:generic_pointer, device: device, x: 1.7)
+      marker = FactoryBot.create(:generic_pointer, device: device, x: 1.7, meta: nil)
+      weed = FactoryBot.create(:weed, device: device, meta: { color: "red" })
+      tool = FactoryBot.create(:tool, device: device)
+      slot = FactoryBot.create(:tool_slot, device: device, tool: tool, mount_offset_z: -3.5)
       get :index
       rows = json.index_by { |row| row[:id] }
       expect(rows.fetch(plant.id)).to include(x: 2, openfarm_slug: "lettuce")
       expect(rows.fetch(marker.id)).to include(x: 1.7, pointer_type: "GenericPointer")
       expect(rows.fetch(marker.id)).not_to have_key(:openfarm_slug)
+      expect(rows.fetch(marker.id)[:meta]).to eq({})
+      expect(rows.fetch(weed.id)).to include(meta: { color: "red" }, radius: 1.5)
+      expect(rows.fetch(slot.id)).to include(tool_id: tool.id, mount_offset_z: -3.5)
+      expect(rows.fetch(slot.id)).not_to have_key(:radius)
     end
 
     it "lists all plants" do

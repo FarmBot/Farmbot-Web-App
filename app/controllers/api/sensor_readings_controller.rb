@@ -1,5 +1,7 @@
 module Api
   class SensorReadingsController < Api::AbstractController
+    ROWS = FlatCollection.new(SensorReadingSerializer)
+
     before_action :clean_old
 
     def create
@@ -7,7 +9,7 @@ module Api
     end
 
     def index
-      render_flat_collection paginated(readings)
+      render json: ROWS.serialize(paginated(readings)).to_json
     end
 
     def show

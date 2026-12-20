@@ -1,5 +1,7 @@
 module Api
   class LogsController < Api::AbstractController
+    ROWS = FlatCollection.new(LogSerializer)
+
     before_action :trim_logs
 
     SEARCH_FIELDS = {
@@ -34,7 +36,7 @@ module Api
         .where(where_clause, *where_values)
         .where(search_params)
 
-      render_flat_collection logs
+      render json: ROWS.serialize(logs).to_json
     end
 
     def create
@@ -42,7 +44,7 @@ module Api
     end
 
     def index
-      render_flat_collection current_device.limited_log_list
+      render json: ROWS.serialize(current_device.limited_log_list).to_json
     end
 
     def destroy

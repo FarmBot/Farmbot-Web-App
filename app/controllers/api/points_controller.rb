@@ -1,5 +1,10 @@
 module Api
   class PointsController < Api::AbstractController
+    SERIALIZERS = Point::POINTER_KINDS.index_with { |kind| "#{kind}Serializer".constantize }
+    ROWS = FlatCollection.new(*SERIALIZERS.values) do |point|
+      SERIALIZERS.fetch(point.pointer_type)
+    end
+
     # "?filter=all", "?filter=old", "?filter=kept"
     ARCHIVAL_SCOPES = {
       "all" => Point.all,
@@ -9,7 +14,7 @@ module Api
 
     def index
       scope = points(params.fetch(:filter) { "kept" })
-      render_flat_collection paginated(scope)
+      render json: ROWS.serialize(paginated(scope)).to_json
     end
 
     def show
