@@ -43,10 +43,10 @@ module Fragments
           when COMMENT then node.comment = flat_node.fetch(COMMENT)
           else
             arg_name = ArgName.cached_by_value(k.gsub(US, BLANK))
-            new_standard_pair(fragment: fragment,
-                              arg_set: node.arg_set,
-                              arg_name: arg_name,
-                              node: nodes.fetch(flat_node.fetch(k).value))
+            standard_pairs.push(fragment: fragment,
+                                arg_set: node.arg_set,
+                                arg_name: arg_name,
+                                node: nodes.fetch(flat_node.fetch(k).value))
           end
         end
       end
@@ -55,8 +55,9 @@ module Fragments
 
       Node.transaction do
         nodes.map(&:save!)
-        primitive_pairs.map(&:save!)
-        standard_pairs.map(&:save!)
+        primitives.each_value(&:save!)
+        insert_pairs(PrimitivePair, primitive_pairs)
+        insert_pairs(StandardPair, standard_pairs)
       end
       fragment
     end
@@ -74,25 +75,23 @@ module Fragments
           next if k.starts_with?(US)
 
           arg_name = ArgName.cached_by_value(k.gsub(US, BLANK))
-          primitive = primitives.fetch(v) do
-            primitives[v] = Primitive.find_or_create_by(value: v,
-                                                        fragment: fragment)
-          end
-          new_primitive_pair(arg_name: arg_name,
-                             arg_set: arg_set,
-                             primitive: primitive,
-                             fragment: fragment)
+          # The new fragment owns every value. Reuse repeated values locally.
+          primitive = primitives[v] ||= Primitive.new(value: v, fragment: fragment)
+          primitive_pairs.push(arg_name: arg_name,
+                               arg_set: arg_set,
+                               primitive: primitive,
+                               fragment: fragment)
         end
         real_node
       end
     end
 
-    def new_standard_pair(args)
-      standard_pairs.push(StandardPair.new(args))
-    end
-
-    def new_primitive_pair(args)
-      primitive_pairs.push(PrimitivePair.new(args))
+    # Only internal links remain once the nodes and values have been saved.
+    def insert_pairs(model, pairs)
+      rows = pairs.map do |pair|
+        pair.to_h { |name, record| ["#{name}_id", record.id] }
+      end
+      model.insert_all!(rows, returning: false)
     end
 
     def primitive_pairs

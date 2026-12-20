@@ -86,21 +86,28 @@ describe Api::FarmEventsController do
 
     it "deletes old fragment when body is `[]`" do
       fe = create_fe_with_fragment
-      expect(fe.fragment).not_to be(nil)
+      expect(fe.fragment.serialize.fetch(:body)).not_to be_empty
+      Transport.current.connection.clear!
       update_body(fe, [])
       expect(response.status).to eq(200)
       expect(fe.reload.fragment).to be(nil)
+      expect(Fragments::Show.run!(owner: fe).fetch(:body)).to eq([])
       expect(json.fetch(:body)).to eq([])
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
     end
 
-    it "replaces old fragment when given a new one" do
+    it "persists the replacement variables" do
       fe = create_fe_with_fragment
-      expect(fe.fragment).not_to be(nil)
-      old_timestamp = fe.updated_at
-      update_body(fe, nil)
+      body = fe.fragment.serialize.deep_symbolize_keys.fetch(:body)
+      body.first[:args][:data_value][:args][:x] = 75
+
+      update_body(fe, body)
+
       expect(response.status).to eq(200)
-      expect(fe.reload.fragment).not_to be(nil)
-      expect(fe.updated_at).to be > old_timestamp
+      expect(json.fetch(:body)).to eq(body)
+      expect(Fragments::Show.run!(owner: fe.reload).deep_symbolize_keys[:body]).to eq(body)
     end
 
     it "inserts new fragment when there originally was none" do

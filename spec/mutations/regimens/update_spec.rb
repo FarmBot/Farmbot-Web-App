@@ -4,6 +4,29 @@ describe Regimens::Update do
   let(:sequence) { FakeSequence.create() }
   let(:device) { sequence.device }
 
+  it "keeps the complete schedule when storing a variable fails" do
+    attrs = { device: device, name: "Greens", color: "green",
+             regimen_items: [{ time_offset: 10, sequence_id: sequence.id }] }
+    variables = [{
+      kind: "variable_declaration",
+      args: { label: "bed", data_value: { kind: "coordinate", args: { x: 1, y: 2, z: 3 } } },
+    }]
+    record = Regimens::Create.run!(attrs, body: variables)
+    original = Fragments::Show.run!(owner: record)
+    Transport.current.connection.clear!
+    allow(StandardPair).to receive(:insert_all!).and_raise(ActiveRecord::StatementInvalid)
+
+    expect do
+      Regimens::Update.run!(attrs, regimen: record, regimen_items: [], body: variables,
+                           name: "Replacement")
+    end.to raise_error(ActiveRecord::StatementInvalid)
+
+    expect(record.reload.name).to eq("Greens")
+    expect(record.regimen_items.pluck(:sequence_id)).to eq([sequence.id])
+    expect(Fragments::Show.run!(owner: record)).to eq(original)
+    expect(Transport.current.connection.calls.fetch(:publish, [])).to be_empty
+  end
+
   it "reports an item validation failure and restores the original regimen items" do
     existing = Regimens::Create.run!(device: device,
                                      name: "Original",

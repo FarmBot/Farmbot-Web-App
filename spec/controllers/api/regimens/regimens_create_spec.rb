@@ -7,6 +7,21 @@ describe Api::RegimensController do
     let(:user) { FactoryBot.create(:user) }
     let(:sequence) { FakeSequence.create(device: user.device) }
 
+    it "saves and syncs an empty variable list without a fragment" do
+      sign_in user
+      payload = { name: "Lettuce", color: "green", body: [], regimen_items: [] }
+      Transport.current.connection.clear!
+      post :create, body: payload.to_json, format: :json
+
+      expect(response.status).to eq(200)
+      expect(json.fetch(:body)).to eq([])
+      record = user.device.regimens.find(json.fetch(:id))
+      expect(record.fragment).to be_nil
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+    end
+
     it "kicks back missing parameters" do
       sign_in user
       celery = File.read("spec/lib/celery_script/ast_fixture5.json")
