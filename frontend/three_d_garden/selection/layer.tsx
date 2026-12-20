@@ -1,4 +1,6 @@
 import React from "react";
+import { useSelector } from "react-redux";
+import { Everything } from "../../interfaces";
 import { INITIAL_POSITION } from "../config";
 import { ThreeDObjectSelectionLayerProps } from "./props";
 import {
@@ -106,6 +108,17 @@ const useResolverProps = (
     props.weeds,
   ]);
 };
+
+// Only the electronics box needs the full index for its programmable buttons.
+const ElectronicsPopup = (props: React.ComponentProps<typeof ObjectPopup>) => {
+  const resources = useSelector((state: Everything) => state.resources.index);
+  return <ObjectPopup {...props} resources={resources} />;
+};
+
+const SelectionPopup = (props: React.ComponentProps<typeof ObjectPopup>) =>
+  props.object.kind == "electronics" && props.dispatch
+    ? <ElectronicsPopup {...props} />
+    : <ObjectPopup {...props} />;
 
 export const ThreeDObjectSelectionLayer = (
   props: ThreeDObjectSelectionLayerProps,
@@ -226,7 +239,7 @@ export const ThreeDObjectSelectionLayer = (
         object={renderedPopupObject}
         visible={popupVisible && renderedPopupKey == activePopupKey} />}
     {renderedPopupObject && renderedPopupObject.kind != "location" &&
-      <ObjectPopup
+      <SelectionPopup
         key={renderedPopupKey}
         {...props}
         object={renderedPopupObject}

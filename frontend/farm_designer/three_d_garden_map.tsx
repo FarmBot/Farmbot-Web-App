@@ -136,7 +136,8 @@ export const latestCameraOperation = (
 };
 
 interface ThreeDGardenMapSceneProps extends
-  Omit<ThreeDGardenMapProps, "designer"> {
+  Omit<ThreeDGardenMapProps, "designer" | "resources"> {
+  savingGrids: ResourceIndex["savingGrids"];
   designer: ThreeDDesignerState;
   panelCameraStore: PanelCameraStore;
 }
@@ -512,7 +513,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     sceneObjects,
   ]);
 
-  const { savingGrids } = props.resources;
+  const { savingGrids } = props;
   const { openedSavedGarden } = props.designer;
   const pending = React.useMemo(() =>
     Object.values(savingGrids || {}).flat(), [savingGrids]);
@@ -549,7 +550,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   return <ThreeDGarden
     bot={props.bot}
     config={config}
-    resources={props.resources}
     panelCameraStore={props.panelCameraStore}
     threeDPlants={threeDPlants}
     plants={props.plants}
@@ -649,8 +649,10 @@ export const ThreeDGardenMap = (props: ThreeDGardenMapProps) => {
     designer.panelOpen,
     dispatch,
   ]);
+  const { resources, ...scene } = props;
   const sceneProps = useStableSceneProps({
-    ...props,
+    ...scene,
+    savingGrids: resources.savingGrids,
     designer: threeDDesignerState(props.designer),
     panelCameraStore,
   });

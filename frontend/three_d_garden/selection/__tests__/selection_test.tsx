@@ -1,10 +1,12 @@
 import React from "react";
+import { Provider } from "react-redux";
+import { createStore } from "redux";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import * as threeFiber from "@react-three/fiber";
 import { clone, cloneDeep } from "lodash";
 import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
-  fakeFbosConfig, fakePlant, fakePoint, fakeSequence, fakeTool,
+  fakeFbosConfig, fakePinBinding, fakePlant, fakePoint, fakeSequence, fakeTool,
   fakeToolSlot, fakeWeed, fakeSceneObject, fakePeripheral, fakeSensor,
 } from "../../../__test_support__/fake_state/resources";
 import {
@@ -933,6 +935,29 @@ describe("selection overlay and popups", () => {
     popup.unmount();
     fbSelect.mockRestore();
     execSequence.mockRestore();
+  });
+
+  it("keeps programmable buttons current in the electronics popup", async () => {
+    const p = layerProps();
+    p.popupSelection = { kind: "electronics", id: 0 };
+    p.fbosConfig = fakeFbosConfig();
+    p.fbosConfig.body.firmware_hardware = "farmduino_k15";
+    p.bot = fakeBot;
+    const sequence = fakeSequence({ id: 7, name: "Water" });
+    const binding = fakePinBinding();
+    Object.assign(binding.body, { pin_num: 20, sequence_id: 7 });
+    const initial = buildResourceIndex([sequence]);
+    const updated = buildResourceIndex([sequence, binding]);
+    const store = createStore((state = { resources: initial }, action) =>
+      action.type == "update" ? { resources: updated } : state);
+    const popup = render(<Provider store={store}>
+      <ThreeDObjectSelectionLayer {...p} />
+    </Provider>);
+    const buttons = () => popup.container.querySelector(".box-top-buttons");
+    await waitFor(() => expect(buttons()).toHaveTextContent("Button 5"));
+    act(() => { store.dispatch({ type: "update" }); });
+    expect(buttons()).toHaveTextContent("Water");
+    popup.unmount();
   });
 
   it("animates selection layer popup state", async () => {

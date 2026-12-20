@@ -2334,6 +2334,7 @@ describe("<GardenModel />", () => {
   });
 
   it("keeps jog inputs stable on hover and updates them with the bot", () => {
+    location.pathname = Path.mock(Path.designer());
     restoreActualReactState();
     const p = fakeProps();
     p.bot = { ...fakeBot, stepSize: 25 };

@@ -28,16 +28,18 @@ import { validFwConfig, validFbosConfig } from "../util";
 import { equalExceptLocation, validBotLocationData } from "../util/location";
 import {
   getWebAppConfigValue,
-  getWebAppConfigValueFromResources,
+  GetWebAppConfigValue,
 } from "../config_storage/actions";
 import { FarmDesignerProps, CameraCalibrationData } from "./interfaces";
 import { TaggedPlant, BotSize } from "./map/interfaces";
 import { ResourceIndex, RestResources } from "../resources/interfaces";
-import { ResourceName } from "farmbot";
+import { ResourceName, TaggedWebAppConfig } from "farmbot";
 import { isFinite, chain } from "lodash";
 import { BooleanSetting } from "../session_keys";
 import { getEnv } from "../farmware/state_to_props";
-import { getFirmwareConfig, getFbosConfig } from "../resources/getters";
+import {
+  getFirmwareConfig, getFbosConfig, getWebAppConfig,
+} from "../resources/getters";
 import { calcMicrostepsPerMm } from "../controls/move/direction_axes_props";
 import { getBotSize } from "./map/util";
 import { getDefaultAxisLength } from ".";
@@ -99,7 +101,11 @@ const selectTimeSettings = memoizeLast(maybeGetTimeSettings);
 const selectEnv = memoizeLast(getEnv);
 const selectCameraCalibrationData = memoizeLast(
   (env: UserEnv) => getCameraCalibrationData(env));
-const selectGetConfigValue = memoizeLast(getWebAppConfigValueFromResources);
+const configReader = memoizeLast((
+  config: TaggedWebAppConfig | undefined,
+): GetWebAppConfigValue => key => config?.body[key]);
+const selectGetConfigValue = (index: ResourceIndex) =>
+  configReader(getWebAppConfig(index));
 const selectPlantsForDesigner = memoizeLast((
   index: RestResources["index"],
   openedSavedGarden: number | undefined,

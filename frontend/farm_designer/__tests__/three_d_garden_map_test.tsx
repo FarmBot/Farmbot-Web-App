@@ -141,7 +141,9 @@ describe("<ThreeDGardenMap />", () => {
     p.resources.savingGrids = {
       plants: [plant], points: [point], templates: [template],
     };
-    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const { rerender } = render(<ThreeDGardenMap {...p}
+      resources={buildResourceIndex().index} />);
+    rerender(<ThreeDGardenMap {...p} />);
     const scene = lastThreeDGardenProps();
     expect(scene.mapPoints).toEqual([point]);
     expect(scene.plants).toEqual([]);
@@ -276,7 +278,6 @@ describe("<ThreeDGardenMap />", () => {
     const call = lastThreeDGardenProps();
     expect(call).toEqual(expect.objectContaining({
       config: expectedConfig,
-      resources: p.resources,
       panelCameraStore: expect.objectContaining({
         getSnapshot: expect.any(Function),
         setOpen: expect.any(Function),
@@ -362,6 +363,8 @@ describe("<ThreeDGardenMap />", () => {
     expect(firstGardenProps.addPlantProps.designer)
       .not.toHaveProperty("panelOpen");
 
+    rerender(<ThreeDGardenMap {...p}
+      resources={buildResourceIndex([fakeDevice()]).index} />);
     let equivalentProps = cloneDeep(p);
     for (let cycle = 0; cycle < 10; cycle++) {
       equivalentProps = cloneDeep(equivalentProps);

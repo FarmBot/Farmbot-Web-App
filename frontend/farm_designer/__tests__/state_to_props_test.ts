@@ -22,6 +22,7 @@ import {
   fakeSequence,
 } from "../../__test_support__/fake_state/resources";
 import { resourceReducer } from "../../resources/reducer";
+import { BooleanSetting } from "../../session_keys";
 import { Actions } from "../../constants";
 import { generateUuid } from "../../resources/util";
 import { SpecialStatus } from "farmbot";
@@ -80,6 +81,25 @@ describe("mapStateToProps()", () => {
     };
     expect(mapStateToProps(state).hoveredPlant).toBeFalsy();
     expect(mapStateToProps(state).resources).toBe(state.resources.index);
+  });
+
+  it("shares the config reader until the settings change", () => {
+    const state = fakeState();
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = true;
+    state.resources = buildResourceIndex([fakeDevice(), config]);
+    const read = mapStateToProps(state).getConfigValue;
+    expect(read(BooleanSetting.three_d_garden)).toBe(true);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.INIT_RESOURCE, payload: fakeLog(),
+    });
+    expect(mapStateToProps(state).getConfigValue).toBe(read);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: { ...config, body: { ...config.body, three_d_garden: false } },
+    });
+    expect(mapStateToProps(state).getConfigValue(BooleanSetting.three_d_garden))
+      .toBe(false);
   });
 
   it("keeps garden lists stable as logs arrive and reflects plant edits", () => {

@@ -25,7 +25,7 @@ import {
   TaggedPeripheral,
   TaggedSceneObject,
 } from "farmbot";
-import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
+import { SlotWithTool } from "../resources/interfaces";
 import { TaggedPlant } from "../farm_designer/map/interfaces";
 import { ThreeDGardenPlant, usePreloadGarden } from "./garden";
 import { perfMark, usePerfRenderCount } from "../performance/perf";
@@ -57,7 +57,6 @@ const sectionAwareEvents: typeof ReactThreeFiber.events = store => ({
 export interface ThreeDGardenProps {
   bot: BotState;
   config: Config;
-  resources: ResourceIndex;
   panelCameraStore: PanelCameraStore;
   threeDPlants: ThreeDGardenPlant[];
   plants?: TaggedPlant[];
@@ -184,7 +183,6 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
           <DesignerGardenModel
             bot={props.bot}
             config={props.config}
-            resources={props.resources}
             panelCamera={true}
             panelCameraStore={props.panelCameraStore}
             threeDPlants={props.threeDPlants}
