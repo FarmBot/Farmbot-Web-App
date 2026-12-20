@@ -25,6 +25,17 @@
   justify-self: center;
 }
 
+// sass-lint:disable no-misspelled-properties
+.regimen-day:not(:has(.regimen-item-variables)) {
+  content-visibility: auto;
+  overflow-clip-margin: 2rem;
+
+  // Estimate the label plus each event and gap until the day is laid out.
+  contain-intrinsic-block-size: auto calc(1.7rem + var(--events) * 4.5rem);
+}
+
+// sass-lint:enable no-misspelled-properties
+
 .regimen-event {
   background: $gray;
   border-radius: 0.5rem;
@@ -75,6 +86,10 @@
 }
 
 .designer-regimen-editor-panel {
+  // Keep the panel texture above the stacking contexts created by each day.
+  &::before {
+    z-index: 1;
+  }
   .panel-header {
     color: $dark_gray;
   }

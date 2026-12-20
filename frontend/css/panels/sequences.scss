@@ -864,7 +864,8 @@
         margin-right: 0.5rem;
       }
     }
-    &:hover {
+    &:hover,
+    &.sequence-list-item:focus-within {
       .fa-question-circle,
       .run-btn,
       .fa-ellipsis-v {
