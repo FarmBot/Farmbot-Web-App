@@ -32,7 +32,9 @@ import { error } from "../../toast/toast";
 import { collectDemoSequenceActions } from "./index";
 import { get, last } from "lodash";
 import { XYZ } from "../../devices/constants";
-import { getPinValuesAfterActions, getPositionAfterActions } from "./actions";
+import {
+  getPinValuesAfterActions, getPositionAfterActions, homesAllAxes,
+} from "./actions";
 
 interface LuaResult {
   actions: Action[];
@@ -66,8 +68,20 @@ const prepareLua =
     currentPins?: Record<number, number>,
   ) => {
     const actions: Action[] = [];
-    const getCurrentPosition = () =>
-      getPositionAfterActions(actions, variables, currentPosition);
+    // Actions only append during planning. Advance from the last known
+    // position instead of replaying the route on every status read.
+    let positionIndex = 0;
+    let predicted = currentPosition;
+    const getCurrentPosition = () => {
+      const next = positionIndex ? actions.slice(positionIndex) : actions;
+      const position = getPositionAfterActions(next, variables, predicted);
+      // Without an explicit start or a full home, the base can still be moving.
+      if (position && (predicted || next.some(homesAllAxes))) {
+        predicted = position;
+        positionIndex = actions.length;
+      }
+      return position;
+    };
     const getCurrentPinValues = () =>
       getPinValuesAfterActions(actions, currentPins);
     const L = lauxlib.luaL_newstate(); // stack: []
@@ -407,8 +421,7 @@ const prepareLua =
           body: point,
           uuid: uuid(),
         })) as TaggedPoint[];
-        const results = sortGroupBy(sortMethod, taggedPoints)
-          .map(p => p.body).map(clean);
+        const results = sortGroupBy(sortMethod, taggedPoints).map(p => p.body);
         return returnLuaRows(L, results);
       });
     });
@@ -782,24 +795,29 @@ const prepareLua =
 
 type LuaCall = NonNullable<ReturnType<typeof prepareLua>>;
 
-const finishLua = ({ L, actions, envIndex }: LuaCall, status: unknown): LuaResult => {
+const finishLua = (
+  { L, actions, envIndex }: LuaCall, status: unknown, readResult: boolean,
+): LuaResult => {
   if (status !== lua.LUA_OK) {
     error(`Lua call error: ${luaToJs(L, -1)}`);
     return { actions: [], returnValue: undefined };
   }
-  const returnValue = lua.lua_gettop(L) > envIndex
+  const returnValue = readResult && lua.lua_gettop(L) > envIndex
     ? luaToJs(L, envIndex + 1)
     : undefined;
   return { actions, returnValue };
 };
 
 // Expressions, nested JS callbacks and previews need an immediate result.
-export const executeLua = (...args: Parameters<typeof prepareLua>): LuaResult => {
+const execute = (readResult: boolean, args: Parameters<typeof prepareLua>) => {
   const call = prepareLua(...args);
-  return call
-    ? finishLua(call, lua.lua_pcall(call.L, 0, lua.LUA_MULTRET, 0))
-    : { actions: [], returnValue: undefined };
+  if (!call) { return { actions: [], returnValue: undefined }; }
+  const status = lua.lua_pcall(call.L, 0, readResult ? 1 : 0, 0);
+  return finishLua(call, status, readResult);
 };
+
+export const executeLua = (...args: Parameters<typeof prepareLua>): LuaResult =>
+  execute(true, args);
 
 // Pause at Lua instruction boundaries so the browser can paint and handle input.
 // No device actions are submitted until the whole script has succeeded.
@@ -819,20 +837,11 @@ export function* planLua(...args: Parameters<typeof prepareLua>) {
     yield;
     status = lua.lua_resume(L, undefined, 0);
   }
-  return finishLua(call, status).actions;
+  return finishLua(call, status, false).actions;
 }
 
-export const runLua =
-  (
-    depth: number,
-    luaCode: string,
-    variables: ParameterApplication[],
-    currentPosition?: XyzNumber,
-    currentPins?: Record<number, number>,
-  ): Action[] => {
-    return executeLua(depth, luaCode, variables,
-      currentPosition, currentPins).actions;
-  };
+export const runLua = (...args: Parameters<typeof prepareLua>): Action[] =>
+  execute(false, args).actions;
 
 export const evalLua = (
   luaCode: string,

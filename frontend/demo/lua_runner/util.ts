@@ -241,9 +241,11 @@ export const csToLua = (command: RpcRequestBodyItem): string => {
 
 export const clean = <T>(data: T): T => {
   if (!data || typeof data !== "object") { return data; }
-  return Object.fromEntries(
-    Object.entries(data).map(([key, value]) => [key, value ?? undefined]),
-  ) as T;
+  const result = { ...data } as Record<string, unknown>;
+  for (const key of Object.keys(result)) {
+    result[key] ??= undefined;
+  }
+  return result as T;
 };
 
 type AllPoint = Omit<GenericPointer, "pointer_type">

@@ -405,6 +405,10 @@ export const getPinValuesAfterActions = (
   return pins;
 };
 
+export const homesAllAxes = (action: Action) =>
+  (action.type == "find_home" || action.type == "go_to_home")
+  && action.args[0] == "all";
+
 export const getPositionAfterActions = (
   actions: Action[],
   variables: ParameterApplication[] | undefined,
@@ -417,8 +421,7 @@ export const getPositionAfterActions = (
     || typeof position.y != "number"
     || typeof position.z != "number") {
     // Homing all axes establishes a position even on a fresh demo.
-    const home = actions.findIndex(a =>
-      (a.type == "find_home" || a.type == "go_to_home") && a.args[0] == "all");
+    const home = actions.findIndex(homesAllAxes);
     if (home < 0) { return undefined; }
     return getPositionAfterActions(actions.slice(home + 1), variables,
       { x: 0, y: 0, z: 0 });
@@ -729,11 +732,13 @@ export const runPlannedActions = (
       runActions(expandActions(plan, variables));
       return;
     }
-    const deadline = performance.now() + 16;
+    // A normal task gives rendering and input a turn. Boosted continuations
+    // can run back-to-back for over 100 ms on a busy page.
+    const deadline = performance.now() + 32;
     let step = plan.next();
     while (!step.done && performance.now() < deadline) { step = plan.next(); }
     if (!step.done) {
-      const pause = window.scheduler?.yield?.()
+      const pause = window.scheduler?.postTask?.(() => undefined)
         ?? new Promise<void>(resolve => setTimeout(resolve, 0));
       return pause.then(() => resume(false));
     }

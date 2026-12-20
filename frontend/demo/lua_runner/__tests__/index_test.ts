@@ -115,7 +115,7 @@ describe("runDemoSequence()", () => {
       { kind: "lua", args: { lua: 'print("two")' } },
     ];
     jest.spyOn(performance, "now")
-      .mockReturnValueOnce(0).mockReturnValueOnce(10).mockReturnValue(20);
+      .mockReturnValueOnce(0).mockReturnValueOnce(10).mockReturnValue(100);
     const finished = runDemoSequence(buildResourceIndex([sequence]).index, 1, []);
     expect(finished).toBeInstanceOf(Promise);
     jest.runOnlyPendingTimers();
@@ -812,7 +812,7 @@ describe("runDemoLuaCode()", () => {
 
   it("keeps commands ordered while a long Lua loop yields", async () => {
     jest.spyOn(performance, "now")
-      .mockReturnValueOnce(0).mockReturnValueOnce(2).mockReturnValue(30);
+      .mockReturnValueOnce(0).mockReturnValueOnce(2).mockReturnValue(100);
     const first = runDemoLuaCode(`
       local total = 0
       for i = 1, 2000 do total = total + i end
@@ -828,9 +828,32 @@ describe("runDemoLuaCode()", () => {
     expect(console.log).toHaveBeenNthCalledWith(2, "done");
   });
 
+  it("yields to the browser before resuming a paused plan", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "scheduler");
+    const postTask = jest.fn((fn: () => void) => Promise.resolve().then(fn));
+    Object.defineProperty(window, "scheduler", {
+      configurable: true, value: { postTask },
+    });
+    try {
+      jest.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValue(100);
+      const plan = runDemoLuaCode('print("planned")');
+      expect(postTask).toHaveBeenCalledTimes(1);
+      expect(console.log).not.toHaveBeenCalled();
+      await plan;
+      jest.runAllTimers();
+      expect(console.log).toHaveBeenCalledWith("planned");
+    } finally {
+      if (original) {
+        Object.defineProperty(window, "scheduler", original);
+      } else {
+        Reflect.deleteProperty(window, "scheduler");
+      }
+    }
+  });
+
   it("discards paused and queued commands on E-stop", async () => {
     let now = 0;
-    jest.spyOn(performance, "now").mockImplementation(() => now += 20);
+    jest.spyOn(performance, "now").mockImplementation(() => now += 100);
     const first = runDemoLuaCode('print("first")');
     const next = runDemoLuaCode('print("second")');
     eStop();
@@ -1217,6 +1240,58 @@ describe("runDemoLuaCode()", () => {
     expect(step.value).toEqual(actions);
     expect(runModule.executeLua(0, code, []).actions).toEqual(actions);
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("reads position across yields, live = %s", live => {
+    const position = { x: 25, y: 20, z: 0 };
+    const state = mockGetState();
+    Object.assign(state.bot.hardware, { location_data: { position } });
+    (store as unknown as { getState: Function }).getState = () => state;
+    const plan = runModule.planLua(0, `
+      move_relative(1, 0, 0)
+      local first = get_position("x")
+      for i = 1, 5000 do end
+      print(first, get_position("x"))
+    `, [], live ? undefined : { x: 50, y: 20, z: 0 });
+    plan.next();
+    expect(plan.next().done).toBe(false);
+    position.x = 30;
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    expect(lodash.last(step.value)).toEqual({
+      type: "print", args: [live ? "26\t31" : "51\t51"],
+    });
+  });
+
+  it("tracks position across homing, repeated reads and relative moves", () => {
+    const result = runModule.executeLua(0, `
+      local initial = get_position()
+      go_to_home("all")
+      move_relative(42, 10, 0)
+      local first = get_position()
+      local matches = check_position(first, 0)
+      move_relative(-2, 3, 0)
+      local second = get_position()
+      go_to_home("x")
+      return {initial == nil, first.x, matches, second.x, second.y,
+        get_position("x"), get_position("y")}
+    `, []);
+    expect(result.returnValue).toEqual([true, 42, true, 40, 13, 0, 13]);
+  });
+
+  it("plans actions without copying unused return tables", () => {
+    const code = `
+      local t = {}
+      t.self = t
+      print("ready")
+      return t
+    `;
+    const plan = runModule.planLua(0, code, []);
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    const actions = [{ type: "print", args: ["ready"] }];
+    expect(step.value).toEqual(actions);
+    expect(runModule.runLua(0, code, [])).toEqual(actions);
   });
 
   it("discards pending actions if a resumed plan fails", () => {
