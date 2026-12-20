@@ -21,12 +21,12 @@ export const SENSOR_TYPE_CHOICES = (): {
   { label: t("None"), value: "none" },
 ];
 
-interface SensorTypeDropdownProps {
+interface SensorRowProps {
   dispatch: Function;
   sensor: TaggedSensor;
 }
 
-export const SensorTypeDropdown = (props: SensorTypeDropdownProps) => {
+export const SensorTypeDropdown = (props: SensorRowProps) => {
   const choices = SENSOR_TYPE_CHOICES();
   return <FBSelect
     list={choices}
@@ -37,27 +37,18 @@ export const SensorTypeDropdown = (props: SensorTypeDropdownProps) => {
     }))} />;
 };
 
+const SensorRow = React.memo(({ dispatch, sensor }: SensorRowProps) =>
+  <Row className="sensor-form-grid">
+    <NameInputBox dispatch={dispatch} value={sensor.body.label} resource={sensor} />
+    <PinDropdown dispatch={dispatch} value={sensor.body.pin} resource={sensor} />
+    <ModeDropdown dispatch={dispatch} value={sensor.body.mode} resource={sensor} />
+    <SensorTypeDropdown dispatch={dispatch} sensor={sensor} />
+    <DeleteButton dispatch={dispatch} uuid={sensor.uuid} />
+  </Row>);
+SensorRow.displayName = "SensorRow";
+
 export const SensorForm = (props: SensorFormProps) =>
   <div className="grid">
     {sortResourcesById(props.sensors).map(sensor =>
-      <Row key={sensor.uuid} className="sensor-form-grid">
-        <NameInputBox
-          dispatch={props.dispatch}
-          value={sensor.body.label}
-          resource={sensor} />
-        <PinDropdown
-          dispatch={props.dispatch}
-          value={sensor.body.pin}
-          resource={sensor} />
-        <ModeDropdown
-          dispatch={props.dispatch}
-          value={sensor.body.mode}
-          resource={sensor} />
-        <SensorTypeDropdown
-          dispatch={props.dispatch}
-          sensor={sensor} />
-        <DeleteButton
-          dispatch={props.dispatch}
-          uuid={sensor.uuid} />
-      </Row>)}
+      <SensorRow key={sensor.uuid} sensor={sensor} dispatch={props.dispatch} />)}
   </div>;

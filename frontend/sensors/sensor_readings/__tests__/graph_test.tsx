@@ -81,9 +81,11 @@ describe("<SensorReadingPlot />", () => {
     const sr = fakeSensorReading();
     sr.body.value = 555;
     const p = fakeProps(sr);
-    p.hovered = sr.uuid;
-    const { container } = render(<SensorReadingsPlot {...p} />);
+    const { container, rerender } = render(<SensorReadingsPlot {...p} />);
+    rerender(<SensorReadingsPlot {...p} hovered={sr.uuid} />);
     expect(container.textContent).toContain("555");
+    rerender(<SensorReadingsPlot {...p} />);
+    expect(container.textContent).not.toContain("555");
   });
 });
 

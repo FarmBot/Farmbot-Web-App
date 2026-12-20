@@ -163,7 +163,7 @@ const DataPoints = ({ plotProps, parentProps, period }: {
   </g>;
 };
 
-export const SensorReadingsPlot = (props: SensorReadingPlotProps) => {
+const SensorReadingsPlotBase = (props: SensorReadingPlotProps) => {
   const { timePeriod, endDate, timeSettings, showPreviousPeriod } = props;
   const timeVBMax = 2800;
   const yZero = 1100;
@@ -194,3 +194,5 @@ export const SensorReadingsPlot = (props: SensorReadingPlotProps) => {
     </g>
   </svg>;
 };
+
+export const SensorReadingsPlot = React.memo(SensorReadingsPlotBase);

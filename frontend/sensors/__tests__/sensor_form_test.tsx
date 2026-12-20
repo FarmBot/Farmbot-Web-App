@@ -1,4 +1,5 @@
 import React from "react";
+import { fireEvent, render } from "@testing-library/react";
 import {
   SensorForm, SensorTypeDropdown,
 } from "../sensor_form";
@@ -12,6 +13,7 @@ describe("<SensorForm/>", function () {
     const fakeSensor2 = fakeSensor();
     fakeSensor1.body.id = 1;
     fakeSensor1.body.pin = 51;
+    fakeSensor1.body.type = "current";
     fakeSensor1.body.label = "GPIO 51";
     fakeSensor2.body.id = 2;
     fakeSensor2.body.pin = 50;
@@ -24,26 +26,29 @@ describe("<SensorForm/>", function () {
 
   it("renders a list of editable sensors, in sorted order", () => {
     const p = fakeProps();
-    const form = SensorForm(p);
-    const typedForm = form as React.ReactElement<{ children?: React.ReactNode }>;
-    const rows = React.Children.toArray(typedForm.props.children) as
-      React.ReactElement<{ children?: React.ReactNode }>[];
-    const firstRow = rows[0] as React.ReactElement<{ children?: React.ReactNode }>;
-    const secondRow = rows[1] as React.ReactElement<{ children?: React.ReactNode }>;
-    const firstRowChildren = React.Children
-      .toArray(firstRow?.props.children) as
-      React.ReactElement<Record<string, unknown>>[];
-    const secondRowChildren = React.Children
-      .toArray(secondRow?.props.children) as
-      React.ReactElement<Record<string, unknown>>[];
-    expect(firstRowChildren[0]?.props.value).toEqual("GPIO 51");
-    expect(secondRowChildren[0]?.props.value).toEqual("GPIO 50 - Moisture");
-    expect(firstRowChildren[1]?.props.value).toEqual(51);
-    expect(secondRowChildren[1]?.props.value).toEqual(50);
-    expect(firstRowChildren[2]?.props.value).toEqual(0);
-    expect(secondRowChildren[2]?.props.value).toEqual(0);
-    expect(firstRowChildren[3]?.props.sensor).toEqual(p.sensors[1]);
-    expect(secondRowChildren[3]?.props.sensor).toEqual(p.sensors[0]);
+    const { container, rerender } = render(<SensorForm {...p} />);
+    const [first, second] = container.querySelectorAll(".sensor-form-grid");
+    const name = first.querySelector("input")!;
+    expect(name.value).toEqual("GPIO 51");
+    expect(second.querySelector("input")?.value).toEqual("GPIO 50 - Moisture");
+    expect(first.textContent).toContain("Pin 51");
+    expect(second.textContent).toContain("Pin 50");
+    expect(first.textContent).toContain("Digital");
+    expect(second.textContent).toContain("Digital");
+
+    const [other, sensor] = p.sensors;
+    fireEvent.change(name, { target: { value: "Probe" } });
+    expect(p.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      type: Actions.EDIT_RESOURCE,
+      payload: expect.objectContaining({
+        uuid: sensor.uuid, update: { label: "Probe" },
+      }),
+    }));
+    const body = { ...sensor.body, label: "Probe" };
+    rerender(<SensorForm {...p} sensors={[other, { ...sensor, body }]} />);
+    expect(name.value).toEqual("Probe");
+    expect(first.textContent).toContain("Current");
+    expect(second.textContent).toContain("None");
   });
 
   it("updates the sensor type", () => {

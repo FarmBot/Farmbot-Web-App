@@ -35,11 +35,17 @@ export interface DesignerSensorsProps {
   timeSettings: TimeSettings;
 }
 
+const readings = memoizeLast(selectAllSensorReadings, ([a], [b]) =>
+  a.byKind.SensorReading === b.byKind.SensorReading);
+const timeSettings = memoizeLast(maybeGetTimeSettings, ([a], [b]) =>
+  a.byKind.Device === b.byKind.Device &&
+  a.byKind.WebAppConfig === b.byKind.WebAppConfig);
+
 const sensorData = memoizeLast((index: ResourceIndex) => ({
   sensors: uniq(selectAllSensors(index)),
   peripherals: uniq(selectAllPeripherals(index)),
-  sensorReadings: selectAllSensorReadings(index),
-  timeSettings: maybeGetTimeSettings(index),
+  sensorReadings: readings(index),
+  timeSettings: timeSettings(index),
   firmwareHardware: getFwHardwareValue(getFbosConfig(index)),
 }));
 
