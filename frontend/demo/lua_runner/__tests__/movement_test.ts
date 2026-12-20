@@ -4,6 +4,7 @@ import {
   cancelDemoMovement,
   DEMO_POSITION_PUBLISH_INTERVAL_MS,
   demoMovementActive,
+  getDemoMovementPosition,
   getDemoMovementTarget,
   getDemoMovementSpeed,
   registerDemoMovementDriver,
@@ -170,18 +171,20 @@ describe("demo movement coordinator", () => {
     expect(onTargetReached).toHaveBeenCalledTimes(1);
   });
 
-  it("limits progress publication to 30 Hz and publishes final position", () => {
+  it("samples progress at 15 Hz while tracking each frame and exact arrival", () => {
     unregisterMovementDriver = registerDemoMovementDriver();
     const target = { x: 100, y: 200, z: 300 };
     startDemoMovement(target, jest.fn());
     mockDispatch.mockClear();
 
     reportDemoMovementPosition({ x: 10, y: 20, z: 30 });
-    jest.setSystemTime(Math.ceil(DEMO_POSITION_PUBLISH_INTERVAL_MS) - 1);
+    jest.setSystemTime(66);
     reportDemoMovementPosition({ x: 20, y: 30, z: 40 });
     expect(mockDispatch).not.toHaveBeenCalled();
 
-    jest.setSystemTime(Math.ceil(DEMO_POSITION_PUBLISH_INTERVAL_MS));
+    expect(getDemoMovementPosition()).toEqual({ x: 20, y: 30, z: 40 });
+
+    jest.setSystemTime(67);
     reportDemoMovementPosition({ x: 30, y: 40, z: 50 });
     expect(mockDispatch).toHaveBeenCalledTimes(1);
     expect(mockDispatch).toHaveBeenLastCalledWith({

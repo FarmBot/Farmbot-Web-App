@@ -5,7 +5,9 @@ import { normalizeMovementSpeed } from "./movement_speed";
 import { perfCount } from "../../performance/perf";
 
 const POSITION_EPSILON = 0.01;
-export const DEMO_POSITION_PUBLISH_INTERVAL_MS = 1000 / 30;
+// The spring updates every frame. Only sample progress for Redux readouts
+// so panel navigation can complete between updates on slower devices.
+export const DEMO_POSITION_PUBLISH_INTERVAL_MS = 1000 / 15;
 
 interface ActiveMovement {
   id: number;
