@@ -1,3 +1,4 @@
+import * as panels from "../../panel_loaders";
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 import { NavLinks } from "../nav_links";
@@ -58,6 +59,29 @@ describe("<NavLinks />", () => {
     if (!link) { throw new Error("Plants link not found."); }
     return link;
   };
+
+  it("preloads on sustained hover or focus without navigating", () => {
+    jest.useFakeTimers();
+    const preload = jest.spyOn(panels, "preloadPanel").mockReturnValue(undefined);
+    try {
+      const p = fakeProps();
+      p.designer.panelOpen = false;
+      const link = plantsLink(render(<NavLinks {...p} />).container);
+      fireEvent.pointerOver(link);
+      fireEvent.pointerOut(link);
+      jest.advanceTimersByTime(100);
+      expect(preload).not.toHaveBeenCalled();
+      fireEvent.pointerOver(link);
+      jest.advanceTimersByTime(100);
+      expect(preload).toHaveBeenCalledWith("Plants", Path.plants());
+      fireEvent.focus(link);
+      expect(preload).toHaveBeenCalledTimes(2);
+      expect(p.dispatch).not.toHaveBeenCalled();
+    } finally {
+      preload.mockRestore();
+      jest.useRealTimers();
+    }
+  });
 
   it("shows titles and the active panel for the current route", () => {
     const p = fakeProps();
