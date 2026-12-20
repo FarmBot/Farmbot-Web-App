@@ -12,6 +12,7 @@
     "url": "https://github.com/farmbot/farmbot-web-app"
   },
   "scripts": {
+    "perf:panels": "node scripts/perf/panels",
     "test-slow": "bash scripts/test_slow.sh && bun run coverage-html",
     "test-timings": "bash scripts/test_timings.sh",
     "test-iso": "bash scripts/test_isolated.sh",
