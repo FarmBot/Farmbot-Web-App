@@ -48,6 +48,35 @@ describe("<Highlight />", () => {
     className: "section",
   });
 
+  it("keeps a draft when its section is filtered out and shown again", () => {
+    const p = fakeProps();
+    p.children = <input defaultValue={"100"} />;
+    const { container, rerender } = render(<Highlight {...p} />);
+    const input = container.querySelector("input") as HTMLInputElement;
+    input.value = "150";
+    mockState.app.settingsSearchTerm = "encoder";
+    rerender(<Highlight {...p} />);
+    expect(settingNode(container).hidden).toBe(true);
+    mockState.app.settingsSearchTerm = "motor";
+    rerender(<Highlight {...p} />);
+    expect(settingNode(container).hidden).toBe(false);
+    expect(container.querySelector("input")?.value).toBe("150");
+  });
+
+  it("mounts a closed section's controls only when the search matches", () => {
+    const p = fakeProps();
+    const { container, rerender } = render(<Highlight {...p} />);
+    const openSection = (speed: string) =>
+      <Highlight {...p}><input defaultValue={speed} /></Highlight>;
+    mockState.app.settingsSearchTerm = "encoder";
+    rerender(openSection("100"));
+    expect(settingNode(container).hidden).toBe(true);
+    expect(container.querySelector("input")).toBeNull();
+    mockState.app.settingsSearchTerm = "motor";
+    rerender(openSection("200"));
+    expect(container.querySelector("input")?.value).toEqual("200");
+  });
+
   it("fades highlight", () => {
     location.search = "?highlight=motors";
     jest.useFakeTimers();

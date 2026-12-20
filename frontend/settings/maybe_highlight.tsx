@@ -440,7 +440,16 @@ export interface HighlightProps {
   pathPrefix?(path?: string): string;
 }
 
+// Leave filtered sections as they are. This preserves open forms and avoids
+// mounting controls inside closed sections when search expands the results.
+const SectionContents = React.memo((props: {
+  filtered: boolean;
+  children: React.ReactNode;
+}) => <>{!props.filtered && props.children}</>,
+(_prev, next) => next.filtered);
+
 interface HighlightBodyProps extends HighlightProps {
+  filtered: boolean;
   highlightMatch: boolean;
   hidden: boolean;
 }
@@ -476,7 +485,9 @@ const HighlightBody = (props: HighlightBodyProps) => {
         onClick={() => {
           navigate(linkToSetting(props.settingName, props.pathPrefix));
         }} />}
-    {props.children}
+    <SectionContents filtered={props.filtered}>
+      {props.children}
+    </SectionContents>
   </div>;
 };
 
@@ -531,12 +542,14 @@ export const Highlight = (props: HighlightProps) => {
     ? `${location.pathname}:${location.search}:${location.hash}`
     : "no-highlight";
 
+  const filtered = !!searchTerm && !searchMatch();
   return <HighlightBody
     key={highlightKey}
     {...props}
     settingName={settingName}
     highlightMatch={!!highlightMatch}
-    hidden={searchTerm ? !searchMatch() : hidden()} />;
+    filtered={!!isSectionHeader && filtered}
+    hidden={searchTerm ? filtered : hidden()} />;
 };
 
 export const linkToSetting =
