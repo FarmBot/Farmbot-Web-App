@@ -25,7 +25,8 @@ import { t } from "../../i18next_wrapper";
 import { API } from "../../api";
 import { isMessageType } from "../../sequences/interfaces";
 import {
-  cancelDemoMovement, demoMovementActive, startDemoMovement,
+  cancelDemoMovement, demoMovementActive,
+  getDemoMovementPosition, startDemoMovement,
 } from "./movement";
 import { perfCount } from "../../performance/perf";
 import { DEMO_CAMERA_OPERATION_DURATION_MS } from
@@ -410,6 +411,7 @@ export const getPositionAfterActions = (
   startPosition?: XyzNumber,
 ): XyzNumber | undefined => {
   const position = startPosition
+    || (demoMovementActive() && getDemoMovementPosition())
     || store.getState().bot.hardware.location_data?.position;
   if (typeof position?.x != "number"
     || typeof position.y != "number"

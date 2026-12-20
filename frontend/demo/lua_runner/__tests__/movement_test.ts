@@ -171,20 +171,20 @@ describe("demo movement coordinator", () => {
     expect(onTargetReached).toHaveBeenCalledTimes(1);
   });
 
-  it("samples progress at 15 Hz while tracking each frame and exact arrival", () => {
+  it("samples progress at 10 Hz while tracking each frame and exact arrival", () => {
     unregisterMovementDriver = registerDemoMovementDriver();
     const target = { x: 100, y: 200, z: 300 };
     startDemoMovement(target, jest.fn());
     mockDispatch.mockClear();
 
     reportDemoMovementPosition({ x: 10, y: 20, z: 30 });
-    jest.setSystemTime(66);
+    jest.setSystemTime(99);
     reportDemoMovementPosition({ x: 20, y: 30, z: 40 });
     expect(mockDispatch).not.toHaveBeenCalled();
 
     expect(getDemoMovementPosition()).toEqual({ x: 20, y: 30, z: 40 });
 
-    jest.setSystemTime(67);
+    jest.setSystemTime(100);
     reportDemoMovementPosition({ x: 30, y: 40, z: 50 });
     expect(mockDispatch).toHaveBeenCalledTimes(1);
     expect(mockDispatch).toHaveBeenLastCalledWith({

@@ -30,6 +30,7 @@ import {
   registerDemoMovementDriver,
   reportDemoMovementComplete,
   reportDemoMovementPosition,
+  startDemoMovement,
 } from "../movement";
 
 const originalDispatch = store.dispatch;
@@ -411,6 +412,18 @@ describe("runActions()", () => {
       type: Actions.DEMO_SET_BUSY,
       payload: false,
     });
+  });
+
+  it("uses the live position during travel unless given a starting point", () => {
+    unregisterMovementDriver = registerDemoMovementDriver();
+    const target = { x: 100, y: 0, z: 0 };
+    startDemoMovement(target, jest.fn());
+    const position = { x: 40, y: 0, z: 0 };
+    reportDemoMovementPosition(position);
+    expect(getPositionAfterActions([], [])).toEqual(position);
+    expect(getPositionAfterActions([], [], mockBotPosition))
+      .toEqual(mockBotPosition);
+    reportDemoMovementComplete(target);
   });
 
   it("freezes at the rendered position on emergency stop", () => {
