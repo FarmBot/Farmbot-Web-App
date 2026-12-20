@@ -24,12 +24,12 @@ const BATCH_SIZE = 32;
 const isShadowMesh = (object: Object3D): object is Mesh =>
   object instanceof Mesh && (object.castShadow || object.receiveShadow);
 
-// Three's compile() skips the shadow pass. Prepare the depth programs for
-// the garden's actual mesh types and sides, without drawing into the map.
-const prepareShadows = (
-  { gl, camera }: RootState,
+// Use the shadow target to prepare linear programs without drawing into it.
+const prepareOffscreen = (
+  { gl, camera, scene }: RootState,
+  batch: Group,
   lit: Scene,
-  objects: Object3D[],
+  shadowObjects: Object3D[],
   depth: MeshDepthMaterial,
 ) => {
   const sun = lit.children.find(o => o instanceof DirectionalLight);
@@ -39,7 +39,10 @@ const prepareShadows = (
   const originalMap = depth.map;
   try {
     gl.setRenderTarget(target);
-    for (const object of objects.filter(isShadowMesh)) {
+    // Outlines and tool previews use the garden's linear offscreen programs.
+    gl.compile(batch, camera, scene);
+    // Three's compile() skips the shadow pass. Prepare its depth variants once.
+    for (const object of shadowObjects.filter(isShadowMesh)) {
       const instanced = object instanceof InstancedMesh;
       for (const material of castArray(object.material)) {
         const side = material.shadowSide ?? material.side;
@@ -96,8 +99,8 @@ export const prepareGantryLightBatch = (
     lit.add(light);
   });
   gl.compile(batch, camera, lit);
+  prepareOffscreen(state, batch, lit, index == 0 ? objects : [], depth);
   // Restore the active material programs before the next visible frame.
   gl.compile(batch, camera, scene);
-  if (index == 0) { prepareShadows(state, lit, objects, depth); }
   return start + BATCH_SIZE < objects.length;
 };

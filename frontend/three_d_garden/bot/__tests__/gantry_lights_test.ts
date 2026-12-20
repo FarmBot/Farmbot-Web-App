@@ -61,6 +61,25 @@ describe("prepareGantryLightBatch()", () => {
     return { state, target, depth: new MeshDepthMaterial() };
   };
 
+  it("prepares each garden batch offscreen and restores the canvas", () => {
+    const { state, target, depth } = shadowScene();
+    const { gl, camera, scene } = state;
+    range(36).forEach(() => scene.add(new Mesh()));
+    const targets: unknown[] = [];
+    (gl.compile as jest.Mock).mockImplementation((batch, view, lighting) => {
+      if (lighting === scene) {
+        expect(view).toBe(camera);
+        expect(batch.children.length).toBeGreaterThan(0);
+        const calls = (gl.setRenderTarget as jest.Mock).mock.calls;
+        targets.push(calls[calls.length - 1][0]);
+      }
+    });
+    prepareGantryLightBatch(state, 1500, 0, depth);
+    prepareGantryLightBatch(state, 1500, 1, depth);
+    // eslint-disable-next-line no-null/no-null
+    expect(targets).toEqual([target, null, target, null]);
+  });
+
   it("compiles each shadow variant once and releases the texture", () => {
     const { state, target, depth } = shadowScene();
     const variants: unknown[] = [];
