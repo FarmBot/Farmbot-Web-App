@@ -10,7 +10,7 @@ import {
 } from "../bot";
 import { INITIAL, INITIAL_POSITION } from "../../config";
 import { clone } from "lodash";
-import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
+import { mockToShapes } from "../../../__test_support__/three_d_mocks";
 import { Object3D, Texture, TextureLoader } from "three";
 import { ASSETS } from "../../constants";
 import { Actions } from "../../../constants";
@@ -44,11 +44,9 @@ import {
 import { Tools } from "../components/tools";
 
 describe("<Bot />", () => {
-  const createShapesMock = SVGLoader.createShapes as unknown as jest.Mock;
-
   beforeEach(() => {
     clearBotShapeCache();
-    createShapesMock.mockClear();
+    mockToShapes.mockClear();
     localStorage.removeItem("FB_PERF_BENCHMARK");
     delete window.__threeDBotBenchmark;
     demoMovement.cancelDemoMovement();
@@ -738,7 +736,7 @@ describe("<Bot />", () => {
     const { container } = render(<Bot {...p} />);
 
     expect(container.querySelector("[name='bot']")).toBeNull();
-    expect(createShapesMock).not.toHaveBeenCalled();
+    expect(mockToShapes).not.toHaveBeenCalled();
     expect(useGltfMock).not.toHaveBeenCalled();
   });
 
@@ -842,14 +840,14 @@ describe("<Bot />", () => {
   it("loads shapes", () => {
     const p = fakeProps();
     render(<Bot {...p} />);
-    expect(createShapesMock).toHaveBeenCalledTimes(16);
+    expect(mockToShapes).toHaveBeenCalledTimes(16);
   });
 
   it("skips track shape loading when tracks are disabled", () => {
     const p = fakeProps();
     p.config.tracks = false;
     render(<Bot {...p} />);
-    expect(createShapesMock).toHaveBeenCalledTimes(11);
+    expect(mockToShapes).toHaveBeenCalledTimes(11);
   });
 
   it("skips X-axis carrier mount model when carriers are disabled", () => {
@@ -1025,6 +1023,6 @@ describe("<Bot />", () => {
     const second = render(<Bot {...p} />);
     second.unmount();
 
-    expect(createShapesMock).toHaveBeenCalledTimes(16);
+    expect(mockToShapes).toHaveBeenCalledTimes(16);
   });
 });

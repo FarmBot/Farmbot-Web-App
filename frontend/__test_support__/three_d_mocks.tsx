@@ -193,21 +193,23 @@ jest.mock("../three_d_garden/components", () => ({
   SphereGeometry: Stub,
 }));
 
+export const mockToShapes = jest.fn(() => [{ holes: [] }]);
+
+class MockSVGLoader {
+  load = jest.fn((_, fn) => fn({
+    paths: [0, 1, 2, 3, 4].map(() => ({ toShapes: mockToShapes })),
+  }));
+}
+
 jest.mock("three/examples/jsm/Addons.js", () => ({
-  SVGLoader: class {
-    static createShapes: unknown = jest.fn(() => [{ holes: { push: jest.fn() } }]);
-    load = jest.fn((_, fn) => fn({ paths: [[0], [1], [2], [3], [4]] }));
-  },
+  SVGLoader: MockSVGLoader,
   VertexNormalsHelper: class {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     constructor(_mesh: unknown, _size?: number, _color?: number) { }
   },
 }));
 jest.mock("three/examples/jsm/loaders/SVGLoader.js", () => ({
-  SVGLoader: class {
-    static createShapes: unknown = jest.fn(() => [{ holes: { push: jest.fn() } }]);
-    load = jest.fn((_, fn) => fn({ paths: [[0], [1], [2], [3], [4]] }));
-  },
+  SVGLoader: MockSVGLoader,
 }));
 jest.mock("three/examples/jsm/helpers/VertexNormalsHelper.js", () => ({
   VertexNormalsHelper: class {
