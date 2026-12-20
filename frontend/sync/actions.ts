@@ -41,23 +41,25 @@ const initialKinds = [
   "WebAppConfig", "SavedGarden", "Curve",
 ] as const;
 
-type Bootstrap = Record<typeof initialKinds[number], TR["body"] | TR["body"][]>;
+type ResourceData = TR["body"] | TR["body"][];
+type Bootstrap = Record<typeof initialKinds[number], ResourceData> &
+  Partial<Record<TR["kind"], ResourceData>>;
 
 export async function fetchSyncData(dispatch: Function) {
-  // Overlap downloads, but index each resource after its dependencies.
-  const get = async <T extends TR>(
-    kind: T["kind"], url: string, ready?: Promise<unknown>,
-  ) => {
-    const [{ data }] = await Promise.all([
-      axios.get<T["body"] | T["body"][]>(url), ready,
-    ]);
-    dispatch(resourceReady(kind, newTaggedResource(kind, data)));
-  };
-
   try {
     const { data } = await axios.get<Bootstrap>(API.current.bootstrapPath);
     initialKinds.forEach(kind =>
       dispatch(resourceReady(kind, newTaggedResource(kind, data[kind]))));
+
+    // Reuse bundled collections while preserving dependency order.
+    const get = async (
+      kind: TR["kind"], url: string, ready?: Promise<unknown>,
+    ) => {
+      const [body] = await Promise.all([
+        data[kind] ?? axios.get<ResourceData>(url).then(res => res.data), ready,
+      ]);
+      dispatch(resourceReady(kind, newTaggedResource(kind, body)));
+    };
 
     const sequenceDependencies = Promise.all([
       get("PlantTemplate", API.current.plantTemplatePath),
@@ -68,25 +70,28 @@ export async function fetchSyncData(dispatch: Function) {
       get("Alert", API.current.alertPath),
       get("Folder", API.current.foldersPath),
     ]);
-    await Promise.all([
+    const sequences = Promise.all([
       get("SensorReading", API.current.sensorReadingPath, sequenceDependencies),
       get("Sequence", API.current.sequencesPath, sequenceDependencies),
       get("PointGroup", API.current.pointGroupsPath, sequenceDependencies),
     ]);
 
-    const eventDependencies = Promise.all([
-      get("FbosConfig", API.current.fbosConfigPath),
-      get("Regimen", API.current.regimensPath),
-      get("PinBinding", API.current.pinBindingPath),
-    ]);
+    const events = sequences.then(() => {
+      const eventDependencies = Promise.all([
+        get("FbosConfig", API.current.fbosConfigPath),
+        get("Regimen", API.current.regimensPath),
+        get("PinBinding", API.current.pinBindingPath),
+      ]);
+      return get("FarmEvent", API.current.farmEventsPath, eventDependencies);
+    });
     await Promise.all([
-      get("FarmEvent", API.current.farmEventsPath, eventDependencies),
-      get("Image", API.current.imagesPath, eventDependencies),
-      get("Log", API.current.filteredLogsPath, eventDependencies),
-      get("WebcamFeed", API.current.webcamFeedPath, eventDependencies),
-      get("WizardStepResult", API.current.wizardStepResultsPath, eventDependencies),
-      get("Telemetry", API.current.telemetryPath, eventDependencies),
-      get("SceneObject", API.current.sceneObjectsPath, eventDependencies),
+      events,
+      get("Image", API.current.imagesPath),
+      get("Log", API.current.filteredLogsPath),
+      get("WebcamFeed", API.current.webcamFeedPath),
+      get("WizardStepResult", API.current.wizardStepResultsPath),
+      get("Telemetry", API.current.telemetryPath),
+      get("SceneObject", API.current.sceneObjectsPath),
     ]);
   } catch (error) {
     console.error("DATA SYNC ERROR!", String(error));

@@ -22,6 +22,13 @@ module Api
         WebAppConfig: device.web_app_config,
         SavedGarden: device.saved_gardens,
         Curve: device.curves,
+        Peripheral: device.peripherals,
+        Sensor: device.sensors,
+        Tool: Tool.outer_join_slots(device.id),
+        Alert: device.alerts,
+        Folder: device.folders,
+        WebcamFeed: device.webcam_feeds,
+        WizardStepResult: device.wizard_step_results,
       }
       render json: resources.transform_values { |resource|
         ActiveModelSerializers::SerializableResource.new(resource).as_json

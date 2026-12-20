@@ -28,11 +28,15 @@ describe("fetchSyncData", () => {
         : Promise.resolve({
           data: url == API.current.bootstrapPath ? bootstrap : [],
         }));
-    await fetchSyncData(jest.fn());
+    const loaded: string[] = [];
+    await fetchSyncData((action: SyncResponse<TaggedResource>) =>
+      loaded.push(action.payload.kind));
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith("DATA SYNC ERROR!", "Error: offline");
     expect(Session.clear).toHaveBeenCalledTimes(1);
+    expect(loaded).not.toContain("Sequence");
     expect(axios.get).not.toHaveBeenCalledWith(API.current.regimensPath);
+    expect(loaded).not.toContain("FarmEvent");
   });
 
   it("downloads related resources together and indexes dependencies first",
@@ -51,8 +55,10 @@ describe("fetchSyncData", () => {
       const loaded: string[] = [];
       const sync = fetchSyncData((action: SyncResponse<TaggedResource>) =>
         loaded.push(action.payload.kind));
-      await waitFor(() =>
-        expect(axios.get).toHaveBeenCalledWith(api.sequencesPath));
+      await waitFor(() => expect(loaded).toContain("Log"));
+      expect(loaded).toContain("WebcamFeed");
+      expect(axios.get).not.toHaveBeenCalledWith(api.pinBindingPath);
+      expect(axios.get).toHaveBeenCalledWith(api.sequencesPath);
       expect(loaded).not.toContain("Sequence");
       finishTools!();
       await waitFor(() =>
@@ -64,21 +70,32 @@ describe("fetchSyncData", () => {
       expect(loaded).toContain("FarmEvent");
     });
 
-  it("fetches sync resources", async () => {
+  it("uses bundled collections and downloads missing resources", async () => {
+    const bundled = {
+      ...bootstrap,
+      Peripheral: [], Sensor: [], Tool: [{ id: 42 }], Alert: [], Folder: [],
+      WebcamFeed: [], WizardStepResult: [],
+    };
     jest.spyOn(axios, "get")
       .mockImplementation(url => Promise.resolve({
-        data: url == API.current.bootstrapPath ? bootstrap : { id: 1 },
+        data: url == API.current.bootstrapPath ? bundled : { id: 1 },
       }));
     const dispatch = jest.fn();
 
     await fetchSyncData(dispatch);
 
-    expect(axios.get).toHaveBeenCalledTimes(21);
+    expect(axios.get).toHaveBeenCalledTimes(14);
     expect(axios.get).toHaveBeenCalledWith("http://localhost/api/bootstrap");
     expect(dispatch.mock.calls[0][0].payload.body[0].body).toEqual({ id: 7 });
     expect(dispatch.mock.calls[1][0].payload.body[0].body).toEqual({ id: 4 });
     expect(dispatch.mock.calls[3][0].payload.body).toEqual([]);
-    expect(axios.get).toHaveBeenCalledWith("http://localhost/api/tools/");
+    expect(axios.get).not.toHaveBeenCalledWith(API.current.toolsPath);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.RESOURCE_READY,
+      payload: {
+        kind: "Tool", body: [expect.objectContaining({ body: { id: 42 } })],
+      },
+    });
     expect(axios.get).toHaveBeenCalledWith("http://localhost/api/logs/search");
     expect(axios.get)
       .toHaveBeenCalledWith("http://localhost/api/telemetries/");
