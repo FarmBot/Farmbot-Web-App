@@ -5,7 +5,8 @@ import {
 interface Edge {
   from: number;
   to: number;
-  normal: Vector3;
+  normal: Vector3 | undefined;
+  next?: Edge;
 }
 
 // Weld coincident vertices across UV seams at EdgesGeometry's 4-place precision,
@@ -39,8 +40,11 @@ export const modelCreases = (source: BufferGeometry, angle: number) => {
     }
   }
 
-  // Keep paired keys to ignore duplicate edges in the same direction.
-  const edges = new Map<number, Edge | undefined>();
+  // Keep both directions in one bucket. Preserve insertion order separately
+  // for boundary lines, including edges crossing a UV seam.
+  // Odd capacity keeps the 32-step hash stride of grid edges distributed.
+  const buckets = new Array<Edge | undefined>(2 * count + 1);
+  const edges: Edge[] = [];
   const threshold = Math.cos(MathUtils.degToRad(angle));
   const points: number[] = [];
   const line = (from: number, to: number) => {
@@ -48,15 +52,22 @@ export const modelCreases = (source: BufferGeometry, angle: number) => {
     v.fromBufferAttribute(position, to).toArray(points, points.length);
   };
   const visit = (from: number, to: number, normal: Vector3) => {
-    const reverse = ids[to] * count + ids[from];
-    const adjacent = edges.get(reverse);
-    if (adjacent) {
-      if (normal.dot(adjacent.normal) <= threshold) { line(from, to); }
-      edges.set(reverse, undefined);
-    } else {
-      const key = ids[from] * count + ids[to];
-      if (!edges.has(key)) { edges.set(key, { from, to, normal }); }
+    const a = ids[from];
+    const b = ids[to];
+    const bucket = (31 * Math.min(a, b) + Math.max(a, b)) % buckets.length;
+    // Match the exact endpoints. Newest first, so an unpaired reverse
+    // takes precedence over an already paired edge on a non-manifold mesh.
+    for (let edge = buckets[bucket]; edge; edge = edge.next) {
+      if (ids[edge.from] == a && ids[edge.to] == b) { return; }
+      if (ids[edge.from] == b && ids[edge.to] == a && edge.normal) {
+        if (normal.dot(edge.normal) <= threshold) { line(from, to); }
+        edge.normal = undefined;
+        return;
+      }
     }
+    const edge = { from, to, normal, next: buckets[bucket] };
+    buckets[bucket] = edge;
+    edges.push(edge);
   };
   const triangle = new Triangle();
   const size = index?.count ?? position.count;
@@ -71,7 +82,7 @@ export const modelCreases = (source: BufferGeometry, angle: number) => {
     visit(b, c, normal);
     visit(c, a, normal);
   }
-  edges.forEach(edge => { if (edge) { line(edge.from, edge.to); } });
+  edges.forEach(edge => { if (edge.normal) { line(edge.from, edge.to); } });
   return new BufferGeometry().setAttribute(
     "position", new Float32BufferAttribute(points, 3));
 };

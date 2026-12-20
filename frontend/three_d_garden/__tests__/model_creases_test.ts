@@ -1,4 +1,6 @@
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute } from "three";
+import {
+  BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute,
+} from "three";
 import { modelCreases } from "../model_creases";
 
 describe("modelCreases()", () => {
@@ -42,6 +44,18 @@ describe("modelCreases()", () => {
       expect(edges.getX(i) == edges.getX(i + 1) ||
         edges.getY(i) == edges.getY(i + 1)).toBeTruthy();
     }
+  });
+
+  it("matches Three's crease and boundary order for shared edges", () => {
+    const faces = new BufferGeometry().setAttribute("position",
+      new Float32BufferAttribute([
+        0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1,
+      ], 3));
+    // Two pairs of faces meet at the same edge in opposite order.
+    faces.setIndex([0, 1, 2, 1, 0, 3, 1, 0, 4, 0, 1, 5]);
+    const expected = new EdgesGeometry(faces, 25);
+    expect(modelCreases(faces, 25).getAttribute("position").array)
+      .toEqual(expected.getAttribute("position").array);
   });
 
   it("draws repeated edges once", () => {
