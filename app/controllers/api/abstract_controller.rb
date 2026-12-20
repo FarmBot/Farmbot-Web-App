@@ -112,14 +112,6 @@ module Api
       page && per ? collection.page(page).per(per) : collection
     end
 
-    # Large lists with attribute-only serializers can skip association traversal.
-    def render_flat_collection(records)
-      rows = records.map do |record|
-        ActiveModel::Serializer.serializer_for(record).new(record).attributes
-      end
-      render json: rows.to_json
-    end
-
     def raw_json_action?
       %w[create update].include?(action_name)
     end

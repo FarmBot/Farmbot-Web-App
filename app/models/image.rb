@@ -82,19 +82,15 @@ class Image < ApplicationRecord
     !!self.attachment_file_size # This is a now-unused legacy field.
   end
 
-  def regular_image?
-    attachment && attachment.attached?
-  end
-
-  def regular_url
+  def regular_url(file = attachment)
     if bucket
-      "https://storage.googleapis.com/#{bucket}/#{attachment.key}"
+      "https://storage.googleapis.com/#{bucket}/#{file.key}"
     else
       Rails
         .application
         .routes
         .url_helpers
-        .rails_blob_url(attachment)
+        .rails_blob_url(file)
     end
   end
 
@@ -109,12 +105,12 @@ class Image < ApplicationRecord
     return ENV["GCS_KEY"].present? ? url.gsub("http://", "https://") : url
   end
 
-  def attachment_url(size = "x640")
+  def attachment_url(size = "x640", file: attachment.presence)
     # Detect legacy attachments by way of
     # superseded PaperClip-related field.
     # If it has an `attachment_file_size`,
     # it was made with paperclip.
-    return regular_url if regular_image?
+    return regular_url(file) if file
 
     return legacy_url(size) if legacy_image?
 
