@@ -252,8 +252,9 @@ describe("section controls", () => {
     ]);
     centerArrows.map(node => {
       expect(node.props.position).toEqual([0, 0, 0]);
-      expect(node.findByProps({ className: "cylinder" }).props.args)
-        .toEqual([10, 10, 190, 16]);
+      const shaft = node.findByProps({ className: "cylinder" });
+      expect(shaft.props.args).toEqual([0.5, 0.5, 1, 16]);
+      expect(shaft.props.scale).toEqual([20, 190, 20]);
       node.findAll(item => item.type == "div" && !!item.props.color)
         .map(material =>
           expect(material.props.color).toEqual("dodgerblue"));

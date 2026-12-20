@@ -1,4 +1,7 @@
 import React from "react";
+import {
+  createDragPreview, DragPreview, useDragPreview,
+} from "../controls/drag_preview";
 import { ToolType } from "farmbot/dist/resources/api_resources";
 import { Object3D } from "three";
 import { Config, PositionConfig } from "../config";
@@ -177,41 +180,18 @@ const addBotPositions = (
   positions.reduce((total, position) => total + position[2], 0),
 ];
 
-// A drag only changes the handles and target on its own axis.
-const createJogPreview = () => {
-  let preview: NativeJogDragPreview | undefined;
-  const listeners = new Set<() => void>();
-  const setPreview: NativeJogPreviewState["setPreview"] = update => {
-    const next = typeof update == "function" ? update(preview) : update;
-    if (next == preview) { return; }
-    preview = next;
-    listeners.forEach(listener => listener());
-  };
-  return {
-    getSnapshot: () => preview,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    setPreview,
-  };
-};
-
-type JogPreview = ReturnType<typeof createJogPreview>;
-
-const useJogPreview = (store: JogPreview) =>
-  React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+type JogPreview = DragPreview<NativeJogDragPreview>;
 
 const JogControls = ({ store, world, ...props }: NativeJogControlPairProps & {
   store: JogPreview;
   world: NativeJogPreviewState["world"];
 }) => <NativeJogControlPair {...props} previewState={{
-  preview: useJogPreview(store), setPreview: store.setPreview, world,
+  preview: useDragPreview(store), setPreview: store.setPreview, world,
 }} />;
 
 const JogTarget = ({ store, ...props }: Omit<NativeJogWorldPreviewProps,
   "preview"> & { store: JogPreview }) => {
-  const preview = useJogPreview(store);
+  const preview = useDragPreview(store);
   return preview && <NativeJogWorldPreview {...props} preview={preview} />;
 };
 
@@ -241,7 +221,9 @@ const EnabledBot = (props: FarmbotModelProps) => {
   const [jogSelection, setJogSelection] =
     React.useState<NativeJogSelection | undefined>();
   const [previews] = React.useState(() => ({
-    x: createJogPreview(), y: createJogPreview(), z: createJogPreview(),
+    x: createDragPreview<NativeJogDragPreview>(),
+    y: createDragPreview<NativeJogDragPreview>(),
+    z: createDragPreview<NativeJogDragPreview>(),
   }));
   const axisActionsAvailable = !!props.axisActions;
   const closeJogPopup = React.useCallback(() => {

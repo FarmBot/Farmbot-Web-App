@@ -1,4 +1,5 @@
 import React from "react";
+import * as labels from "../../../controls/control_label";
 import * as drei from "@react-three/drei";
 import { SPREAD_LEVELS } from "../../../garden/geometry_detail";
 import { clone } from "lodash";
@@ -308,6 +309,9 @@ describe("3D grid planting", () => {
   });
 
   it("places, sizes, edits, and saves a native grid", async () => {
+    const label = jest.spyOn(labels, "ControlLabel")
+      .mockImplementation(({ name, children, visible }) =>
+        visible === false ? <></> : <span {...{ name }}>{children}</span>);
     const create = jest.spyOn(gridActions, "createGrid");
     const props = fakeProps();
     const ref = React.createRef<GridPlantingController>();
@@ -396,7 +400,8 @@ describe("3D grid planting", () => {
     const spacingControl = container.querySelector(
       "[name='grid-spacing-x-control']");
     fireEvent.pointerOver(spacingControl as Element);
-    expect(screen.getByText("100mm")).toBeInTheDocument();
+    expect(screen.getByText("100mm"))
+      .toHaveAttribute("name", "grid-spacing-x-arrow-label");
     fireEvent.pointerOut(spacingControl as Element);
     expect(screen.queryByText("100mm")).not.toBeInTheDocument();
     const extentControl = container.querySelector(
@@ -469,6 +474,7 @@ describe("3D grid planting", () => {
       .toBeInTheDocument();
     expect(screen.getByText("(100, 200)")).toBeInTheDocument();
     unmount();
+    label.mockRestore();
   });
 
   it("places, sizes, colors, and saves a native point grid", async () => {

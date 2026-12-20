@@ -64,7 +64,8 @@ const Coordinate = (props: ControlLabelProps) => {
 };
 
 const LabelText = (props: ControlLabelProps) => {
-  if (Number.isSafeInteger(props.children)) {
+  if (Number.isSafeInteger(props.children) ||
+    (typeof props.children == "string" && /^-?\d+mm$/.test(props.children))) {
     return <Coordinate {...props} />;
   }
   const renderOptions = resolveControlRenderOptions(props);

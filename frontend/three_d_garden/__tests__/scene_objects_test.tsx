@@ -800,6 +800,20 @@ describe("scene object placement helpers", () => {
     unmountRenderer(wrapper);
   });
 
+  it("keeps the move handle raycastable for flat objects", () => {
+    location.pathname = Path.mock(Path.sceneObjects(1));
+    const wrapper = createRenderer(<SceneObjects
+      config={clone(INITIAL)}
+      sceneObjects={[fakeSceneObject({ id: 1, z_size: 0 })]}
+      activeFocus={""}
+      visible={true} />);
+    const outline = wrapper.root.find(node =>
+      node.type == Box && node.props.renderOrder == 999);
+    expect(outline.props.args).toEqual([100, 100, 0]);
+    expect(outline.props.scale).toBeUndefined();
+    unmountRenderer(wrapper);
+  });
+
   it("renders a yellow bottom edge for grounded selected objects", () => {
     location.pathname = Path.mock(Path.sceneObjects(1));
     const sceneObject = fakeSceneObject({
@@ -819,7 +833,8 @@ describe("scene object placement helpers", () => {
       node.type == Box
       && node.props.name == "scene-object-bottom-edge")[0];
 
-    expect(bottomEdge.props.args).toEqual([108, 208, 0]);
+    expect(bottomEdge.props.args).toEqual([1, 1, 0]);
+    expect(bottomEdge.props.scale).toEqual([108, 208, 1]);
     expect(bottomEdge.props.position).toEqual([0, 0, -146]);
     expect(bottomEdge.findAll(node =>
       node.type == MeshBasicMaterial
@@ -1287,6 +1302,11 @@ describe("scene object placement helpers", () => {
       wrapper, "scene-object-selection-marker-1");
     act(() => {
       draggedXMaxMarker.props.onPointerMove(event);
+    });
+    const outline = wrapper.root.find(node =>
+      node.type == Box && node.props.renderOrder == 999);
+    expect(outline.props.scale).toEqual([200, 100, 100]);
+    act(() => {
       draggedXMaxMarker.props.onPointerUp(event);
     });
 

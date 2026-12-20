@@ -1,4 +1,5 @@
 import React from "react";
+import { createDragPreview, useDragPreview } from "./controls/drag_preview";
 import { ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Box, Cone, Cylinder, Edges, Line, Sphere } from "@react-three/drei";
 import {
@@ -1827,10 +1828,13 @@ const SceneObjectMoveHandle = (props: SceneObjectMoveHandleProps) => {
     setInteractionLocked,
     onDragStateChange,
   } = props;
+  // Scale the outline without rebuilding its edges. Flat objects need
+  // non-singular transforms for raycasting.
+  const box = args.every(size => size > 0) ? { scale: args } : { args };
   const bottomEdgeSize: [number, number, number] = [
     args[0] + EDGE_LINE_WIDTH * 2,
     args[1] + EDGE_LINE_WIDTH * 2,
-    0,
+    1,
   ];
   const bottomEdgePosition: [number, number, number] = [
     0,
@@ -1897,32 +1901,33 @@ const SceneObjectMoveHandle = (props: SceneObjectMoveHandleProps) => {
       onPreviewEnd();
     }}
     onDragCancel={stopDragging}>
-    <Box args={args} renderOrder={999}>
+    <Box {...box} renderOrder={999}>
       <MeshBasicMaterial
         color={"white"}
         transparent={true}
         opacity={0}
         depthTest={false} />
       <Edges color={"white"} lineWidth={EDGE_LINE_WIDTH} />
-      {props.showBottomEdge &&
-        <Box
-          name={"scene-object-bottom-edge"}
-          args={bottomEdgeSize}
-          position={bottomEdgePosition}
-          renderOrder={1000}
-          raycast={noControlRaycast}>
-          <MeshBasicMaterial
-            color={"yellow"}
-            transparent={true}
-            opacity={0}
-            depthWrite={false}
-            toneMapped={false} />
-          <Edges
-            color={"yellow"}
-            lineWidth={EDGE_LINE_WIDTH}
-            toneMapped={false} />
-        </Box>}
     </Box>
+    {props.showBottomEdge &&
+      <Box
+        name={"scene-object-bottom-edge"}
+        args={[1, 1, 0]}
+        scale={bottomEdgeSize}
+        position={bottomEdgePosition}
+        renderOrder={1000}
+        raycast={noControlRaycast}>
+        <MeshBasicMaterial
+          color={"yellow"}
+          transparent={true}
+          opacity={0}
+          depthWrite={false}
+          toneMapped={false} />
+        <Edges
+          color={"yellow"}
+          lineWidth={EDGE_LINE_WIDTH}
+          toneMapped={false} />
+      </Box>}
   </ControlHandle>;
 };
 
@@ -2474,8 +2479,9 @@ export const SceneObjects = (props: SceneObjectsProps) => {
   const popupSceneObjectSelection = props.selection?.kind == "sceneObject"
     ? props.selection
     : undefined;
-  const [dragPreview, setDragPreview] =
-    React.useState<SceneObjectDragPreview>();
+  const [store] = React.useState(createDragPreview<SceneObjectDragPreview>);
+  const dragPreview = useDragPreview(store);
+  const { setPreview: setDragPreview } = store;
   const [bodyDragging, setBodyDragging] = React.useState<string>();
   const interactionLocked = React.useRef(false);
   const getInteractionLocked = React.useCallback(
