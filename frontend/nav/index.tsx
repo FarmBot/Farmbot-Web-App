@@ -326,21 +326,14 @@ const LiveCoordinates = () => {
   </>;
 };
 
-export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>> {
+export class RawNavBar extends React.Component<NavBarProps, NavBarState> {
   state: NavBarState = {
     mobileMenuOpen: false,
-    documentTitle: "",
   };
 
   componentDidMount = () => {
     const { device } = this.props;
     device && maybeSetTimezone(this.props.dispatch, device);
-  };
-
-  componentDidUpdate = () => {
-    if (this.state.documentTitle != document.title) {
-      this.setState({ documentTitle: document.title });
-    }
   };
 
   static contextType = NavigationContext;
@@ -356,8 +349,11 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   toggleMobileMenu = () =>
     this.setState({ mobileMenuOpen: !this.state.mobileMenuOpen });
 
-  closeMobileMenu = () =>
-    this.setState({ mobileMenuOpen: false });
+  closeMobileMenu = () => {
+    if (this.state.mobileMenuOpen) {
+      this.setState({ mobileMenuOpen: false });
+    }
+  };
 
   ReadOnlyStatus = () =>
     <ReadOnlyIcon locked={!!this.props.getConfigValue(

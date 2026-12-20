@@ -1,4 +1,6 @@
 let mockIsMobile = false;
+const originalPathname = location.pathname;
+const originalTitle = document.title;
 
 import React from "react";
 import { act, fireEvent } from "@testing-library/react";
@@ -106,6 +108,8 @@ describe("<NavBar />", () => {
     preloadDemoMovementActionsSpy.mockRestore();
     localStorage.removeItem("myBotIs");
     document.body.innerHTML = "";
+    location.pathname = originalPathname;
+    document.title = originalTitle;
   });
 
   const fakeProps = (): NavBarProps => ({
@@ -368,39 +372,29 @@ describe("<NavBar />", () => {
     });
   });
 
-  it("closes the mobile menu from a navigation link", () => {
-    const setStateSpy = jest.spyOn(
-      NavBar.prototype as unknown as { setState: jest.Mock },
-      "setState",
-    );
+  it("navigates from the desktop bar with the mobile menu closed", () => {
+    location.pathname = Path.mock(Path.weeds());
     const { container } = renderNavBar();
-    fireEvent.click(container.querySelector(
-      ".top-menu-container .nav-links a",
-    ) as Element);
-    expect(setStateSpy).toHaveBeenCalledWith({ mobileMenuOpen: false });
-    setStateSpy.mockRestore();
+    const plants = container.querySelector(
+      ".top-menu-container .nav-links img[title='Plants']");
+    fireEvent.click(plants!);
+    expect(mockNavigate).toHaveBeenCalledWith(Path.plants());
+    expect(document.querySelector(".mobile-menu.active")).toBeFalsy();
   });
 
-  it("updates document title", () => {
-    const setStateSpy = jest.spyOn(
-      NavBar.prototype as unknown as { setState: jest.Mock },
-      "setState",
-    );
+  it("shows the current panel in the document title", () => {
+    location.pathname = Path.mock(Path.plants());
     const p = fakeProps();
-    const mockStore = mockStoreForProps(p);
-    const { rerender } = renderWithContext(
-      <Provider store={mockStore}>
-        <NavBar {...p} />
-      </Provider>);
-    document.title = "new page";
+    const { rerender } = renderNavBar(p);
+    expect(document.title).toEqual("Farm designer: Plants - FarmBot");
+    location.pathname = Path.mock(Path.weeds());
     rerender(
       <NavigationContext.Provider value={mockNavigate}>
-        <Provider store={mockStore}>
+        <Provider store={mockStoreForProps(p)}>
           <NavBar {...p} />
         </Provider>
       </NavigationContext.Provider>);
-    expect(setStateSpy).toHaveBeenCalled();
-    setStateSpy.mockRestore();
+    expect(document.title).toEqual("Farm designer: Weeds - FarmBot");
   });
 
   it("displays connectivity saucer", () => {

@@ -31,6 +31,7 @@ export const getLinks = (): Panel[] => [
 
 export const NavLinks = (props: NavLinksProps) => {
   const active = getCurrentPanel(props.designer);
+  const [, refresh] = React.useReducer(n => n + 1, 0);
   const titles = PANEL_TITLE();
   // Ignore the other links the pointer crosses on the way to its target.
   const timer = React.useRef<number | undefined>(undefined);
@@ -76,7 +77,12 @@ export const NavLinks = (props: NavLinksProps) => {
           draggable={false}
           onClick={() => {
             clearGridPlanting(props.dispatch, props.designer);
-            props.dispatch(setPanelOpen(!isActive));
+            if (isActive || !props.designer.panelOpen) {
+              props.dispatch(setPanelOpen(!isActive));
+            } else {
+              // Link updates the URL before the new panel finishes loading.
+              refresh();
+            }
             props.close();
           }}>
           <NavIconAndText panel={panel} title={titles[panel]}

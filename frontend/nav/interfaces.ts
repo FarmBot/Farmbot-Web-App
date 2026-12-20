@@ -45,7 +45,6 @@ export interface NavBarProps {
 
 export interface NavBarState {
   mobileMenuOpen: boolean;
-  documentTitle: string;
 }
 
 export interface MobileMenuProps {
