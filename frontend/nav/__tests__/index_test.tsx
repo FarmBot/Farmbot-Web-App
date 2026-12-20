@@ -163,6 +163,29 @@ describe("<NavBar />", () => {
     expect(navStateEqual({ ...moved, app }, { ...initial, app })).toBe(false);
   });
 
+  it("tracks panel links, grid cancellation and time travel during hover", () => {
+    const state = fakeState();
+    const { resources } = state;
+    const { consumers } = resources;
+    const designer = consumers.farm_designer;
+    const matches = (edits: Partial<typeof designer>) => navStateEqual({
+      ...state,
+      resources: {
+        ...resources,
+        consumers: {
+          ...consumers,
+          farm_designer: { ...designer, hoveredPoint: "point", ...edits },
+        },
+      },
+    }, state);
+    expect(matches({})).toBe(true);
+    expect(matches({ panelOpen: !designer.panelOpen })).toBe(false);
+    expect(matches({ threeDTime: "12:34" })).toBe(false);
+    expect(matches({ gridPlanting: {
+      token: "a", gridId: "1", itemName: "Kale", defaultSpacing: 200,
+    } })).toBe(false);
+  });
+
   it("refreshes navigation when the lock changes", () => {
     const state = fakeState();
     const { hardware } = state.bot;

@@ -2333,6 +2333,24 @@ describe("<GardenModel />", () => {
     });
   });
 
+  it("keeps jog inputs stable on hover and updates them with the bot", () => {
+    restoreActualReactState();
+    const p = fakeProps();
+    p.bot = { ...fakeBot, stepSize: 25 };
+    const wrapper = createWrapper(p);
+    const actions = () => wrapper.root.findAll(node =>
+      !!node.props.axisActions)[0].props.axisActions;
+    const initial = actions();
+    expect(initial.stepSize).toEqual(25);
+    const layers = wrapper.root.findAll(node =>
+      typeof node.props.onPlantHoverChange == "function")[0];
+    actRenderer(() => layers.props.onPlantHoverChange(true));
+    expect(actions()).toBe(initial);
+    p.bot = { ...p.bot, stepSize: 50 };
+    actRenderer(() => wrapper.update(<GardenModel {...p} />));
+    expect(actions().stepSize).toEqual(50);
+  });
+
   it("handles FarmBot layer progress callbacks", () => {
     const wrapper = createWrapper(fakeProps());
     const progressNodes = wrapper.root.findAll(node =>
@@ -2557,6 +2575,38 @@ describe("<GardenModel />", () => {
     expect(child.raycast).toHaveBeenCalledTimes(debug ? 1 : 0);
     pointer.intersectObject(child);
     expect(child.raycast).toHaveBeenCalledTimes(debug ? 2 : 1);
+  });
+
+  it("picks plant icons directly and labels the hovered instance", () => {
+    restoreActualReactState();
+    location.pathname = Path.mock(Path.designer());
+    const p = fakeProps();
+    p.config.labelsOnHover = true;
+    p.addPlantProps = fakeAddPlantProps();
+    p.addPlantProps.getConfigValue = jest.fn(defaultLayerSetting);
+    const plant = fakePlant();
+    plant.body.name = "Garden beet";
+    p.threeDPlants = convertPlants(p.config, [plant]);
+    const wrapper = createWrapper(p);
+    const plants = wrapper.root.findAll(node => node.props.name == "plants")[0];
+    const group = new ThreeGroup();
+    group.raycast = plants.props.raycast;
+    const icon = new ThreeGroup();
+    icon.raycast = jest.fn();
+    group.add(icon);
+    const pointer = new Raycaster();
+    pointer.intersectObject(group);
+    pointer.intersectObject(icon);
+    expect(icon.raycast).toHaveBeenCalledTimes(1);
+    const instance = findPlantInstanceNodes(wrapper)[0];
+    expect(typeof instance.props.onPointerOver).toEqual("function");
+    const event = { intersections: [{ instanceId: 0, object: instance.props }] };
+    const label = () => wrapper.root.findAll(node =>
+      node.children.includes("Garden beet"));
+    actRenderer(() => plants.props.onPointerMove(event));
+    expect(label()).toHaveLength(1);
+    actRenderer(() => plants.props.onPointerLeave(event));
+    expect(label()).toHaveLength(0);
   });
 
   it("logs debug event", () => {

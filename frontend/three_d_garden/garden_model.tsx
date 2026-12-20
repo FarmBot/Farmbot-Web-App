@@ -1302,6 +1302,7 @@ const StaticGardenLayersBase = (props: StaticGardenLayersProps) => {
             </FocusVisibilityGroup>
           </SharedLabelMaterial>
           <FocusVisibilityGroup name={"plants"}
+            raycast={bubbleOnly}
             visible={true}
             keepMounted={true}
             onPointerEnter={plantsSelectable ? handlePlantPointerEnter : undefined}
@@ -1642,7 +1643,7 @@ interface OptionalFarmbotLayerProps
   visible: boolean;
 }
 
-const OptionalFarmbotLayer = (props: OptionalFarmbotLayerProps) => {
+const OptionalFarmbotLayer = React.memo((props: OptionalFarmbotLayerProps) => {
   const { visible, ...layerProps } = props;
   const [mounted, setMounted] = React.useState(visible);
 
@@ -1669,7 +1670,7 @@ const OptionalFarmbotLayer = (props: OptionalFarmbotLayerProps) => {
     {...layerProps}
     layerVisible={visible}
     onExitRest={handleExitRest} />;
-};
+});
 
 type SceneCursorValue = "grab" | "grabbing" | "pointer" | "crosshair";
 
@@ -3185,6 +3186,24 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   ]);
   const multiSelectModifier = useMultiSelectModifier();
 
+  const { bot, botOnline, arduinoBusy, firmwareSettings, movementState } = props;
+  const axisActions = React.useMemo(() =>
+    !objectSelectionMode && dispatch && firmwareSettings
+      ? {
+        arduinoBusy: !!arduinoBusy,
+        botPosition: bot?.hardware.location_data.position || currentBotLocation,
+        botOnline: !!botOnline,
+        dispatch,
+        firmwareSettings,
+        locked: !!bot?.hardware.informational_settings.locked,
+        movementState: movementState || EMPTY_MOVEMENT_STATE,
+        stepSize: bot?.stepSize,
+      }
+      : undefined, [
+    arduinoBusy, bot, botOnline, currentBotLocation, dispatch,
+    firmwareSettings, movementState, objectSelectionMode,
+  ]);
+
   const [hoveredPlant, setHoveredPlant] =
     React.useState<number | undefined>(undefined);
   const [hoveredObjectLabel, setHoveredObjectLabel] =
@@ -4484,24 +4503,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
             soilSurfaceTriangles={soilSurface.triangles} />}
         <OptionalFarmbotLayer
           activeFocus={props.activeFocus}
-          axisActions={!objectSelectionMode && dispatch &&
-            props.firmwareSettings
-            ? {
-              arduinoBusy: !!props.arduinoBusy,
-              botPosition: props.bot?.hardware.location_data.position ||
-                props.currentBotLocation || {
-                x: undefined,
-                y: undefined,
-                z: undefined,
-              },
-              botOnline: !!props.botOnline,
-              dispatch,
-              firmwareSettings: props.firmwareSettings,
-              locked: !!props.bot?.hardware.informational_settings.locked,
-              movementState: props.movementState || EMPTY_MOVEMENT_STATE,
-              stepSize: props.bot?.stepSize,
-            }
-            : undefined}
+          axisActions={axisActions}
           config={config}
           configPosition={props.configPosition}
           detailsReveal={detailsReveal}

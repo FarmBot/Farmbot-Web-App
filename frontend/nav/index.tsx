@@ -1,5 +1,5 @@
 import React from "react";
-import { connect, useSelector } from "react-redux";
+import { connect, shallowEqual, useSelector } from "react-redux";
 import { NavBarProps, NavBarState } from "./interfaces";
 import { EStopButton } from "./e_stop_btn";
 import { Popover } from "../ui";
@@ -135,9 +135,26 @@ const cachedBotWithoutConnectivity = (() => {
   };
 })();
 
+// Only panel links, grid cancellation and time travel read designer state.
+// Keep inventory hovers local to the list and garden.
+const sameNavResources = (next: Everything, prev: Everything) => {
+  const { index, loaded, consumers } = next.resources;
+  const before = prev.resources;
+  const designer = consumers.farm_designer;
+  const previous = before.consumers.farm_designer;
+  return designer !== previous &&
+    index === before.index && loaded === before.loaded &&
+    designer.panelOpen === previous.panelOpen &&
+    designer.gridPlanting === previous.gridPlanting &&
+    designer.threeDTime === previous.threeDTime &&
+    shallowEqual({ ...consumers, farm_designer: previous }, before.consumers) &&
+    shallowEqual({ ...next, resources: before }, prev);
+};
+
 // With controls closed, only the readout needs live coordinates.
 export const navStateEqual = (next: Everything, prev: Everything) =>
-  next === prev || (!next.app.popups.controls && equalExceptLocation(next, prev));
+  next === prev || sameNavResources(next, prev) ||
+  (!next.app.popups.controls && equalExceptLocation(next, prev));
 
 const navOptions = { areStatesEqual: navStateEqual };
 
