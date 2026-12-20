@@ -778,6 +778,14 @@ describe("resource reducer", () => {
     const key = joinKindAndId("Point", weed.body.id);
     expect(index.byKindAndId[key]).toEqual(weed.uuid);
     expect(selectAllPointGroups(index)[0].body.member_count).toEqual(1);
+
+    const removed = resourceReducer(added, {
+      type: Actions.BATCH_DESTROY_RESOURCE_OK, payload: [folder, draft, weed],
+    });
+    expect(removed.index.sequenceFolders.folders.folders).toEqual([]);
+    expect(removed.index.byKindAndId[key]).toBeUndefined();
+    expect(selectAllPointGroups(removed.index)[0].body.member_count).toEqual(0);
+    expect(selectAllPointGroups(index)[0].body.member_count).toEqual(1);
   });
 
   it("updates the folder tree while sharing unrelated resources", () => {

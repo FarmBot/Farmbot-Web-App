@@ -412,11 +412,13 @@ export const indexUpsert: IndexUpsert = (db, resources, strategy) => {
   after?.(db, strategy);
 };
 
-export function indexRemove(db: ResourceIndex, resource: TaggedResource) {
-  downs.map(callback => arrayWrap(resource).map(r => callback(r, db)));
-  // Finalize indexing (if needed)
-  const after = AFTER_HOOKS[resource.kind];
-  after?.(db, "ongoing");
+export function indexRemove(
+  db: ResourceIndex, input: TaggedResource | TaggedResource[]) {
+  const resources = arrayWrap(input);
+  resources.forEach(resource => downs.forEach(down => down(resource, db)));
+  // Rebuild derived indexes once per kind, against the final set of resources.
+  const kinds = new Set(resources.map(resource => resource.kind));
+  kinds.forEach(kind => AFTER_HOOKS[kind]?.(db, "ongoing"));
 }
 
 export interface PointDeletion {

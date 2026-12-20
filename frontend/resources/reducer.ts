@@ -291,10 +291,8 @@ export const resourceReducer =
       return s;
     })
     .add<TaggedResource[]>(Actions.BATCH_DESTROY_RESOURCE_OK, (s, { payload }) => {
-      payload.map(p => {
-        indexRemove(s.index, p);
-        folderIndexer(p, s.index);
-      });
+      indexRemove(s.index, payload);
+      payload.forEach(p => folderIndexer(p, s.index));
       return s;
     })
     .add<GeneralizedError>(Actions._RESOURCE_NO, (s, { payload }) => {

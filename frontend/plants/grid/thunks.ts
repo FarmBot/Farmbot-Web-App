@@ -40,10 +40,9 @@ export function stashGrid(gridId: string, resourceUuids?: string[]) {
   return function (dispatch: Function, getState: GetState) {
     const plants = findGridResources(
       getState().resources.index, gridId, resourceUuids);
-    dispatch({
-      type: Actions.BATCH_DESTROY_RESOURCE_OK,
-      payload: plants,
-    });
+    if (plants.length) {
+      dispatch({ type: Actions.BATCH_DESTROY_RESOURCE_OK, payload: plants });
+    }
     return Promise.all([]);
   };
 }

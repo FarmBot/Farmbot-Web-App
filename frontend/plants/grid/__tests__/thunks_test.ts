@@ -61,6 +61,15 @@ describe("saveGrid", () => {
 });
 
 describe("stashGrid", () => {
+  it("completes without a deletion when the preview is empty", async () => {
+    const { stashGrid } = jest.requireActual("../thunks");
+    const state = fakeState();
+    state.resources = buildResourceIndex([PLANT]);
+    const dispatch = jest.fn();
+    await stashGrid(GRID_ID, [])(dispatch, () => state);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("removes grids that the user doesn't want", () => {
     const { stashGrid } = jest.requireActual("../thunks");
     const thunk = stashGrid(GRID_ID);
