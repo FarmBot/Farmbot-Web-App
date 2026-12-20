@@ -19,6 +19,18 @@ module Api
       render json: ""
     end
 
+    def destroy_selected
+      ids = raw_json[:ids] if raw_json.is_a?(Hash)
+      unless ids.is_a?(Array) && ids.size.between?(1, Device::DEFAULT_MAX_SENSOR_READINGS) &&
+             ids.all? { |id| id.is_a?(Integer) && id.positive? }
+        return sorry("Provide a list of sensor reading IDs.")
+      end
+
+      # The retention job may have trimmed some IDs since the panel opened.
+      SensorReading.transaction { readings.where(id: ids).lock.each(&:destroy!) }
+      render json: ""
+    end
+
     private
 
     def clean_old

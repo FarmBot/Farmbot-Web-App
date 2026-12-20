@@ -108,6 +108,42 @@ describe Api::SensorReadingsController do
       expect(before).to be > SensorReading.count
     end
 
+    it "deletes just the selected readings and syncs each removal" do
+      sign_in user
+      a, b, other = FactoryBot.create_list(:sensor_reading, 3, device: user.device)
+      allow(AutoSyncJob).to receive(:perform_later)
+      delete :destroy_selected, body: { ids: [a.id, b.id, a.id] }.to_json
+
+      expect(response.status).to eq(200)
+      expect(user.device.sensor_readings.pluck(:id)).to eq([other.id])
+      [a, b].each do |selected|
+        expect(AutoSyncJob).to have_received(:perform_later)
+          .with(anything, user.device.id, selected.chan_name, anything).once
+      end
+    end
+
+    it "ignores trimmed readings and excludes other devices" do
+      sign_in user
+      other = FactoryBot.create(:sensor_reading)
+      trimmed = FactoryBot.create(:sensor_reading, device: user.device)
+      ids = [reading.id, other.id, trimmed.id]
+      trimmed.delete
+      delete :destroy_selected, body: { ids: ids }.to_json
+      expect(response.status).to eq(200)
+      expect(SensorReading.where(id: ids).pluck(:id)).to eq([other.id])
+    end
+
+    it "requires a bounded list of positive reading IDs" do
+      sign_in user
+      id = reading.id
+      [[], {}, { ids: [] }, { ids: [id, 0] }, { ids: ["#{id}x"] },
+       { ids: [id] * (Device::DEFAULT_MAX_SENSOR_READINGS + 1) }].each do |body|
+        delete :destroy_selected, body: body.to_json
+        expect(response.status).to eq(422)
+      end
+      expect(SensorReading.exists?(id)).to be(true)
+    end
+
     it "requires logged in user" do
       post :create, body: {}.to_json
       expect(response.status).to eq(401)

@@ -6,7 +6,7 @@ import { xyzTableEntry } from "../../logs/components/logs_table";
 import { formatTime } from "../../util";
 import { chunk, isUndefined, round } from "lodash";
 import { useInventoryPage } from "../../farm_designer/inventory_list";
-import { destroy } from "../../api/crud";
+import { deleteReadings } from "../../api/delete_readings";
 
 enum TableColWidth {
   sensor = 120,
@@ -86,7 +86,7 @@ export const TableRow = React.memo((props: TableRowProps) => {
     <td style={{ width: `${TableColWidth.bin}px` }}>
       <i className={"fa fa-trash fb-icon-button invert"}
         title={t("Delete reading")}
-        onClick={() => props.dispatch(destroy(uuid))} />
+        onClick={() => props.dispatch(deleteReadings([sensorReading]))} />
     </td>
   </tr>;
 });

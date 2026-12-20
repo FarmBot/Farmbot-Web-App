@@ -2,26 +2,13 @@ import React from "react";
 import { render, act, fireEvent } from "@testing-library/react";
 import moment from "moment";
 import { range } from "lodash";
+import * as readings from "../../../api/delete_readings";
 import { SensorReadings } from "../sensor_readings";
 import { SensorReadingsProps } from "../interfaces";
 import {
   fakeSensorReading, fakeSensor,
 } from "../../../__test_support__/fake_state/resources";
 import { fakeTimeSettings } from "../../../__test_support__/fake_time_settings";
-import { destroy } from "../../../api/crud";
-import * as crud from "../../../api/crud";
-import { busy } from "../../../toast/toast";
-
-let destroySpy: jest.SpyInstance;
-
-beforeEach(() => {
-  destroySpy = jest.spyOn(crud, "destroy")
-    .mockImplementation(jest.fn());
-});
-
-afterEach(() => {
-  destroySpy.mockRestore();
-});
 
 describe("<SensorReadings />", () => {
   const fakeProps = (): SensorReadingsProps => ({
@@ -184,34 +171,28 @@ describe("<SensorReadings />", () => {
     const { container, getByTitle } = render(<SensorReadings {...p} />);
     fireEvent.click(container.querySelector("input[type=checkbox]")!);
     expect(container.querySelectorAll("#previous circle")).toHaveLength(1);
-    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+    const remove = jest.spyOn(readings, "deleteReadings");
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(getByTitle("delete selected"));
     expect(confirm).toHaveBeenCalledWith("Delete 30 sensor readings?");
+    expect(remove).toHaveBeenCalledWith(p.sensorReadings.slice(1));
+    remove.mockRestore();
     confirm.mockRestore();
   });
 
-  it("deletes selected readings", () => {
-    jest.useFakeTimers();
-    window.confirm = () => true;
-    const p = fakeProps();
-    const { ref } = renderWithRef(p);
-    const reading = fakeSensorReading();
-    reading.uuid = "uuid0";
-    ref.current?.deleteSelected([reading])();
-    jest.runAllTimers();
-    expect(destroy).toHaveBeenCalledWith("uuid0");
-    expect(busy).toHaveBeenCalledWith("Deleting 1 sensor readings...");
+  it("disables delete for an empty period", () => {
+    const { getByTitle } = render(<SensorReadings {...fakeProps()}
+      sensorReadings={[]} />);
+    expect(getByTitle("delete selected")).toBeDisabled();
   });
 
-  it("doesn't delete selected readings", () => {
-    jest.useFakeTimers();
-    window.confirm = () => false;
+  it.each([true, false])("handles deletion confirmation %s", accepted => {
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(accepted);
     const p = fakeProps();
-    const { ref } = renderWithRef(p);
-    const reading = fakeSensorReading();
-    reading.uuid = "uuid0";
-    ref.current?.deleteSelected([reading])();
-    jest.runAllTimers();
-    expect(destroy).not.toHaveBeenCalled();
+    const { getByTitle } = render(<SensorReadings {...p} />);
+    fireEvent.click(getByTitle("delete selected"));
+    expect(confirm).toHaveBeenCalledWith("Delete 1 sensor readings?");
+    expect(p.dispatch).toHaveBeenCalledTimes(accepted ? 1 : 0);
+    confirm.mockRestore();
   });
 });

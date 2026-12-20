@@ -5,7 +5,9 @@ import { destroyOK } from "../resources/actions";
 import { DeleteMqttData, MqttDataResult, UpdateMqttData } from "./interfaces";
 import { TaggedResource } from "farmbot";
 import type { GridItem } from "../resources/interfaces";
-import { pendingGridSaves, pendingPointDeletes } from "./data_consistency";
+import {
+  pendingGridSaves, pendingPointDeletes, pendingReadingDeletes,
+} from "./data_consistency";
 
 // A grid stays out of the editable index until all its writes settle.
 const collectGridChange = (
@@ -42,7 +44,9 @@ export function handleInbound(dispatch: Function,
     case "UPDATE":
       return handleCreateOrUpdate(dispatch, getState, data);
     case "DELETE":
-      const batch = data.kind == "Point" && pendingPointDeletes.get(data.id);
+      const batch = data.kind == "Point"
+        ? pendingPointDeletes.get(data.id)
+        : data.kind == "SensorReading" && pendingReadingDeletes.get(data.id);
       if (batch) {
         batch.add(data.id);
         return;

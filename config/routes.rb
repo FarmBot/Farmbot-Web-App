@@ -48,6 +48,7 @@ FarmBot::Application.routes.draw do
     }.to_a.map { |(name, only)| resource name, only: only }
     get "/corpus" => "corpuses#show", as: :api_corpus
     get "/releases" => "releases#show", as: :releases
+    delete "/sensor_readings" => "sensor_readings#destroy_selected"
 
     resources(:points, except: []) do
       post :search, on: :collection

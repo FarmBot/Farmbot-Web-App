@@ -7,19 +7,7 @@ import {
   fakeSensorReading, fakeSensor,
 } from "../../../__test_support__/fake_state/resources";
 import { fakeTimeSettings } from "../../../__test_support__/fake_time_settings";
-import { destroy } from "../../../api/crud";
-import * as crud from "../../../api/crud";
-
-let destroySpy: jest.SpyInstance;
-
-beforeEach(() => {
-  destroySpy = jest.spyOn(crud, "destroy")
-    .mockImplementation(jest.fn());
-});
-
-afterEach(() => {
-  destroySpy.mockRestore();
-});
+import * as readings from "../../../api/delete_readings";
 
 describe("<SensorReadingsTable />", () => {
   const fakeProps = (sr = fakeSensorReading()): SensorReadingsTableProps => ({
@@ -146,7 +134,9 @@ describe("<SensorReadingsTable />", () => {
     const rows = container.querySelectorAll("tr");
     const row = rows.item(rows.length - 1);
     expect(row.classList.contains("selected")).toEqual(true);
+    const remove = jest.spyOn(readings, "deleteReadings");
     fireEvent.click(container.querySelector(".fa-trash") as Element);
-    expect(destroy).toHaveBeenCalledWith(sr.uuid);
+    expect(remove).toHaveBeenCalledWith([sr]);
+    remove.mockRestore();
   });
 });

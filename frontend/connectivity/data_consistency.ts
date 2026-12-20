@@ -4,9 +4,10 @@ import { store } from "../redux/store";
 import { Actions } from "../constants";
 import { set } from "lodash";
 
-// A point's MQTT delete can arrive before its bulk HTTP request finishes.
+// An MQTT delete can arrive before its bulk HTTP request finishes.
 // Collect both confirmations in the same set, then update the garden once.
 export const pendingPointDeletes = new Map<number, Set<number>>();
+export const pendingReadingDeletes = new Map<number, Set<number>>();
 
 // Collect early grid creation echoes until the grid is indexed together.
 export interface GridWrite {

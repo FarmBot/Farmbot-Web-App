@@ -16,8 +16,7 @@ import { AxisInputBoxGroupState } from "../../controls/interfaces";
 import { SensorReadingsPlot } from "./graph";
 import { Position } from "@blueprintjs/core";
 import { AddSensorReadingMenu } from "./add_reading";
-import { destroy } from "../../api/crud";
-import { busy } from "../../toast/toast";
+import { deleteReadings } from "../../api/delete_readings";
 
 export class SensorReadings
   extends React.PureComponent<SensorReadingsProps, SensorReadingsState> {
@@ -54,10 +53,7 @@ export class SensorReadings
     if (!confirm(t("Delete {{count}} sensor readings?", {
       count: readings.length,
     }))) { return; }
-    busy(t("Deleting {{count}} sensor readings...", { count: readings.length }));
-    readings.map((reading, index) => {
-      setTimeout(() => this.props.dispatch(destroy(reading.uuid)), index * 250);
-    });
+    this.props.dispatch(deleteReadings(readings));
   };
 
   toggleAddReadingMenu = () => {
@@ -82,6 +78,7 @@ export class SensorReadings
         <div className="row">
           <button className={"fb-button red"}
             title={t("delete selected")}
+            disabled={!readingsForPeriod("current").length}
             onClick={this.deleteSelected(readingsForPeriod("current"))}>
             {t("delete selected")}
           </button>
