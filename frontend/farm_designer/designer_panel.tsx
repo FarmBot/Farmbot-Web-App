@@ -2,6 +2,7 @@ import React from "react";
 import { useNavigate } from "react-router";
 import { last, trim } from "lodash";
 import { Link } from "../link";
+import { panelSlide } from "./panel_navigation";
 import { Panel, TAB_COLOR, PanelColor } from "./panel_header";
 import { t } from "../i18next_wrapper";
 import { ErrorBoundary } from "../error_boundary";
@@ -24,13 +25,8 @@ const animatePanel: React.RefCallback<HTMLDivElement> = panel => {
   if (!panel || !viewport?.classList.contains("farm-designer-panels")) { return; }
   const visibleHeight = () => Math.min(panel.offsetHeight, viewport.clientHeight);
   const from = panelHeights.get(viewport);
-  // Reopening can interrupt a close before the outgoing panel unmounts.
-  const opening = !from || viewport.getAnimations().some(a =>
-    (a as CSSAnimation).animationName == "panel-show" && a.playState == "running");
   let target = viewport;
-  if (opening) {
-    panel.dataset.opening = "true";
-  } else {
+  if (from && !panelSlide(viewport)) {
     const to = visibleHeight();
     if (to && from != to) {
       // Grow the scroll viewport, but shrink the panel with its background.
@@ -43,10 +39,13 @@ const animatePanel: React.RefCallback<HTMLDivElement> = panel => {
   return () => {
     if (viewport.hasAttribute("inert")) {
       panelHeights.delete(viewport);
+      viewport.style.removeProperty("--panel-start-opacity");
     } else {
       panelHeights.set(viewport, visibleHeight());
+      // A new route can replace the panel partway through a fade.
+      viewport.style.setProperty("--panel-start-opacity",
+        getComputedStyle(panel).opacity);
     }
-    delete panel.dataset.opening;
     delete target.dataset.resizing;
     target.style.removeProperty("--panel-from");
     target.style.removeProperty("--panel-to");

@@ -5,6 +5,9 @@ let closing: { key?: string } | undefined;
 // End map editing immediately, even while the outgoing editor still needs its URL.
 export const isClosingPanel = () => !!closing && closing.key == history.state?.key;
 
+export const panelSlide = (panel: Element) => panel.getAnimations()
+  .find(a => (a as CSSTransition).transitionProperty == "transform");
+
 export const navigateToMap = (
   navigate: (path: string) => void | Promise<void>,
 ) => {
@@ -23,10 +26,9 @@ export const navigateToMap = (
       void navigate(Path.designer());
     }
   };
-  // Wait for the panel-close action to apply the CSS animation.
+  // Wait for the panel-close action to start the transition.
   requestAnimationFrame(() => {
-    const slide = panel.getAnimations()
-      .find(a => (a as CSSAnimation).animationName == "panel-hide");
+    const slide = panelSlide(panel);
     if (slide) {
       void slide.finished.then(finish, finish);
     } else {

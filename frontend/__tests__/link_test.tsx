@@ -47,8 +47,8 @@ describe("closing a designer panel", () => {
     const panel = container.firstElementChild as HTMLElement;
     const slide = Promise.withResolvers<Animation>();
     const animation = {
-      animationName: "panel-hide", finished: slide.promise,
-    } as CSSAnimation;
+      transitionProperty: "transform", finished: slide.promise,
+    } as CSSTransition;
     const animations = jest.spyOn(panel, "getAnimations")
       .mockReturnValue([animation]);
     jest.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
@@ -91,9 +91,11 @@ describe("closing a designer panel", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("navigates immediately without a closing animation", () => {
+  it("navigates immediately when only panel height is transitioning", () => {
     const { close, animations } = setup();
-    animations.mockReturnValue([]);
+    animations.mockReturnValue([
+      { transitionProperty: "max-height" } as CSSTransition,
+    ]);
     close();
     expect(mockNavigate).toHaveBeenCalledWith(Path.designer());
   });

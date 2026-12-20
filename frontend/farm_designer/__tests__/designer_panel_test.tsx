@@ -66,11 +66,13 @@ describe("<DesignerPanel />", () => {
 
   it("animates between visible panel heights across navigations", () => {
     const { viewport, panel, rerender } = setupPanels();
-    expect(viewport.querySelector("[data-opening]")).toBeTruthy();
+    const opacity = () => viewport.style.getPropertyValue("--panel-start-opacity");
+    expect(opacity()).toEqual("");
+    (viewport.firstElementChild as HTMLElement).style.opacity = "1";
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
     rerender(panel("details", 300));
     const details = viewport.querySelector<HTMLElement>(".panel-container")!;
-    expect(details.dataset.opening).toBeUndefined();
+    expect(opacity()).toEqual("1");
     expect(details.style.getPropertyValue("--panel-from")).toEqual("600px");
     expect(details.style.getPropertyValue("--panel-to")).toEqual("300px");
 
@@ -78,31 +80,33 @@ describe("<DesignerPanel />", () => {
     expect(viewport.style.getPropertyValue("--panel-from")).toEqual("300px");
     expect(viewport.style.getPropertyValue("--panel-to")).toEqual("600px");
     rerender(panel("weeds", 50000));
-    expect(viewport.querySelector("[data-opening]")).toBeNull();
     expect(viewport.dataset.resizing).toBeUndefined();
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
   });
 
   it("opens at the target height after the previous panel closed", () => {
     const { viewport, panel, rerender } = setupPanels();
+    (viewport.firstElementChild as HTMLElement).style.opacity = "1";
+    rerender(panel("details", 300));
     viewport.setAttribute("inert", "");
     rerender(<></>);
     viewport.removeAttribute("inert");
     rerender(panel("curves", 250));
-    expect(viewport.querySelector("[data-opening]")).toBeTruthy();
+    expect(viewport.style.getPropertyValue("--panel-start-opacity")).toEqual("");
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
     rerender(panel("plants", 40000));
     expect(viewport.style.getPropertyValue("--panel-from")).toEqual("250px");
   });
 
-  it("opens at the target height when switching during a slide", () => {
+  it("continues the fade at the target height when switching mid-slide", () => {
     const { viewport, panel, rerender } = setupPanels();
     rerender(panel("curves", 250));
+    (viewport.firstElementChild as HTMLElement).style.opacity = "0.4";
     jest.spyOn(viewport, "getAnimations").mockReturnValue([
-      { animationName: "panel-show", playState: "running" } as CSSAnimation,
+      { transitionProperty: "transform" } as CSSTransition,
     ]);
     rerender(panel("plants", 40000));
-    expect(viewport.querySelector("[data-opening]")).toBeTruthy();
+    expect(viewport.style.getPropertyValue("--panel-start-opacity")).toEqual("0.4");
     expect(viewport.dataset.resizing).toBeUndefined();
   });
 

@@ -93,26 +93,29 @@
 }
 
 .farm-designer-panels {
+  $hidden: translateX(calc(-100% - var(--panel-horizontal-margin)));
+
   bottom: 0;
   z-index: 5;
   pointer-events: none;
+  transform: translateX(0);
+  transition: transform var(--panel-duration) ease;
 
-  // Wait for the lazy route before starting the slide.
-  &:not(:empty) {
-    animation: panel-show var(--panel-duration) ease forwards,
-    var(--panel-resize, none);
-  }
-
-  // Fade the blurred surface itself so the wrapper doesn't block its backdrop.
-  &:not([inert]) .panel-container[data-opening] {
-    animation: panel-fade-in var(--panel-duration) ease;
-  }
-  &.panel-closed-mobile,
-  &.panel-closed {
-    animation: panel-hide var(--panel-duration) ease forwards,
-    var(--panel-resize, none);
+  // Wait for the lazy route, then slide from the current position.
+  &:empty,
+  &[inert] {
+    transform: $hidden;
     .panel-container {
       opacity: 0;
+    }
+  }
+
+  @starting-style {
+    transform: $hidden;
+
+    // Fade the blurred surface itself to preserve its backdrop.
+    .panel-container {
+      opacity: var(--panel-start-opacity, 0);
     }
   }
 
@@ -159,9 +162,10 @@
 @media (prefers-reduced-motion: no-preference) {
   @media screen and (max-width: $mobile_max_width) {
     .farm-designer-panels {
-      transition: max-height var(--panel-duration) ease;
+      transition-property: transform, max-height;
       &.panel-closed-mobile {
-        transition: max-height 0s var(--panel-duration);
+        transition-duration: var(--panel-duration), 0s;
+        transition-delay: 0s, var(--panel-duration);
       }
       &:empty {
         max-height: none;
@@ -169,7 +173,7 @@
     }
   }
   .farm-designer-panels[data-resizing] {
-    --panel-resize: panel-resize var(--panel-duration) ease;
+    animation: panel-resize var(--panel-duration) ease;
   }
   .farm-designer-panels .panel-container[data-resizing] {
     animation: panel-shrink var(--panel-duration) ease;
