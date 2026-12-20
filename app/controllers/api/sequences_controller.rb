@@ -36,7 +36,7 @@ module Api
     def update
       mutate Sequences::Update.run(sequence_params,
                                    device: current_device,
-                                   sequence: sequence)
+                                   sequence: sequence_for_write)
     end
 
     def destroy
@@ -73,7 +73,7 @@ module Api
     # post /sequences/:id/upgrade/:sequence_version_id
     def upgrade
       mutate Sequences::Upgrade.run(sequence_version: sequence_version,
-                                    sequence: sequence,
+                                    sequence: sequence_for_write,
                                     device: current_device)
     end
 
@@ -81,6 +81,10 @@ module Api
 
     def sequence_version
       @sequence_version ||= SequenceVersion.find(params.expect(:sequence_version_id))
+    end
+
+    def sequence_for_write
+      current_device.sequences.find(params.expect(:id))
     end
 
     def sequence_params

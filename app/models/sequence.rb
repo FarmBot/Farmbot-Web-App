@@ -20,8 +20,8 @@ class Sequence < ApplicationRecord
   has_one :sequence_usage_report
   has_many :farm_events, as: :executable
   has_many :regimen_items
-  has_many :primary_nodes, dependent: :destroy
-  has_many :edge_nodes, dependent: :destroy
+  has_many :primary_nodes, dependent: :delete_all
+  has_many :edge_nodes, dependent: :delete_all
   has_one :sequence_publication, foreign_key: :author_sequence_id
   belongs_to :sequence_version, optional: true
 
@@ -33,22 +33,15 @@ class Sequence < ApplicationRecord
 
   # http://stackoverflow.com/a/5127684/1064917
   before_validation :set_defaults
-  around_destroy :delete_nodes_too
 
   def set_defaults
     self.color ||= "gray"
   end
 
-  def delete_nodes_too
-    Sequence.transaction do
-      PrimaryNode.transaction do
-        EdgeNode.transaction do
-          PrimaryNode.where(sequence_id: self.id).destroy_all
-          EdgeNode.where(sequence_id: self.id).destroy_all
-          yield
-        end
-      end
-    end
+  # Nodes are internal to the sequence. Only the full sequence is synced.
+  def clear_nodes
+    edge_nodes.delete_all
+    primary_nodes.delete_all
   end
 
   def self.if_still_using(pin)

@@ -46,14 +46,14 @@ module Sequences
     end
 
     def execute
-      Sequence.auto_sync_debounce do
-        ActiveRecord::Base.transaction do
+      sequence.with_lock do
+        Sequence.auto_sync_debounce do
           sequence.update!(inputs.except(*EXCLUDE).merge(folder_stuff))
           CeleryScript::StoreCelery.run!(sequence: sequence,
                                          args: args,
                                          body: body)
+          sequence
         end
-        sequence
       end
       Sequences::Show.run!(sequence: sequence, args: args, body: body)
     end
