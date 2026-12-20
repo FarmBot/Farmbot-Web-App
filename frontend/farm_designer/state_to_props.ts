@@ -119,6 +119,12 @@ const getInventory = (index: RestResources["index"]) => ({
   getConfigValue: selectGetConfigValue(index),
 });
 
+export const getPlantInventory = (resources: RestResources) => ({
+  ...getInventory(resources.index),
+  plants: getPlants(resources),
+  plantPointerCount: selectPlants(resources.index).length,
+});
+
 export const getWeedInventory = (index: RestResources["index"]) => ({
   ...getInventory(index),
   weeds: selectWeedPointers(index),

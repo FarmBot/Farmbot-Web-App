@@ -8,7 +8,7 @@ import { BooleanSetting, NumericSetting } from "../../session_keys";
 import * as crud from "../../api/crud";
 import * as getters from "../../resources/getters";
 import { fakeState } from "../../__test_support__/fake_state";
-import { TaggedWebAppConfig } from "farmbot";
+import { SpecialStatus, TaggedWebAppConfig } from "farmbot";
 
 let getWebAppConfigSpy: jest.SpyInstance;
 let editSpy: jest.SpyInstance;
@@ -61,6 +61,29 @@ describe("getWebAppConfigValue()", () => {
 });
 
 describe("setWebAppConfigValue()", () => {
+  it("leaves already saved settings alone", () => {
+    const dispatch = jest.fn();
+    const { zoom_level, show_plants } = mockConfig.body;
+    setWebAppConfigValue(NumericSetting.zoom_level, zoom_level)(dispatch, fakeState);
+    setWebAppConfigValue(BooleanSetting.show_plants, show_plants)(
+      dispatch, fakeState);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("saves explicit clears when the local value is missing", () => {
+    Reflect.deleteProperty(mockConfig.body, NumericSetting.zoom_level);
+    setWebAppConfigValue(NumericSetting.zoom_level, undefined)(jest.fn(), fakeState);
+    expect(crud.edit).toHaveBeenCalledWith(mockConfig, { zoom_level: undefined });
+    expect(crud.save).toHaveBeenCalledWith(mockConfig.uuid);
+  });
+
+  it("retries unsaved settings even when the local value matches", () => {
+    mockConfig.specialStatus = SpecialStatus.DIRTY;
+    setWebAppConfigValue(NumericSetting.fun_log, mockConfig.body.fun_log)(
+      jest.fn(), fakeState);
+    expect(crud.save).toHaveBeenCalledWith(mockConfig.uuid);
+  });
+
   it("sets a numeric setting value", () => {
     setWebAppConfigValue(NumericSetting.fun_log, 2)(jest.fn(), fakeState);
     expect(crud.edit).toHaveBeenCalledWith(mockConfig, { fun_log: 2 });

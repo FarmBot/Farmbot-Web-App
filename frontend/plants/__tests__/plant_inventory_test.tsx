@@ -347,9 +347,15 @@ describe("mapStateToProps()", () => {
     const state = fakeState();
     const webAppConfig = fakeWebAppConfig();
     webAppConfig.body.show_plants = false;
-    state.resources = buildResourceIndex([webAppConfig]);
+    const plant = fakePlant();
+    const group = fakePointGroup();
+    state.resources = buildResourceIndex([webAppConfig, plant, group]);
     state.resources.consumers.farm_designer.hoveredPlantListItem = "uuid";
     const result = mapStateToProps(state);
+    expect(result.plantPointerCount).toEqual(1);
+    expect(result.plants).toEqual([plant]);
+    expect(result.allPoints).toEqual([plant]);
+    expect(result.groups.map(item => item.uuid)).toEqual([group.uuid]);
     expect(result.hoveredPlantListItem).toEqual("uuid");
     expect(result.getConfigValue("show_plants")).toEqual(false);
   });

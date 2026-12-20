@@ -4,7 +4,7 @@ import { createStore } from "redux";
 import {
   getDefaultAxisLength, getGridSize, RawFarmDesigner as FarmDesigner,
 } from "../index";
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { FarmDesignerProps, GardenMapProps } from "../interfaces";
 import { bot } from "../../__test_support__/fake_state/bot";
 import {
@@ -219,18 +219,21 @@ describe("<FarmDesigner />", () => {
     expect(container.innerHTML).not.toContain("three-d-garden");
   });
 
-  it("toggles setting", () => {
+  it("saves only the changed layer when toggling plants", () => {
     const p = fakeProps();
     const state = fakeState();
     const dispatch = jest.fn();
-    state.resources = buildResourceIndex([fakeWebAppConfig()]);
+    const config = fakeWebAppConfig();
+    config.body.show_plants = true;
+    state.resources = buildResourceIndex([config]);
+    p.getConfigValue = configActions.getWebAppConfigValue(() => state);
     p.dispatch = jest.fn(x => x(dispatch, () => state));
     const ref = React.createRef<FarmDesigner>();
     render(<FarmDesigner {...p} ref={ref} />);
-    ref.current?.toggle(BooleanSetting.show_plants)();
-    expect(editSpy).toHaveBeenCalledWith(expect.any(Object), {
-      bot_origin_quadrant: 2
-    });
+    expect(editSpy).not.toHaveBeenCalled();
+    act(() => ref.current?.toggle(BooleanSetting.show_plants)());
+    expect(editSpy).toHaveBeenCalledTimes(1);
+    expect(editSpy).toHaveBeenCalledWith(config, { show_plants: false });
   });
 
   it("initializes setting", () => {

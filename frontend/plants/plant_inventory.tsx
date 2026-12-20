@@ -4,7 +4,7 @@ import { connect } from "react-redux";
 import { PlantInventoryItem } from "./plant_inventory_item";
 import { Everything, PlantsPanelState } from "../interfaces";
 import { Panel } from "../farm_designer/panel_header";
-import { getPlants } from "../farm_designer/state_to_props";
+import { getPlantInventory } from "../farm_designer/state_to_props";
 import { TaggedPlant } from "../farm_designer/map/interfaces";
 import {
   EmptyStateWrapper, EmptyStateGraphic,
@@ -17,10 +17,7 @@ import {
 import { t } from "../i18next_wrapper";
 import { SearchField } from "../ui/search_field";
 import {
-  selectAllActivePoints,
-  selectAllPlantPointers,
-  selectAllPlantTemplates,
-  selectAllPointGroups, selectAllSavedGardens,
+  selectAllPlantTemplates, selectAllSavedGardens,
 } from "../resources/selectors";
 import {
   TaggedSavedGarden, TaggedPointGroup, TaggedPoint, TaggedPlantTemplate,
@@ -36,9 +33,7 @@ import { Path } from "../internal_urls";
 import { WebAppNumberSetting } from "../settings/farm_designer_settings";
 import { NumericSetting, BooleanSetting } from "../session_keys";
 import { Help, Popover, Row } from "../ui";
-import {
-  GetWebAppConfigValue, getWebAppConfigValue,
-} from "../config_storage/actions";
+import { GetWebAppConfigValue } from "../config_storage/actions";
 import { NavigationContext } from "../routes_helpers";
 import { NavigateFunction } from "react-router";
 
@@ -63,17 +58,13 @@ interface PlantInventoryState {
 export function mapStateToProps(props: Everything): PlantInventoryProps {
   const { hoveredPlantListItem } = props.resources.consumers.farm_designer;
   return {
-    plants: getPlants(props.resources),
+    ...getPlantInventory(props.resources),
     dispatch: props.dispatch,
     hoveredPlantListItem,
-    groups: selectAllPointGroups(props.resources.index),
     savedGardens: selectAllSavedGardens(props.resources.index),
-    allPoints: selectAllActivePoints(props.resources.index),
     plantTemplates: selectAllPlantTemplates(props.resources.index),
-    plantPointerCount: selectAllPlantPointers(props.resources.index).length,
     openedSavedGarden: props.resources.consumers.farm_designer.openedSavedGarden,
     plantsPanelState: props.app.plantsPanelState,
-    getConfigValue: getWebAppConfigValue(() => props),
   };
 }
 

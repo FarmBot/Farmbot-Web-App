@@ -1,3 +1,4 @@
+import { SpecialStatus } from "farmbot";
 import { GetState } from "../redux/interfaces";
 import { edit, save } from "../api/crud";
 import {
@@ -49,6 +50,8 @@ export function setWebAppConfigValue(
   return (dispatch: Function, getState: GetState) => {
     const conf = getWebAppConfig(getState().resources.index);
     if (conf) {
+      if (conf.specialStatus == SpecialStatus.SAVED
+        && value !== undefined && conf.body[key] === value) { return; }
       dispatch(edit(conf, { [key]: value }));
       dispatch(save(conf.uuid));
     } else {

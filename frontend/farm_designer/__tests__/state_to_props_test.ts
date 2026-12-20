@@ -1,5 +1,6 @@
 import {
-  designerStateEqual, mapStateToProps, getPlants, getWeedInventory, botSize,
+  designerStateEqual, mapStateToProps, getPlants, getPlantInventory,
+  getWeedInventory, botSize,
 } from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
@@ -88,6 +89,10 @@ describe("mapStateToProps()", () => {
       fakeDevice(), plant, fakeWeed(), fakeToolSlot(),
     ]);
     const first = mapStateToProps(state);
+    const plantList = getPlantInventory(state.resources);
+    expect(plantList.allPoints).toBe(first.allPoints);
+    expect(plantList.plants).toBe(first.plants);
+    expect(plantList.getConfigValue).toBe(first.getConfigValue);
     const inventory = getWeedInventory(state.resources.index);
     expect(inventory.allPoints).toBe(first.allPoints);
     expect(inventory.getConfigValue).toBe(first.getConfigValue);
@@ -99,6 +104,7 @@ describe("mapStateToProps()", () => {
     expect(next.plants).toBe(first.plants);
     expect(next.weeds).toBe(first.weeds);
     expect(next.allPoints).toBe(first.allPoints);
+    expect(getPlantInventory(state.resources).allPoints).toBe(first.allPoints);
     expect(next.toolSlots).toHaveLength(1);
     expect(next.toolSlots).toBe(first.toolSlots);
     state.resources = resourceReducer(state.resources, {
@@ -349,6 +355,9 @@ describe("getPlants()", () => {
     const savedGardenId = 1;
     resources.consumers.farm_designer.openedSavedGarden = savedGardenId;
     expect(getPlants(resources).length).toEqual(1);
+    const inventory = getPlantInventory(resources);
+    expect(inventory.plants).toBe(getPlants(resources));
+    expect(inventory.plantPointerCount).toEqual(2);
   });
 
   it("returns API farmware env", () => {
