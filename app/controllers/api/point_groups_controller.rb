@@ -3,7 +3,13 @@ module Api
     before_action :clean_expired_farm_events, only: [:destroy]
 
     def index
-      maybe_paginate your_point_groups.preload(:point_group_items)
+      groups = paginated(your_point_groups)
+      # Load just the membership IDs for the requested page.
+      members = Hash.new { |hash, id| hash[id] = [] }
+      PointGroupItem.where(point_group_id: groups.map(&:id))
+                    .pluck(:point_group_id, :point_id)
+                    .each { |group, point| members[group] << point }
+      render json: groups, members: members
     end
 
     def show
