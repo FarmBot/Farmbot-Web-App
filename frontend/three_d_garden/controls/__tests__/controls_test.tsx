@@ -5,7 +5,7 @@ import * as springCore from "@react-spring/core";
 import { Mesh, Ray, Vector3 } from "three";
 import {
   axisConstraint,
-  ControlArrow,
+  ControlArrow, ControlLabel,
   ControlCursorProvider,
   ControlHandle,
   ControlPillButton,
@@ -20,6 +20,9 @@ import {
   actRenderer, createRenderer, unmountRenderer,
 } from "../../../__test_support__/test_renderer";
 import { ControlPointerEvent } from "../types";
+import * as drei from "@react-three/drei";
+import * as components from "../../components";
+import { ASSETS } from "../../constants";
 import { Cone, Cylinder } from "@react-three/drei";
 import {
   MeshBasicMaterial, MeshPhongMaterial,
@@ -39,6 +42,33 @@ const pointerEvent = (
     releasePointerCapture: jest.fn(),
   },
 }) as unknown as ControlPointerEvent;
+
+describe("<ControlLabel />", () => {
+  it("spaces signed coordinates and releases their glyphs on unmount", () => {
+    const font = drei.useFont(ASSETS.fonts.cabinBold);
+    const getFont = jest.spyOn(drei, "useFont").mockReturnValue(font);
+    const meshes = jest.spyOn(components, "Mesh");
+    const label = (n: number) =>
+      <ControlLabel fontSize={28} enabled={false}>{n}</ControlLabel>;
+    const { rerender, unmount } = render(label(-22));
+    const [minus, first, second] = meshes.mock.calls.map(([mesh]) => mesh);
+    expect(minus.position).toEqual([0, 0, 0]);
+    expect(first.position).toEqual([
+      font.data.glyphs["-"].ha * 28 / font.data.resolution, 0, 0,
+    ]);
+    expect(first.geometry).toBe(second.geometry);
+    expect(first.raycast).toBe(noControlRaycast);
+    const dispose = jest.spyOn(first.geometry!, "dispose");
+    meshes.mockClear();
+    rerender(label(23));
+    expect(meshes.mock.calls[0][0].geometry).toBe(first.geometry);
+    expect(dispose).not.toHaveBeenCalled();
+    unmount();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    meshes.mockRestore();
+    getFont.mockRestore();
+  });
+});
 
 describe("<ControlHandle />", () => {
   beforeEach(() => {

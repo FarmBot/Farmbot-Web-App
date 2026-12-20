@@ -1085,20 +1085,30 @@ interface NativeJogGuideLineProps {
 const NativeJogGuideLine = (props: NativeJogGuideLineProps) => {
   // eslint-disable-next-line no-null/no-null
   const lineRef = React.useRef<Line2>(null);
-  const start = React.useRef(new Vector3(...props.start));
+  const [points] = React.useState([props.start, props.target]);
+  const [start] = React.useState(() => new Vector3());
+  const [lastStart] = React.useState(() => new Vector3());
+  const lastTarget = React.useRef<ControlPoint>(undefined);
   useFrame(() => {
-    props.utmRef?.current?.getWorldPosition?.(start.current);
-    lineRef.current?.geometry.setPositions([
-      start.current.x,
-      start.current.y,
-      start.current.z,
-      ...props.target,
-    ]);
+    const geometry = lineRef.current?.geometry;
+    if (!geometry) { return; }
+    start.set(...props.start);
+    props.utmRef?.current?.getWorldPosition?.(start);
+    if (start.equals(lastStart) && props.target == lastTarget.current) { return; }
+    lastStart.copy(start);
+    lastTarget.current = props.target;
+    // Both endpoints share one interleaved buffer for the entire drag.
+    const { instanceStart, instanceEnd } = geometry.attributes;
+    instanceStart.setXYZ(0, start.x, start.y, start.z);
+    instanceEnd.setXYZ(0, ...props.target);
+    instanceStart.needsUpdate = true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
   });
   return <Line
     ref={lineRef}
     name={`native-jog-${props.axis}-guide-line`}
-    points={[props.start, props.target]}
+    points={points}
     color={NATIVE_JOG_GUIDE_COLOR}
     lineWidth={3}
     depthTest={false}
@@ -1142,13 +1152,19 @@ const NativeJogTargetCrosshairs = (
   const z = zZero(props.config) +
     props.getZ(props.position.x, props.position.y) +
     NATIVE_JOG_CROSSHAIR_Z_OFFSET;
+  const xPoints = React.useMemo<ControlPoint[]>(() => [
+    [Math.min(zero.x, extents.x), 0, 0],
+    [Math.max(zero.x, extents.x), 0, 0],
+  ], [zero.x, extents.x]);
+  const yPoints = React.useMemo<ControlPoint[]>(() => [
+    [0, Math.min(zero.y, extents.y), 0],
+    [0, Math.max(zero.y, extents.y), 0],
+  ], [zero.y, extents.y]);
   return <Group name={`${props.name}-target-crosshairs`}>
     <Line
       name={`${props.name}-target-x-crosshair`}
-      points={[
-        [Math.min(zero.x, extents.x), target.y, z],
-        [Math.max(zero.x, extents.x), target.y, z],
-      ]}
+      points={xPoints}
+      position={[0, target.y, z]}
       color={"white"}
       transparent={true}
       opacity={0.75}
@@ -1156,10 +1172,8 @@ const NativeJogTargetCrosshairs = (
       raycast={noControlRaycast} />
     <Line
       name={`${props.name}-target-y-crosshair`}
-      points={[
-        [target.x, Math.min(zero.y, extents.y), z],
-        [target.x, Math.max(zero.y, extents.y), z],
-      ]}
+      points={yPoints}
+      position={[target.x, 0, z]}
       color={"white"}
       transparent={true}
       opacity={0.75}

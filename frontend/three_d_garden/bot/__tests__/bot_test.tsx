@@ -39,7 +39,7 @@ import { bot as fakeBot } from
   "../../../__test_support__/fake_state/bot";
 import {
   NativeJogControlPair, NativeJogCurrentUtmShadow,
-  NativeJogWorldPreview,
+  NativeJogDragPreview, NativeJogWorldPreview,
 } from "../native_jog_controls";
 import { Tools } from "../components/tools";
 
@@ -597,6 +597,24 @@ describe("<Bot />", () => {
       mountedToolType: "seeder",
       toolSlots: [],
     });
+
+    const otherAxes = wrapper.root.findAllByType(NativeJogControlPair)
+      .filter(node => node.props.axis != "x");
+    const states = otherAxes.map(node => node.props.previewState);
+    const { setPreview } = xControl.props.previewState;
+    actRenderer(() => setPreview((current: NativeJogDragPreview) => ({
+      ...current, distance: 70,
+    })));
+    actRenderer(() => setPreview((current: NativeJogDragPreview) => current));
+    expect(preview.props.preview.distance).toEqual(70);
+    otherAxes.forEach((node, i) =>
+      expect(node.props.previewState).toBe(states[i]));
+    const controls = wrapper.root.findAllByType(NativeJogControlPair);
+    controls.forEach(node =>
+      expect(node.props.previewState.preview).toBe(
+        node.props.axis == "x" ? preview.props.preview : undefined));
+    actRenderer(() => setPreview(undefined));
+    expect(wrapper.root.findAllByType(NativeJogWorldPreview)).toEqual([]);
     unmountRenderer(wrapper);
   });
 
