@@ -1,5 +1,5 @@
 import React from "react";
-import { Slider, MultiSlider } from "@blueprintjs/core";
+import { Classes, Slider, MultiSlider } from "@blueprintjs/core";
 import { TaggedImage } from "farmbot";
 
 export interface MarkedSliderProps<T> {
@@ -18,19 +18,7 @@ export interface MarkedSliderProps<T> {
 
 export function MarkedSlider<T = TaggedImage>(props: MarkedSliderProps<T>) {
   return <div className={`sliders ${props.vertical ? "vertical" : ""}`}>
-    <MultiSlider
-      className={`data-slider ${props.vertical ? "vertical" : ""}`}
-      vertical={props.vertical}
-      min={props.min}
-      max={props.max}
-      labelRenderer={props.itemLabelRenderer || false}
-      showTrackFill={false}>
-      {props.items?.map((item, index) =>
-        <MultiSlider.Handle key={index}
-          className={"slider-image"}
-          type={"start"}
-          value={props.itemValue(item)} />)}
-    </MultiSlider>
+    <SliderMarks {...props} />
     <Slider
       className={`input-slider ${props.vertical ? "vertical" : ""}`}
       vertical={props.vertical}
@@ -42,5 +30,37 @@ export function MarkedSlider<T = TaggedImage>(props: MarkedSliderProps<T>) {
       onRelease={props.onRelease}
       labelRenderer={props.labelRenderer}
       showTrackFill={false} />
+  </div>;
+}
+
+function SliderMarks<T>(props: MarkedSliderProps<T>) {
+  if (props.vertical || props.itemLabelRenderer) {
+    return <MultiSlider
+      className={`data-slider ${props.vertical ? "vertical" : ""}`}
+      vertical={props.vertical}
+      min={props.min}
+      max={props.max}
+      labelRenderer={props.itemLabelRenderer || false}
+      showTrackFill={false}>
+      {props.items?.map((item, index) =>
+        <MultiSlider.Handle key={index}
+          className={"slider-image"}
+          type={"start"}
+          value={props.itemValue(item)} />)}
+    </MultiSlider>;
+  }
+  // Unlabelled marks are decorative. Measuring each as a draggable handle
+  // forces layout for every photo.
+  const range = props.max - props.min || 1;
+  const values = props.items?.map(props.itemValue).sort((a, b) => a - b);
+  const tick = [Classes.SLIDER_HANDLE, Classes.START, "slider-image"].join(" ");
+  return <div aria-hidden={true}
+    className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider`}>
+    {values?.map((value, i) => {
+      // Match Blueprint’s midpoint for the 0.55rem tick in sliders.scss.
+      const percent = (100 * (value - props.min) / range).toFixed(2);
+      return <span key={i} className={tick}
+        style={{ left: `calc(${percent}% - 0.3rem)` }} />;
+    })}
   </div>;
 }

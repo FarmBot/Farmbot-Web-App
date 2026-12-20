@@ -195,7 +195,12 @@ describe("<ImageFilterMenu />", () => {
         : "Jan-4");
     const image = fakeImage();
     image.body.created_at = newest;
-    expect(instance.getImageOffset(image)).toEqual(1);
+    const offsetFor = instance.imageOffset;
+    expect(offsetFor(image)).toEqual(1);
+    image.body.created_at = begin;
+    expect(offsetFor(image)).toEqual(1);
+    image.body.created_at = new Date(Date.parse(begin) - 1).toISOString();
+    expect(offsetFor(image)).toEqual(0);
     instance.sliderChange(instance.imageAgeInfo.toOldest);
     expect(setValuesSpy).toHaveBeenLastCalledWith({
       photo_filter_begin: begin, photo_filter_end: end,
@@ -381,7 +386,7 @@ describe("<ImageFilterMenu />", () => {
     const instance = new ImageFilterMenu(p);
     const image = fakeImage();
     image.body.created_at = "2001-01-08T00:00:00.000Z";
-    expect(instance.getImageOffset(image)).toEqual(1);
+    expect(instance.imageOffset(image)).toEqual(1);
   });
 
   it("changes slider", () => {

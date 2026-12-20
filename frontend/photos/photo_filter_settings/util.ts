@@ -52,24 +52,34 @@ export const calculateImageAgeInfo = (latestImages: TaggedImage[]) => {
 const format = (input: string | undefined): string =>
   JSON.stringify(input || "none").replace(/"/g, "");
 
+// Speed up API timestamps while retaining Moment's handling of saved filters
+// with local dates or alternate time zone formats.
+const timestamp = (value: string) =>
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)
+    ? Date.parse(value)
+    : moment(value).valueOf();
+
 export const imageInRange =
   (image: TaggedImage | undefined,
     imageFilterBegin: string | undefined,
     imageFilterEnd: string | undefined,
   ): FlagValue => {
     if (!image) { return { value: false, reason: "no image" }; }
-    const createdAt = moment(image.body.created_at);
-    const afterBegin = !imageFilterBegin || createdAt.isAfter(imageFilterBegin);
-    const beforeEnd = !imageFilterEnd || createdAt.isBefore(imageFilterEnd);
+    const createdAt = image.body.created_at;
+    const time = imageFilterBegin || imageFilterEnd ? timestamp(createdAt) : 0;
+    const afterBegin = !imageFilterBegin || time > timestamp(imageFilterBegin);
+    const beforeEnd = !imageFilterEnd || time < timestamp(imageFilterEnd);
     return {
       value: afterBegin && beforeEnd,
-      reason: [
-        createdAt.format(),
-        `begin: ${format(imageFilterBegin)}`,
-        `end: ${format(imageFilterEnd)}`,
-        `afterBegin: ${afterBegin}`,
-        `beforeEnd: ${beforeEnd}`,
-      ].join("\n"),
+      get reason() {
+        return [
+          moment(createdAt).format(),
+          `begin: ${format(imageFilterBegin)}`,
+          `end: ${format(imageFilterEnd)}`,
+          `afterBegin: ${afterBegin}`,
+          `beforeEnd: ${beforeEnd}`,
+        ].join("\n");
+      },
     };
   };
 

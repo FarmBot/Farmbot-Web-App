@@ -24,6 +24,22 @@ describe("<MarkedSlider />", () => {
     expect(container.querySelectorAll(".slider-image").length).toEqual(3);
   });
 
+  it("positions decorative marks across the full slider range", () => {
+    const { container } = render(<MarkedSlider<number>
+      {...fakeProps()}
+      min={-1}
+      max={19}
+      items={[19, 4, 4]}
+      itemValue={value => value} />);
+    const marks = container.querySelector(".data-slider");
+    expect(marks).toHaveAttribute("aria-hidden", "true");
+    const ticks = container.querySelectorAll<HTMLElement>(".slider-image");
+    expect(ticks).toHaveLength(3);
+    expect(ticks[0].style.left).toMatch(/25(\.0+)?%/);
+    expect(ticks[1].style.left).toMatch(/25(\.0+)?%/);
+    expect(ticks[2].style.left).toMatch(/100(\.0+)?%/);
+  });
+
   it("displays vertical slider", () => {
     const p = fakeProps();
     p.vertical = true;

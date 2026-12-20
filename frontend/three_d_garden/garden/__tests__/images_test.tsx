@@ -22,6 +22,8 @@ import {
 } from "three";
 import { soilSurfaceExtents } from "../../triangles";
 import * as components from "../../components";
+import * as imageLayer from
+  "../../../farm_designer/map/layers/images/image_layer";
 
 let loader: jest.SpyInstance;
 const hooks = useThree as unknown as jest.Mock;
@@ -679,11 +681,15 @@ describe("<ImageTexture />", () => {
     expect(screen.getByText("image")).not.toBe(photo);
   });
 
-  it("refreshes moisture overlays on the same soil surface", () => {
-    const p = fakeProps();
+  it("refreshes moisture overlays on the same soil surface", async () => {
+    const { p, image } = setupPhoto();
+    image.body.meta.z = 0;
+    const filter = jest.spyOn(imageLayer, "filterImages");
     const mesh = jest.spyOn(components, "InstancedMesh")
       .mockImplementation(({ count }) => <div data-testid="layer">{count}</div>);
     const { rerender } = render(<ImageTexture {...p} />);
+    await flushPhotos();
+    const photo = screen.getByText("image");
     const target = document.querySelector(".render-texture");
     mesh.mockClear();
     p.sensors = [fakeSensor()];
@@ -699,6 +705,12 @@ describe("<ImageTexture />", () => {
       showMoistureReadings={false} />);
     expect(screen.queryByTestId("layer")).toBeNull();
     expect(document.querySelector(".render-texture")).toBe(target);
+    expect(screen.getByText("image")).toBe(photo);
+    expect(filter).toHaveBeenCalledTimes(1);
+    rerender(<ImageTexture {...p} env={{ CAMERA_CALIBRATION_camera_z: "50" }} />);
+    expect(filter).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("image")).toBeNull();
+    filter.mockRestore();
     mesh.mockRestore();
   });
 

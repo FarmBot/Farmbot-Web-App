@@ -291,18 +291,12 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const { addPlantProps, images } = props;
   const designer = addPlantProps?.designer;
   const getConfigValue = addPlantProps?.getConfigValue;
-  const visible = !!addPlantProps?.getConfigValue(BooleanSetting.show_images);
-  const { imageArray, lastImageArray } =
-    perfMeasure("imageTextureSetupMs", () => {
-      const filteredImages = filterImages({
-        visible,
-        designer,
-        images,
-        getConfigValue,
-        calibrationZ: props.env?.["CAMERA_CALIBRATION_camera_z"],
-      });
-      return splitFilteredImages(filteredImages);
-    });
+  const visible = !!getConfigValue?.(BooleanSetting.show_images);
+  const calibrationZ = props.env?.["CAMERA_CALIBRATION_camera_z"];
+  const { imageArray, lastImageArray } = React.useMemo(() =>
+    perfMeasure("imageTextureSetupMs", () => splitFilteredImages(filterImages({
+      visible, designer, images, getConfigValue, calibrationZ,
+    }))), [visible, designer, images, getConfigValue, calibrationZ]);
   // Remounting a formerly highlighted photo must preserve its stacking order.
   const [requests] = React.useState<PhotoRequests>(() => new Map());
   const photoOrder = React.useMemo(() =>
@@ -310,6 +304,8 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const urls = React.useMemo(() => new Set(images?.map(photoUrl)), [images]);
   const highlightActive = lastImageArray[0]?.highlighted;
   const commonProps = { width, height, bedWallThickness };
+  const { config, xOffset, yOffset, z } = props;
+  const placement = { config, xOffset, yOffset, z };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
   const { cropImages, imgRotation, imgCenterX, imgCenterY } = props.config;
   // Rebuild cached maps only when the sampled levels or cropping change.
@@ -336,12 +332,12 @@ const ImageTextureBase = (props: ImageTextureProps) => {
     <PlaneWrapper {...commonProps} z={0}>
       <MeshBasicMaterial key={String(blank)} side={DoubleSide} color={color}
         map={blank ? undefined : soilTexture} />
-      <Images {...props} images={imageArray} order={photoOrder} />
+      <Images {...placement} images={imageArray} order={photoOrder} />
     </PlaneWrapper>
     {highlightActive &&
       <PlaneWrapper {...commonProps} z={2}>
         <MeshBasicMaterial opacity={0} transparent={true} />
-        <Images {...props} images={lastImageArray} />
+        <Images {...placement} images={lastImageArray} />
       </PlaneWrapper>}
     <MoistureSurface
       config={props.config}
@@ -367,7 +363,7 @@ interface ImagesProps extends BaseProps {
   order?: ReadonlyMap<string, number>;
 }
 
-const Images = (props: ImagesProps) => {
+const Images = React.memo((props: ImagesProps) => {
   return <>
     {props.images.map(image => {
       const { x, y } = image.body.meta;
@@ -387,7 +383,7 @@ const Images = (props: ImagesProps) => {
       }
     })}
   </>;
-};
+});
 
 interface ImageWrapperProps {
   image: TaggedImagePlus;
