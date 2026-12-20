@@ -19,22 +19,26 @@ interface DesignerPanelProps {
 
 const panelHeights = new WeakMap<HTMLElement, number>();
 
-const animatePanelHeight: React.RefCallback<HTMLDivElement> = panel => {
+const animatePanel: React.RefCallback<HTMLDivElement> = panel => {
   const viewport = panel?.parentElement;
   if (!panel || !viewport?.classList.contains("farm-designer-panels")) { return; }
   const visibleHeight = () => Math.min(panel.offsetHeight, viewport.clientHeight);
+  const from = panelHeights.get(viewport);
   // Reopening can interrupt a close before the outgoing panel unmounts.
-  const opening = viewport.getAnimations().some(a =>
+  const opening = !from || viewport.getAnimations().some(a =>
     (a as CSSAnimation).animationName == "panel-show" && a.playState == "running");
-  const from = !opening && panelHeights.get(viewport);
-  const to = visibleHeight();
-  // Grow the scroll viewport so long inventories are immediately scrollable.
-  // Shrink the panel itself so its background follows the bottom edge.
-  const target = from && from > to ? panel : viewport;
-  if (from && to && from != to) {
-    target.style.setProperty("--panel-from", from + "px");
-    target.style.setProperty("--panel-to", to + "px");
-    target.dataset.resizing = "true";
+  let target = viewport;
+  if (opening) {
+    panel.dataset.opening = "true";
+  } else {
+    const to = visibleHeight();
+    if (to && from != to) {
+      // Grow the scroll viewport, but shrink the panel with its background.
+      if (from > to) { target = panel; }
+      target.style.setProperty("--panel-from", from + "px");
+      target.style.setProperty("--panel-to", to + "px");
+      target.dataset.resizing = "true";
+    }
   }
   return () => {
     if (viewport.hasAttribute("inert")) {
@@ -42,6 +46,7 @@ const animatePanelHeight: React.RefCallback<HTMLDivElement> = panel => {
     } else {
       panelHeights.set(viewport, visibleHeight());
     }
+    delete panel.dataset.opening;
     delete target.dataset.resizing;
     target.style.removeProperty("--panel-from");
     target.style.removeProperty("--panel-to");
@@ -52,7 +57,7 @@ export const DesignerPanel = (props: DesignerPanelProps) => {
   const color = props.panel ? TAB_COLOR[props.panel] : props.panelColor;
   const [beacon, setBeacon] = React.useState(maybeBeacon(props.panelName, "soft"));
   beacon && setTimeout(() => setBeacon(""), 1000);
-  return <div ref={animatePanelHeight}
+  return <div ref={animatePanel}
     className={[
       "panel-container",
       `${color || PanelColor.gray}-panel`,

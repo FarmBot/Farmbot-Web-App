@@ -95,11 +95,25 @@
 .farm-designer-panels {
   bottom: 0;
   z-index: 5;
-  animation: panel-show var(--panel-duration) ease forwards, var(--panel-resize, none);
   pointer-events: none;
+
+  // Wait for the lazy route before starting the slide.
+  &:not(:empty) {
+    animation: panel-show var(--panel-duration) ease forwards,
+    var(--panel-resize, none);
+  }
+
+  // Fade the blurred surface itself so the wrapper doesn't block its backdrop.
+  &:not([inert]) .panel-container[data-opening] {
+    animation: panel-fade-in var(--panel-duration) ease;
+  }
   &.panel-closed-mobile,
   &.panel-closed {
-    animation: panel-hide var(--panel-duration) ease forwards, var(--panel-resize, none);
+    animation: panel-hide var(--panel-duration) ease forwards,
+    var(--panel-resize, none);
+    .panel-container {
+      opacity: 0;
+    }
   }
 
   .panel-container {
@@ -110,7 +124,6 @@
     overflow: hidden;
     box-shadow: var(--box-shadow);
     background-color: var(--main-bg);
-    opacity: var(--panel-opacity, 1);
     backdrop-filter: var(--blur);
     color: var(--text-color);
     div[class*="search-item"] {

@@ -66,9 +66,11 @@ describe("<DesignerPanel />", () => {
 
   it("animates between visible panel heights across navigations", () => {
     const { viewport, panel, rerender } = setupPanels();
+    expect(viewport.querySelector("[data-opening]")).toBeTruthy();
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
     rerender(panel("details", 300));
     const details = viewport.querySelector<HTMLElement>(".panel-container")!;
+    expect(details.dataset.opening).toBeUndefined();
     expect(details.style.getPropertyValue("--panel-from")).toEqual("600px");
     expect(details.style.getPropertyValue("--panel-to")).toEqual("300px");
 
@@ -76,6 +78,7 @@ describe("<DesignerPanel />", () => {
     expect(viewport.style.getPropertyValue("--panel-from")).toEqual("300px");
     expect(viewport.style.getPropertyValue("--panel-to")).toEqual("600px");
     rerender(panel("weeds", 50000));
+    expect(viewport.querySelector("[data-opening]")).toBeNull();
     expect(viewport.dataset.resizing).toBeUndefined();
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
   });
@@ -86,6 +89,7 @@ describe("<DesignerPanel />", () => {
     rerender(<></>);
     viewport.removeAttribute("inert");
     rerender(panel("curves", 250));
+    expect(viewport.querySelector("[data-opening]")).toBeTruthy();
     expect(viewport.querySelector("[data-resizing]")).toBeNull();
     rerender(panel("plants", 40000));
     expect(viewport.style.getPropertyValue("--panel-from")).toEqual("250px");
@@ -98,6 +102,7 @@ describe("<DesignerPanel />", () => {
       { animationName: "panel-show", playState: "running" } as CSSAnimation,
     ]);
     rerender(panel("plants", 40000));
+    expect(viewport.querySelector("[data-opening]")).toBeTruthy();
     expect(viewport.dataset.resizing).toBeUndefined();
   });
 
