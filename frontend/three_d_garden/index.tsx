@@ -2,7 +2,7 @@ import { Canvas } from "@react-three/fiber";
 import * as ReactThreeFiber from "@react-three/fiber";
 import React from "react";
 import { ToolType } from "farmbot/dist/resources/api_resources";
-import { useSelector } from "react-redux";
+import { useSelector, shallowEqual } from "react-redux";
 import { Config } from "./config";
 import { getUnmirroredBotPosition } from "./bot/bot";
 import { validBotLocationData } from "../util/location";
@@ -38,6 +38,10 @@ import {
   PanelCameraController, PanelCameraStore,
 } from "./panel_camera";
 import { filterSectionIntersections } from "./section";
+import {
+  hoverSelectionFromDesigner, ThreeDObjectSelectionLayer,
+  ThreeDObjectSelectionLayerProps,
+} from "./selection";
 import { Actions } from "../constants";
 import type { NativeJogEncoderVisibility } from
   "./bot/native_jog_controls";
@@ -121,6 +125,24 @@ export const ViewPrismViewport = (props: ViewPrismViewportProps) => {
   </div>;
 };
 
+// Keep inventory highlights responsive without updating the entire canvas.
+const DesignerSelection = (props: ThreeDObjectSelectionLayerProps) => {
+  const hover = useSelector((state: Everything) => {
+    const { hoveredPlant, hoveredPoint, hoveredPlantListItem, hoveredToolSlot } =
+      state.resources.consumers.farm_designer;
+    return {
+      plantUUID: hoveredPlant.plantUUID, hoveredPoint,
+      hoveredPlantListItem, hoveredToolSlot,
+    };
+  }, shallowEqual);
+  const selected = React.useMemo(() => hoverSelectionFromDesigner(
+    { ...hover, hoveredPlant: { plantUUID: hover.plantUUID } },
+    props.plants, props.points, props.weeds, props.toolSlots),
+  [hover, props.plants, props.points, props.weeds, props.toolSlots]);
+  return <ThreeDObjectSelectionLayer {...props}
+    panelSelection={selected || props.panelSelection} />;
+};
+
 type DesignerModelProps = Omit<GardenModelProps, "configPosition"> & {
   bot: BotState;
 };
@@ -146,6 +168,7 @@ const DesignerGardenModel = (props: DesignerModelProps) => {
   const plantIconAtlas = React.useMemo(() =>
     gardenPlantIconAtlas(threeDPlants), [threeDPlants]);
   return <GardenModel {...props}
+    SelectionLayer={DesignerSelection}
     bot={bot}
     currentBotLocation={current}
     configPosition={position}

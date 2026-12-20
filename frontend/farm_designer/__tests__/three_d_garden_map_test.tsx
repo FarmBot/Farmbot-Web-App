@@ -7,7 +7,7 @@ import { fakeMapTransformProps } from "../../__test_support__/map_transform_prop
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import {
   fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePlantTemplate,
-  fakePoint,
+  fakePoint, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { render } from "@testing-library/react";
 import { clone, cloneDeep } from "lodash";
@@ -352,6 +352,72 @@ describe("<ThreeDGardenMap />", () => {
     render(<ThreeDGardenMap {...fakeProps()} />);
     expect(window.__fbPerf?.counts["render.ThreeDGardenMap"]).toEqual(1);
     expect(window.__fbPerf?.marks.three_d_map_mounted.length).toEqual(1);
+  });
+
+  it("keeps visible layers stable when hovering inventory rows", () => {
+    const p = fakeProps();
+    p.getWebAppConfigValue = key => key == BooleanSetting.show_plants
+      || key == BooleanSetting.show_points || key == BooleanSetting.show_weeds;
+    p.mapPoints = [fakePoint()];
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const designer = {
+      ...p.designer, hoveredPlant: { plantUUID: "plant" },
+      hoveredPoint: p.mapPoints[0].uuid, hoveredToolSlot: "tool",
+      hoveredPlantListItem: "item",
+    };
+    rerender(<ThreeDGardenMap {...p} designer={designer} />);
+    expect(threeDGardenSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("reveals hovered members of hidden grids and soil readings", () => {
+    const p = fakeProps();
+    p.getWebAppConfigValue = key => key == BooleanSetting.show_points
+      || key == BooleanSetting.show_weeds;
+    const soil = tagAsSoilHeight(fakePoint());
+    const grid = fakePoint();
+    grid.body.meta.gridId = "grid";
+    p.mapPoints = [soil, grid];
+    p.designer.soilHeightLabels = false;
+    p.designer.gridIds = ["grid"];
+    p.designer.hoveredPoint = soil.uuid;
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const hovered = () =>
+      lastThreeDGardenProps().addPlantProps.designer.hoveredPoint;
+    expect(hovered()).toEqual(soil.uuid);
+    const designer = { ...p.designer, hoveredPoint: grid.uuid };
+    rerender(<ThreeDGardenMap {...p} designer={designer} />);
+    expect(hovered()).toEqual(grid.uuid);
+  });
+
+  it.each([BooleanSetting.show_points, BooleanSetting.show_weeds])(
+    "reveals hovered resources when %s is off", setting => {
+      const p = fakeProps();
+      const visible = setting == BooleanSetting.show_points
+        ? BooleanSetting.show_weeds
+        : BooleanSetting.show_points;
+      p.getWebAppConfigValue = key => key == visible;
+      p.mapPoints = [fakePoint()];
+      p.weeds = [fakeWeed()];
+      const hoveredPoint = setting == BooleanSetting.show_points
+        ? p.mapPoints[0].uuid
+        : p.weeds[0].uuid;
+      p.designer.hoveredPlant = { plantUUID: "plant" };
+      p.designer.hoveredPoint = hoveredPoint;
+      render(<ThreeDGardenMap {...p} />);
+      expect(lastThreeDGardenProps().addPlantProps.designer).toMatchObject({
+        hoveredPlant: { plantUUID: "plant" }, hoveredPoint,
+      });
+    });
+
+  it("preserves inventory priority when a scene object is also hovered", () => {
+    const p = fakeProps();
+    p.getWebAppConfigValue = key => key == BooleanSetting.show_plants;
+    p.designer.hoveredPlant = { plantUUID: "plant" };
+    p.designer.hoveredSceneObject = "object";
+    render(<ThreeDGardenMap {...p} />);
+    expect(lastThreeDGardenProps().addPlantProps.designer).toMatchObject({
+      hoveredPlant: { plantUUID: "plant" }, hoveredSceneObject: "object",
+    });
   });
 
   it("isolates panel updates from the garden scene", () => {

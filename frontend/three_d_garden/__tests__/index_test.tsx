@@ -16,6 +16,9 @@ import { fakeAddPlantProps } from "../../__test_support__/fake_props";
 import { createPanelCameraStore } from "../panel_camera";
 import * as preview from "../tool_scene_preview";
 import { filterSectionIntersections } from "../section";
+import * as selection from "../selection/layer";
+import { Path } from "../../internal_urls";
+import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import { Actions } from "../../constants";
 import { bot } from "../../__test_support__/fake_state/bot";
 
@@ -33,9 +36,16 @@ afterEach(() => {
 
 describe("<ThreeDGarden />", () => {
   const render = (ui: React.ReactElement) => {
-    const store = createStore((state = { bot }, action: {
-      type: string, bot?: typeof bot,
-    }) => action.bot ? { bot: action.bot } : state);
+    const designer = fakeDesignerState();
+    const stateFor = (currentBot: typeof bot, plantUUID?: string) => ({
+      bot: currentBot,
+      resources: { consumers: { farm_designer: {
+        ...designer, hoveredPlant: { plantUUID },
+      } } },
+    });
+    const store = createStore((state: ReturnType<typeof stateFor> = stateFor(bot),
+      action: { type: string, bot?: typeof bot, uuid?: string }) =>
+      stateFor(action.bot || state.bot, action.uuid));
     return {
       ...renderUI(ui, {
         wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
@@ -140,6 +150,24 @@ describe("<ThreeDGarden />", () => {
       <ThreeDGarden {...p} config={{ ...p.config, ...config }} />
     </preview.ToolScenePreviewContext.Provider>);
     expect(renderer).toHaveBeenCalledWith({ bridge, animated }, undefined);
+  });
+
+  it("highlights inventory rows and restores the open panel on leave", () => {
+    const plant = fakePlant();
+    plant.body.id = 17;
+    const route = { kind: "plant", id: 23 };
+    const layer = jest.spyOn(selection, "ThreeDObjectSelectionLayer")
+      .mockReturnValue(<div />);
+    const previousPath = location.pathname;
+    location.pathname = Path.mock(Path.plants(23));
+    const { store } = render(<ThreeDGarden {...fakeProps()} plants={[plant]} />);
+    location.pathname = previousPath;
+    const selected = () => last(layer.mock.calls)?.[0].panelSelection;
+    expect(selected()).toEqual(route);
+    act(() => { store.dispatch({ type: "hover", uuid: plant.uuid }); });
+    expect(selected()).toEqual({ kind: "plant", id: 17 });
+    act(() => { store.dispatch({ type: "hover" }); });
+    expect(selected()).toEqual(route);
   });
 
   it("disables canvas shadows in low-detail mode", () => {

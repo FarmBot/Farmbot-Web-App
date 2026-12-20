@@ -886,6 +886,7 @@ export interface GardenModelProps {
   promo?: boolean;
   panelCamera?: boolean;
   panelCameraStore?: PanelCameraStore;
+  SelectionLayer?: typeof ThreeDObjectSelectionLayer;
   onDetailsRevealStart?(): void;
   onLoadComplete?(): void;
   viewPrismBridgeRef?: React.RefObject<ViewPrismBridge | null>;
@@ -3950,6 +3951,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     selectionPanelOpen,
   ]);
   const selectedLocation = props.route.locationSelection;
+  const SelectionLayer = props.SelectionLayer || ThreeDObjectSelectionLayer;
   const hoverDesigner = addPlantProps?.designer;
   const hoverScene: string = hoverDesigner?.featuredScene || config.scene;
   const hoverSelection = React.useMemo(() =>
@@ -4540,7 +4542,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
             ? setObjectHoverLabel
             : undefined}
           visible={farmbotVisible} />
-        <ThreeDObjectSelectionLayer
+        <SelectionLayer
           config={config}
           getConfigValue={addPlantProps?.getConfigValue}
           configPosition={props.configPosition}

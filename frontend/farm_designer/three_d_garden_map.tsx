@@ -587,12 +587,31 @@ const ThreeDGardenMapScene = React.memo(ThreeDGardenMapSceneBase);
 
 ThreeDGardenMapScene.displayName = "ThreeDGardenMapScene";
 
-const threeDDesignerState = (
-  designer: DesignerState,
-): ThreeDDesignerState => {
-  const result: Partial<DesignerState> = { ...designer };
-  delete result.panelOpen;
-  return result as ThreeDDesignerState;
+const hoverNeedsPointModel = ({
+  designer, getWebAppConfigValue: getValue, mapPoints,
+}: ThreeDGardenMapProps) => {
+  if (!designer.hoveredPoint) { return false; }
+  const point = mapPoints.find(p => p.uuid == designer.hoveredPoint);
+  if (!point) { return !getValue(BooleanSetting.show_weeds); }
+  const { gridId } = point.body.meta;
+  return !getValue(BooleanSetting.show_points)
+    || (soilHeightPoint(point) && designer.soilHeightLabels === false)
+    || !!(gridId && designer.gridIds?.includes(gridId));
+};
+
+const threeDDesignerState = (props: ThreeDGardenMapProps): ThreeDDesignerState => {
+  const { panelOpen: _panelOpen, ...result } = props.designer;
+  // Scene objects also use the full hover priority to reveal hidden models.
+  if (result.hoveredSceneObject) { return result; }
+  // DesignerSelection handles row hover. Hidden layers also need the hovered
+  // resource here to reveal its model while the pointer is over its row.
+  result.hoveredToolSlot = undefined;
+  result.hoveredPlantListItem = undefined;
+  if (props.getWebAppConfigValue(BooleanSetting.show_plants)) {
+    result.hoveredPlant = { plantUUID: undefined };
+  }
+  if (!hoverNeedsPointModel(props)) { result.hoveredPoint = undefined; }
+  return result;
 };
 
 const reconcileSceneProps = (
@@ -653,7 +672,7 @@ export const ThreeDGardenMap = (props: ThreeDGardenMapProps) => {
   const sceneProps = useStableSceneProps({
     ...scene,
     savingGrids: resources.savingGrids,
-    designer: threeDDesignerState(props.designer),
+    designer: threeDDesignerState(props),
     panelCameraStore,
   });
   return <ThreeDGardenMapScene {...sceneProps} />;
