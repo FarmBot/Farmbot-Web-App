@@ -8,7 +8,7 @@ import { getUnmirroredBotPosition } from "./bot/bot";
 import { validBotLocationData } from "../util/location";
 import {
   FarmDesignerViewPrism, GardenModel, getViewPrismCameraProjection,
-  GardenModelProps, ViewPrismBridge, VIEW_PRISM_VIEWPORT_SIZE,
+  GardenModelProps, GardenSectionLayer, ViewPrismBridge, VIEW_PRISM_VIEWPORT_SIZE,
 } from "./garden_model";
 import { NORMAL_CAMERA_FOV } from "./camera";
 import { noop } from "lodash";
@@ -143,6 +143,20 @@ const DesignerSelection = (props: ThreeDObjectSelectionLayerProps) => {
     panelSelection={selected || props.panelSelection} />;
 };
 
+const DesignerSection = (
+  props: React.ComponentProps<typeof GardenSectionLayer>,
+) => {
+  const { x, y, width } = useSelector((state: Everything) => {
+    const { threeDSectionCenter, threeDSectionWidth } =
+      state.resources.consumers.farm_designer;
+    const { x, y } = threeDSectionCenter;
+    return { x, y, width: threeDSectionWidth };
+  }, shallowEqual);
+  return <GardenSectionLayer {...props} designer={props.designer && {
+    ...props.designer, threeDSectionCenter: { x, y }, threeDSectionWidth: width,
+  }} />;
+};
+
 type DesignerModelProps = Omit<GardenModelProps, "configPosition"> & {
   bot: BotState;
 };
@@ -168,6 +182,7 @@ const DesignerGardenModel = (props: DesignerModelProps) => {
   const plantIconAtlas = React.useMemo(() =>
     gardenPlantIconAtlas(threeDPlants), [threeDPlants]);
   return <GardenModel {...props}
+    SectionLayer={DesignerSection}
     SelectionLayer={DesignerSelection}
     bot={bot}
     currentBotLocation={current}

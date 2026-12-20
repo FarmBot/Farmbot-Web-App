@@ -354,6 +354,21 @@ describe("<ThreeDGardenMap />", () => {
     expect(window.__fbPerf?.marks.three_d_map_mounted.length).toEqual(1);
   });
 
+  it("keeps the scene stable while the section moves", () => {
+    const p = fakeProps();
+    p.designer.threeDSectionOpen = true;
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const designer = {
+      ...p.designer, threeDSectionWidth: 450, threeDSectionCenter: { x: 9, y: 4 },
+    };
+    rerender(<ThreeDGardenMap {...p} designer={designer} />);
+    expect(threeDGardenSpy).toHaveBeenCalledTimes(1);
+    rerender(<ThreeDGardenMap {...p}
+      designer={{ ...designer, threeDSectionOpen: false }} />);
+    expect(lastThreeDGardenProps().addPlantProps.designer.threeDSectionOpen)
+      .toBe(false);
+  });
+
   it("keeps visible layers stable when hovering inventory rows", () => {
     const p = fakeProps();
     p.getWebAppConfigValue = key => key == BooleanSetting.show_plants

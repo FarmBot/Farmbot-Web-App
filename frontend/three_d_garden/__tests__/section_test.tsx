@@ -87,6 +87,7 @@ describe("useAnimatedSectionPlanes()", () => {
     const api = { start: jest.fn(), stop: jest.fn(), set: jest.fn() };
     const springSpy = jest.spyOn(reactSpring, "useSpring")
       .mockImplementation((() => [{}, api]) as never);
+    const rendered: Plane[][] = [];
     const planesFor = (center: number) => [
       new Plane(new Vector3(1, 0, 0), -center + 50),
       new Plane(new Vector3(-1, 0, 0), center + 50),
@@ -103,6 +104,7 @@ describe("useAnimatedSectionPlanes()", () => {
         { x: [1500, 1500], y: [900, 900] },
         immediate,
       );
+      rendered.push(animated.planes);
       return <div
         data-first={animated.planes[0].constant}
         data-second={animated.planes[1].constant} />;
@@ -115,6 +117,7 @@ describe("useAnimatedSectionPlanes()", () => {
     rerender(<Probe center={325} immediate={true} />);
     expect(container.firstChild).toHaveAttribute("data-first", "-275");
     expect(container.firstChild).toHaveAttribute("data-second", "375");
+    const planes = rendered[rendered.length - 1];
     expect(api.set).toHaveBeenLastCalledWith({
       first: -275,
       second: 375,
@@ -122,6 +125,7 @@ describe("useAnimatedSectionPlanes()", () => {
     });
     expect(api.start).not.toHaveBeenCalled();
     rerender(<Probe center={325} immediate={false} />);
+    expect(rendered[rendered.length - 1]).toBe(planes);
     expect(api.start).toHaveBeenCalledWith(expect.objectContaining({
       immediate: false,
     }));

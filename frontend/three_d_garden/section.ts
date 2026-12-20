@@ -381,15 +381,16 @@ export const useAnimatedSectionPlanes = (
     transitionTargetSecond,
   ]);
 
+  const [first, second] = renderedConstants;
   const planes = React.useMemo(() => {
     const normal = displayAxis == "x"
       ? new Vector3(1, 0, 0)
       : new Vector3(0, 1, 0);
     return [
-      new Plane(normal, renderedConstants[0]),
-      new Plane(normal.clone().negate(), renderedConstants[1]),
+      new Plane(normal, first),
+      new Plane(normal.clone().negate(), second),
     ];
-  }, [displayAxis, renderedConstants]);
+  }, [displayAxis, first, second]);
   return { mounted, planes, axis: displayAxis, opacity };
 };
 

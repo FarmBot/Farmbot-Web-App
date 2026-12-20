@@ -37,15 +37,19 @@ afterEach(() => {
 describe("<ThreeDGarden />", () => {
   const render = (ui: React.ReactElement) => {
     const designer = fakeDesignerState();
-    const stateFor = (currentBot: typeof bot, plantUUID?: string) => ({
+    type Section = Pick<typeof designer, "threeDSectionCenter"
+      | "threeDSectionWidth">;
+    const stateFor = (currentBot: typeof bot, plantUUID?: string,
+      section?: Section) => ({
       bot: currentBot,
       resources: { consumers: { farm_designer: {
-        ...designer, hoveredPlant: { plantUUID },
+        ...designer, ...section, hoveredPlant: { plantUUID },
       } } },
     });
     const store = createStore((state: ReturnType<typeof stateFor> = stateFor(bot),
-      action: { type: string, bot?: typeof bot, uuid?: string }) =>
-      stateFor(action.bot || state.bot, action.uuid));
+      action: { type: string, bot?: typeof bot, uuid?: string,
+        section?: Section }) =>
+      stateFor(action.bot || state.bot, action.uuid, action.section));
     return {
       ...renderUI(ui, {
         wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
@@ -150,6 +154,27 @@ describe("<ThreeDGarden />", () => {
       <ThreeDGarden {...p} config={{ ...p.config, ...config }} />
     </preview.ToolScenePreviewContext.Provider>);
     expect(renderer).toHaveBeenCalledWith({ bridge, animated }, undefined);
+  });
+
+  it("applies live section dimensions to the clipping layer", () => {
+    const layer = jest.spyOn(garden, "GardenSectionLayer").mockReturnValue(<div />);
+    const p = fakeProps();
+    p.addPlantProps.designer.threeDSectionOpen = true;
+    const { store } = render(<ThreeDGarden {...p} />);
+    const section = {
+      threeDSectionCenter: { x: 777, y: 120 }, threeDSectionWidth: 560,
+    };
+    act(() => { store.dispatch({ type: "drag", section }); });
+    expect(last(layer.mock.calls)?.[0].designer).toMatchObject({
+      ...section, threeDSectionOpen: true,
+    });
+    layer.mockClear();
+    act(() => {
+      store.dispatch({ type: "drag", section: {
+        ...section, threeDSectionCenter: { ...section.threeDSectionCenter },
+      } });
+    });
+    expect(layer).not.toHaveBeenCalled();
   });
 
   it("highlights inventory rows and restores the open panel on leave", () => {

@@ -50,6 +50,7 @@ const Coordinate = (props: ControlLabelProps) => {
     {[...String(props.children)].map((char, i) => {
       const left = x;
       x += font.data.glyphs[char].ha * size / font.data.resolution;
+      if (char == " ") { return; }
       return <Mesh key={i} position={[left, 0, 0]} geometry={digits.get(char)}
         raycast={controlRaycast(props.enabled !== false)}>
         <MeshBasicMaterial
@@ -65,7 +66,8 @@ const Coordinate = (props: ControlLabelProps) => {
 
 const LabelText = (props: ControlLabelProps) => {
   if (Number.isSafeInteger(props.children) ||
-    (typeof props.children == "string" && /^-?\d+mm$/.test(props.children))) {
+    (typeof props.children == "string"
+      && /^(?:[XY] )?-?\d+mm$/.test(props.children))) {
     return <Coordinate {...props} />;
   }
   const renderOptions = resolveControlRenderOptions(props);

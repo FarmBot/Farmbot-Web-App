@@ -1,10 +1,8 @@
 import React from "react";
-import { Billboard } from "@react-three/drei";
 import { SectionLine } from "./section_line";
 import { Plane, Shape } from "three";
 import { Config, PositionConfig } from "./config";
 import { Group, Mesh, MeshBasicMaterial } from "./components";
-import { Text } from "./elements";
 import {
   get3DPositionFunc, getGardenPositionFunc,
 } from "./helpers";
@@ -20,8 +18,9 @@ import {
   sectionWidthMax, SECTION_WIDTH_MIN, toggleSectionAxis,
 } from "../farm_designer/three_d_section";
 import {
-  ControlArrow, ControlDragEvent, ControlHandle, ControlPillButton,
-  ControlSphere, CONTROL_SIZE_ARROW_WIDTH, noControlRaycast, planeConstraint,
+  ControlArrow, ControlDragEvent, ControlHandle, ControlLabel,
+  ControlPillButton, ControlSphere, CONTROL_SIZE_ARROW_WIDTH, noControlRaycast,
+  planeConstraint,
 } from "./controls";
 import { clickWasDragged } from "./click_event";
 import { t } from "../i18next_wrapper";
@@ -699,22 +698,19 @@ export const SectionControls = (props: SectionControlsProps) => {
             payload: false,
           })} />)}
       {centerDragPosition &&
-        <Billboard follow={true} position={[
-          centerDragPosition[0],
-          centerDragPosition[1],
-          layout.z + SECTION_CONTROL_MARKER_RADIUS * 2,
-        ]}>
-          <Text
-            name={"section-center-handle-label"}
-            fontSize={SECTION_CONTROL_LABEL_SIZE}
-            color={SECTION_CONTROL_COLOR}
-            depthTest={true}
-            renderOrder={SECTION_CONTROL_RENDER_ORDER}
-            rotation={[0, 0, 0]}
-            position={[0, 0, 0]}>
-            {`${axis.toUpperCase()} ${center.toFixed(0)}mm`}
-          </Text>
-        </Billboard>}
+        <ControlLabel
+          name={"section-center-handle-label"}
+          fontSize={SECTION_CONTROL_LABEL_SIZE}
+          color={SECTION_CONTROL_COLOR}
+          depthTest={true}
+          renderOrder={SECTION_CONTROL_RENDER_ORDER}
+          position={[
+            centerDragPosition[0],
+            centerDragPosition[1],
+            layout.z + SECTION_CONTROL_MARKER_RADIUS * 2,
+          ]}>
+          {`${axis.toUpperCase()} ${center.toFixed(0)}mm`}
+        </ControlLabel>}
     </Group>
     <Group name={"section-near-plane-controls"}>
       <SectionLine id={"section-near-plane-line"}

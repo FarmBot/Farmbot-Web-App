@@ -887,6 +887,7 @@ export interface GardenModelProps {
   panelCamera?: boolean;
   panelCameraStore?: PanelCameraStore;
   SelectionLayer?: typeof ThreeDObjectSelectionLayer;
+  SectionLayer?: typeof GardenSectionLayer;
   onDetailsRevealStart?(): void;
   onLoadComplete?(): void;
   viewPrismBridgeRef?: React.RefObject<ViewPrismBridge | null>;
@@ -2634,6 +2635,10 @@ interface GardenSectionLayerProps {
   modelRoot: Object3D | undefined;
 }
 
+const MemoSectionControls = React.memo(SectionControls);
+const MemoCutFaces = React.memo(SectionCutFaces);
+const MemoGroundOverlays = React.memo(SectionGroundOverlays);
+
 export const GardenSectionLayer = (props: GardenSectionLayerProps) => {
   const springPosition = useBotPositionSnapshot(props.botPositionStore);
   const renderedBotPosition = props.botSpringActive
@@ -2663,7 +2668,7 @@ export const GardenSectionLayer = (props: GardenSectionLayerProps) => {
 
   return <>
     {animated.mounted && planes[0] &&
-      <SectionCutFaces
+      <MemoCutFaces
         config={props.config}
         configPosition={renderedBotPosition}
         axis={animated.axis}
@@ -2673,13 +2678,13 @@ export const GardenSectionLayer = (props: GardenSectionLayerProps) => {
         opacity={animated.opacity}
         getZ={props.getZ} />}
     {animated.mounted &&
-      <SectionGroundOverlays
+      <MemoGroundOverlays
         config={props.config}
         configPosition={renderedBotPosition}
         sectionOpacity={animated.opacity} />}
     {animated.mounted && props.designer && props.dispatch
       && planes[0] && planes[1] &&
-      <SectionControls
+      <MemoSectionControls
         key={animated.axis}
         config={props.config}
         configPosition={renderedBotPosition}
@@ -3951,6 +3956,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     selectionPanelOpen,
   ]);
   const selectedLocation = props.route.locationSelection;
+  const SectionLayer = props.SectionLayer || GardenSectionLayer;
   const SelectionLayer = props.SelectionLayer || ThreeDObjectSelectionLayer;
   const hoverDesigner = addPlantProps?.designer;
   const hoverScene: string = hoverDesigner?.featuredScene || config.scene;
@@ -4365,7 +4371,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           complete={detailsReveal} />
         {config.cameraFitDebug &&
           <CameraFitDebug {...activeCameraFit} />}
-        <GardenSectionLayer
+        <SectionLayer
           bridgeRef={sectionBridgeRef}
           botSpringActive={farmbotVisible}
           botPositionStore={botPositionStore}

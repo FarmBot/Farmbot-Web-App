@@ -499,7 +499,7 @@ describe("section controls", () => {
       .props.onPointerMove(event(100, 500)));
     expect(wrapper.root.findAllByProps({
       name: "section-center-handle-label",
-    }).length).toBeGreaterThan(0);
+    })[0].props.children).toEqual("X 600mm");
     expect(controlProps.dispatch).toHaveBeenLastCalledWith({
       type: Actions.SET_3D_SECTION_CENTER,
       payload: { x: 600, y: 300 },

@@ -65,6 +65,14 @@ describe("<ControlLabel />", () => {
     expect(meshes.mock.calls[2][0].geometry)
       .toBe(meshes.mock.calls[3][0].geometry);
     expect(meshes.mock.calls[0][0].geometry).toBe(first.geometry);
+    meshes.mockClear();
+    rerender(label("X 2mm"));
+    expect(meshes.mock.calls).toHaveLength(4);
+    const { glyphs, resolution } = font.data;
+    expect(meshes.mock.calls[1][0].position).toEqual([
+      glyphs.X.ha * 28 / resolution + glyphs[" "].ha * 28 / resolution, 0, 0,
+    ]);
+    expect(meshes.mock.calls[1][0].geometry).toBe(first.geometry);
     expect(dispose).not.toHaveBeenCalled();
     unmount();
     expect(dispose).toHaveBeenCalledTimes(1);

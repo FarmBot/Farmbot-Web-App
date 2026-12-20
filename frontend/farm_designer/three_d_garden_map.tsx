@@ -614,6 +614,15 @@ const threeDDesignerState = (props: ThreeDGardenMapProps): ThreeDDesignerState =
   return result;
 };
 
+// DesignerSection reads live dimensions without rerendering the whole garden.
+const sameSceneDesigner = (
+  previous: ThreeDDesignerState,
+  next: ThreeDDesignerState,
+) => {
+  const { threeDSectionCenter, threeDSectionWidth } = next;
+  return isEqual({ ...previous, threeDSectionCenter, threeDSectionWidth }, next);
+};
+
 const reconcileSceneProps = (
   previous: ThreeDGardenMapSceneProps,
   previousInput: ThreeDGardenMapSceneProps,
@@ -624,7 +633,9 @@ const reconcileSceneProps = (
   const entries = keys.map(key => {
     // A resource refresh can supply equivalent copies. Compare each new
     // reference once, then reuse the scene's stable value during motion.
-    if (previousInput[key] === next[key] || isEqual(previous[key], next[key])) {
+    if (previousInput[key] === next[key] || (key == "designer"
+      ? sameSceneDesigner(previous.designer, next.designer)
+      : isEqual(previous[key], next[key]))) {
       return [key, previous[key]];
     }
     perfCount(`change.ThreeDGardenMap.${key}`);
