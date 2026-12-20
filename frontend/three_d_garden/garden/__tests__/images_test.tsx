@@ -439,7 +439,7 @@ describe("<ImageTexture />", () => {
     expect(photos[0].position).not.toEqual(photos[2].position);
     expect(screen.getAllByText("image-border").length).toEqual(1);
     expect(document.querySelector(".render-texture"))
-      .toHaveAttribute("data-frames", "2");
+      .toHaveAttribute("data-frames", "1");
     rerender(<ImageTexture {...p} config={{ ...p.config, lightsDebug: true }} />);
     expect(document.querySelectorAll(".decal")).toHaveLength(4);
   });
@@ -553,7 +553,7 @@ describe("<ImageTexture />", () => {
     expect(screen.queryAllByText("image").length).toEqual(1);
   });
 
-  it("renders demo images", async () => {
+  it("renders one soil frame on mount and another when photos arrive", async () => {
     mockDemo = true;
     const p = fakeProps();
     p.config.imgCenterX = 0;
@@ -575,7 +575,8 @@ describe("<ImageTexture />", () => {
     await flushPhotos();
     expect(screen.getByText("image")).toBeInTheDocument();
     expect(loader).toHaveBeenCalledWith("/soil.png");
-    expect(renderTexture).toHaveBeenCalledTimes(2);
+    expect(renderTexture.mock.calls.map(([props]) => props.frames))
+      .toEqual([1, 1]);
     renderTexture.mockRestore();
   });
 

@@ -240,7 +240,7 @@ type SoilTextureProps = React.ComponentProps<typeof RenderTexture> & {
 };
 
 const SoilTexture = ({ urls, requests, mip, ...props }: SoilTextureProps) => {
-  // A photo can finish loading after RenderTexture's two frames.
+  // A photo can finish loading after RenderTexture's initial frame.
   const [, render] = React.useReducer(count => count + 1, 0);
   // Batch arrivals so a stream of photos doesn't redraw the entire soil per file.
   const redraw = React.useMemo(() => throttle(render, 300), []);
@@ -329,7 +329,7 @@ const ImageTextureBase = (props: ImageTextureProps) => {
     requests={requests}
     mip={mip}
     attach={"map"}
-    frames={2}
+    frames={1}
     width={textureWidth}
     height={textureHeight}
     repeat={mirrorTextureProps.repeat}
