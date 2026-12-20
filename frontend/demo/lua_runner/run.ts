@@ -17,7 +17,7 @@ import { sortGroupBy } from "../../point_groups/point_group_sort";
 import { LUA_HELPERS } from "./lua";
 import {
   clean, createRecursiveNotImplemented, csToLua, filterPoint, flattenLuaPath,
-  jsToLua, luaToJs, moveAction,
+  jsToLua, luaTableToJs, luaToJs, moveAction, returnLuaRows,
 } from "./util";
 import { Action, XyzNumber } from "./interfaces";
 import {
@@ -286,9 +286,9 @@ const prepareLua =
         if (slotsOnly) {
           apiToolSlotsCache ||= apiPointsGetCache.filter(point =>
             point.pointer_type == "ToolSlot");
+          return returnLuaRows(L, apiToolSlotsCache);
         }
-        jsToLua(L, slotsOnly ? apiToolSlotsCache : apiPointsGetCache);
-        return 1;
+        return returnLuaRows(L, apiPointsGetCache);
       } else if (url == "/api/points" && method == "POST") {
         lua.lua_getfield(L, 1, to_luastring("body"));
         const body = luaToJs(L, -1) as object;
@@ -306,8 +306,7 @@ const prepareLua =
       } else if (method == "GET" && url == "/api/tools") {
         const results = allTools()
           .map(p => p.body).map(clean);
-        jsToLua(L, results);
-        return 1;
+        return returnLuaRows(L, results);
       } else if (method == "GET" && url.startsWith("/api/curves")) {
         const curveId = parseInt("" + last(url.split("/")));
         const curve = allCurves()
@@ -335,8 +334,7 @@ const prepareLua =
         .map(plant => plant.body)
         .filter(filterPoint(params, "planted"))
         .map(clean);
-      jsToLua(L, plants);
-      return 1;
+      return returnLuaRows(L, plants);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_plants"));
 
@@ -346,8 +344,7 @@ const prepareLua =
         .map(weed => weed.body)
         .filter(filterPoint(params, "active"))
         .map(clean);
-      jsToLua(L, weeds);
-      return 1;
+      return returnLuaRows(L, weeds);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_weeds"));
 
@@ -357,8 +354,7 @@ const prepareLua =
         .map(point => point.body)
         .filter(filterPoint(params, undefined))
         .map(clean);
-      jsToLua(L, points);
-      return 1;
+      return returnLuaRows(L, points);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_generic_points"));
 
@@ -391,8 +387,7 @@ const prepareLua =
       const groupId = luaToJs(L, 1) as number;
       groupBodiesCache[groupId] ||= getGroupPoints(resources, groupId)
         .map(point => point.body).map(clean);
-      jsToLua(L, groupBodiesCache[groupId]);
-      return 1;
+      return returnLuaRows(L, groupBodiesCache[groupId]);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_group"));
 
@@ -400,22 +395,22 @@ const prepareLua =
       const groupId = luaToJs(L, 1) as number;
       groupIdsCache[groupId] ||= getGroupPoints(resources, groupId)
         .map(point => point.body.id).map(clean);
-      jsToLua(L, groupIdsCache[groupId]);
-      return 1;
+      return returnLuaRows(L, groupIdsCache[groupId]);
     });
     lua.lua_setfield(L, envIndex, to_luastring("group"));
 
     lua.lua_pushjsfunction(L, () => {
-      const points = luaToJs(L, 1) as Point[];
+      lauxlib.luaL_checktype(L, 1, lua.LUA_TTABLE);
       const sortMethod = luaToJs(L, 2) as PointGroupSortType;
-      const taggedPoints = points.map(point => ({
-        body: point,
-        uuid: uuid(),
-      })) as TaggedPoint[];
-      const results = sortGroupBy(sortMethod, taggedPoints)
-        .map(p => p.body).map(clean);
-      jsToLua(L, results);
-      return 1;
+      return luaTableToJs(L, 1, rows => {
+        const taggedPoints = (rows as Point[]).map(point => ({
+          body: point,
+          uuid: uuid(),
+        })) as TaggedPoint[];
+        const results = sortGroupBy(sortMethod, taggedPoints)
+          .map(p => p.body).map(clean);
+        return returnLuaRows(L, results);
+      });
     });
     lua.lua_setfield(L, envIndex, to_luastring("sort"));
 

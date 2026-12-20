@@ -1180,6 +1180,59 @@ describe("runDemoLuaCode()", () => {
     expect(console.log).toHaveBeenCalledWith("2");
   });
 
+  it("interpolates curves and clamps days outside the given range", () => {
+    const curve = fakeCurve();
+    curve.body.id = 5;
+    curve.body.data = { "8": 2, "2": 0, "5": 10 };
+    mockResources = buildResourceIndex([curve]);
+    expect(runModule.executeLua(0, `
+      local curve = get_curve(5)
+      return {curve.day(1), curve.day(3), curve.day("5.0"),
+        curve.day(6.5), curve.day(10)}
+    `, []).returnValue).toEqual([0, 3.33, 10, 6, 2]);
+  });
+
+  it("plans a large sorted list with independent, editable rows", () => {
+    mockResources = buildResourceIndex(lodash.range(1, 136).map(id => {
+      const plant = fakePlant();
+      plant.body.id = id;
+      plant.body.plant_stage = "planted";
+      plant.body.x = 136 - id;
+      plant.body.meta = { label: "plant" };
+      return plant;
+    }));
+    const code = `
+      local plants = get_plants()
+      local ordered = sort(plants, "xy_ascending")
+      ordered[1].meta.label = "first"
+      print(#ordered, ordered[1].id, ordered[65].id, ordered[135].id,
+        plants[135].meta.label)
+    `;
+    const plan = runModule.planLua(0, code, []);
+    expect(plan.next().done).toBe(false); // prepare the helpers
+    expect(plan.next().done).toBe(false); // pause during table conversion
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    const actions = [{ type: "print", args: ["135\t135\t71\t1\tplant"] }];
+    expect(step.value).toEqual(actions);
+    expect(runModule.executeLua(0, code, []).actions).toEqual(actions);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("discards pending actions if a resumed plan fails", () => {
+    const plan = runModule.planLua(0, `
+      print("starting")
+      local points = {}
+      for i = 1, 80 do points[i] = {x = i, y = 0} end
+      sort(points, "xy_ascending")
+      sort(nil, "xy_ascending")
+    `, []);
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    expect(step.value).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("table expected"));
+  });
+
   it("runs sort", () => {
     const point1 = fakePlant();
     point1.body.id = 1;

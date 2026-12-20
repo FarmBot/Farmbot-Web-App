@@ -63,18 +63,34 @@ export const flattenLuaPath = (path: unknown[]): string[] =>
       ? flattenLuaPath(item)
       : ["" + item]);
 
-const luaTableToJs = (L: unknown, idx: number): unknown => {
+// Lua count hooks cannot interrupt a JavaScript helper. A continuation
+// lets the planner return to the browser between batches of table entries.
+const pauseRows = (L: unknown, count: number) =>
+  count % 64 === 0 && lua.lua_isyieldable(L);
+
+export const luaTableToJs = (
+  L: unknown, idx: number, done?: (rows: unknown) => number,
+): unknown => {
   lauxlib.luaL_checkstack(L, 2); // key, value
   const absIndex = lua.lua_absindex(L, idx);
   const keyVals: [string | number, unknown][] = [];
-
   lua.lua_pushnil(L);
-  while (lua.lua_next(L, absIndex)) {
-    const key = luaToJs(L, -2) as (string | number);
-    const val = luaToJs(L, -1);
-    keyVals.push([key, val]);
-    lua.lua_pop(L, 1);
-  }
+  const read = (): unknown => {
+    while (lua.lua_next(L, absIndex)) {
+      const key = luaToJs(L, -2) as (string | number);
+      keyVals.push([key, luaToJs(L, -1)]);
+      lua.lua_pop(L, 1);
+      if (done && pauseRows(L, keyVals.length)) {
+        return lua.lua_yieldk(L, 0, 0, read);
+      }
+    }
+    const result = tableValues(keyVals);
+    return done ? done(result) : result;
+  };
+  return read();
+};
+
+const tableValues = (keyVals: [string | number, unknown][]) => {
   const isArrayLike =
     keyVals.every(([k]) => typeof k === "number");
   if (isArrayLike) {
@@ -95,6 +111,22 @@ export const jsToLua = (L: unknown, value: unknown): void =>
   pushLuaValue(L, value, new Map());
 
 type LuaProxy = (state: unknown) => void;
+
+export const returnLuaRows = (L: unknown, rows: unknown[]): number => {
+  const keys = new Map<string, LuaProxy>();
+  lauxlib.luaL_checkstack(L, 2);
+  lua.lua_newtable(L);
+  let i = 0;
+  const write = (): number => {
+    while (i < rows.length) {
+      pushLuaValue(L, rows[i], keys);
+      lua.lua_rawseti(L, -2, ++i);
+      if (pauseRows(L, i)) { return lua.lua_yieldk(L, 0, 0, write); }
+    }
+    return 1;
+  };
+  return write();
+};
 
 const pushLuaValue = (
   L: unknown,

@@ -394,55 +394,19 @@ function get_curve(curve_id)
 
   function get_day_value(day)
     local day = tonumber(day)
-    local day_string = tostring(day)
-    local value = curve_data.data[day_string]
-    if value ~= nil then
-      return value
-    end
-
-    local data_days = {}
-    local i = 0
-    for day_key, _ in pairs(curve_data.data) do
-      i = i + 1
-      data_days[i] = tonumber(day_key)
-    end
-    table.sort(data_days)
-
-    local greater_days = {}
-    local i = 0
-    for _, k in pairs(data_days) do
-      if k > day then
-        i = i + 1
-        greater_days[i] = k
+    local prev_day, next_day, prev_value, next_value
+    for key, amount in pairs(curve_data.data) do
+      local k = tonumber(key)
+      if k == day then return amount end
+      if k < day and (not prev_day or k > prev_day) then
+        prev_day, prev_value = k, amount
+      elseif k > day and (not next_day or k < next_day) then
+        next_day, next_value = k, amount
       end
     end
-    table.sort(greater_days)
 
-    local lesser_days = {}
-    local i = 0
-    for _, k in pairs(data_days) do
-      if k < day then
-        i = i + 1
-        lesser_days[i] = k
-      end
-    end
-    table.sort(lesser_days)
-
-    local prev_day = lesser_days[#lesser_days]
-    local next_day = greater_days[1]
-
-    if prev_day == nil then
-      local first_day = tostring(math.floor(data_days[1]))
-      return curve_data.data[first_day]
-    end
-
-    if next_day == nil then
-      local last_day = tostring(math.floor(data_days[#data_days]))
-      return curve_data.data[last_day]
-    end
-
-    local prev_value = curve_data.data[tostring(math.floor(prev_day))]
-    local next_value = curve_data.data[tostring(math.floor(next_day))]
+    if not prev_day then return next_value end
+    if not next_day then return prev_value end
 
     local exact_value = (prev_value * (next_day - day) + next_value * (day - prev_day))
       / (next_day - prev_day)
