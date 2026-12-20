@@ -38,7 +38,12 @@ describe("isTaggedResource()", () => {
 
   it("reports malformed resources", () => {
     const log = jest.spyOn(console, "error").mockImplementation(jest.fn());
-    [{ kind: 42 }, { uuid: 42 }, { body: "invalid" }].forEach(field => {
+    const invalid = [
+      { kind: 42 }, { kind: undefined }, { uuid: 42 }, { uuid: undefined },
+      { kind: Object("Tool") }, { uuid: Object("Tool.1.1") },
+      { body: "invalid" },
+    ];
+    invalid.forEach(field => {
       const resource = { ...fakeTool(), ...field };
       expect(isTaggedResource(resource)).toBeFalsy();
       expect(log).toHaveBeenCalledWith(JSON.stringify(resource));

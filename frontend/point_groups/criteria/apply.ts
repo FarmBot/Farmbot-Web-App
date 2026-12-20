@@ -1,6 +1,7 @@
 import { get, uniq, gt, lt, isNumber, isEqual } from "lodash";
 import { TaggedPoint, TaggedPointGroup } from "farmbot";
 import moment from "moment";
+import { parseTimestamp } from "../../util/util";
 import { PointGroupCriteria, DEFAULT_CRITERIA } from "./interfaces";
 
 /** Check if day criteria field is unset. */
@@ -33,15 +34,14 @@ const criteriaChecks = (
     }
     case "day": {
       if (dayCriteriaEmpty(criteria.day)) { return []; }
-      const cutoff = moment(now).subtract(criteria.day.days_ago, "days");
+      const cutoff = moment(now).subtract(criteria.day.days_ago, "days").valueOf();
       return [point => {
         const date = point.body.pointer_type == "Plant"
           ? point.body.planted_at
           : point.body.created_at;
         if (!date) { return false; }
-        return criteria.day.op == "<"
-          ? moment(date).isAfter(cutoff)
-          : moment(date).isBefore(cutoff);
+        const time = parseTimestamp(date);
+        return criteria.day.op == "<" ? time > cutoff : time < cutoff;
       }];
     }
     default:

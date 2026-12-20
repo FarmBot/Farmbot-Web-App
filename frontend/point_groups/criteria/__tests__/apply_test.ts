@@ -94,6 +94,22 @@ describe("selectPointsByCriteria()", () => {
     expect(result).toEqual([matchingPoint]);
   });
 
+  it("checks age to the millisecond across time zones", () => {
+    const criteria = fakeCriteria();
+    const plant = fakePlant();
+    plant.body.planted_at = "2026-06-07T12:00:00-04:00";
+    const newer = fakePoint();
+    newer.body.created_at = "2026-06-07T16:00:00.001Z";
+    const older = fakePoint();
+    older.body.created_at = "2026-06-07T15:59:59.999Z";
+    const points = [plant, newer, older];
+    const now = moment.utc("2026-06-14T16:00:00Z");
+    criteria.day = { days_ago: 7, op: "<" };
+    expect(selectPointsByCriteria(criteria, points, now)).toEqual([newer]);
+    criteria.day.op = ">";
+    expect(selectPointsByCriteria(criteria, points, now)).toEqual([older]);
+  });
+
   it("matches age greater than 1 day old", () => {
     const criteria = fakeCriteria();
     criteria.string_eq = {};

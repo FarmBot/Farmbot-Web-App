@@ -1,4 +1,5 @@
 import moment from "moment";
+import { parseTimestamp } from "../../util/util";
 import {
   BooleanConfigKey,
   StringConfigKey,
@@ -52,13 +53,6 @@ export const calculateImageAgeInfo = (latestImages: TaggedImage[]) => {
 const format = (input: string | undefined): string =>
   JSON.stringify(input || "none").replace(/"/g, "");
 
-// Speed up API timestamps while retaining Moment's handling of saved filters
-// with local dates or alternate time zone formats.
-const timestamp = (value: string) =>
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)
-    ? Date.parse(value)
-    : moment(value).valueOf();
-
 export const imageInRange =
   (image: TaggedImage | undefined,
     imageFilterBegin: string | undefined,
@@ -66,9 +60,9 @@ export const imageInRange =
   ): FlagValue => {
     if (!image) { return { value: false, reason: "no image" }; }
     const createdAt = image.body.created_at;
-    const time = imageFilterBegin || imageFilterEnd ? timestamp(createdAt) : 0;
-    const afterBegin = !imageFilterBegin || time > timestamp(imageFilterBegin);
-    const beforeEnd = !imageFilterEnd || time < timestamp(imageFilterEnd);
+    const time = imageFilterBegin || imageFilterEnd ? parseTimestamp(createdAt) : 0;
+    const afterBegin = !imageFilterBegin || time > parseTimestamp(imageFilterBegin);
+    const beforeEnd = !imageFilterEnd || time < parseTimestamp(imageFilterEnd);
     return {
       value: afterBegin && beforeEnd,
       get reason() {

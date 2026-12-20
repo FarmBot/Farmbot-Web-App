@@ -8,6 +8,13 @@ afterEach(() => {
 
 
 describe("util", () => {
+  it("parses API timestamps and browser-local dates", () => {
+    expect(Util.parseTimestamp("2026-06-07T16:00:00.123Z"))
+      .toEqual(Date.UTC(2026, 5, 7, 16, 0, 0, 123));
+    expect(Util.parseTimestamp("2026-06-07"))
+      .toEqual(new Date(2026, 5, 7).valueOf());
+  });
+
   describe("scrollToBottom", () => {
     it("returns early if element is not found", () => {
       document.body.innerHTML =

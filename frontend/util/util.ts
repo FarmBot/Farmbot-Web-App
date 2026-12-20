@@ -151,6 +151,12 @@ export const parseIntInput = (input: string): number => {
   return int === 0 ? 0 : int;
 };
 
+// Parse Rails timestamps directly and keep Moment for other date formats.
+export const parseTimestamp = (value: string) =>
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)
+    ? Date.parse(value)
+    : moment(value).valueOf();
+
 export const timeFormatString =
   (timeSettings: TimeSettings | undefined): string => {
     const subHour = timeSettings?.seconds ? "mm:ss" : "mm";

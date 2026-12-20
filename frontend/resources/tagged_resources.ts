@@ -1,4 +1,4 @@
-import { isObject, isString, chain } from "lodash";
+import { isObject, chain } from "lodash";
 import { betterCompact } from "../util";
 import { assertUuid } from "./util";
 import {
@@ -46,8 +46,8 @@ export function sanityCheck(x: object): x is TaggedResource {
 export function isTaggedResource(x: object): x is TaggedResource {
   const resource = x as Partial<TaggedResource>;
   if (isObject(resource) &&
-    isString(resource.kind) &&
-    isString(resource.uuid) &&
+    typeof resource.kind == "string" &&
+    typeof resource.uuid == "string" &&
     isObject(resource.body)) {
     return true;
   }
