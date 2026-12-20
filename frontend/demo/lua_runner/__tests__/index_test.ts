@@ -36,7 +36,7 @@ import * as lodash from "lodash";
 import { TOAST_OPTIONS } from "../../../toast/constants";
 import * as crud from "../../../api/crud";
 import * as runModule from "../run";
-import { setCurrent } from "../actions";
+import { eStop, setCurrent } from "../actions";
 import { API } from "../../../api";
 
 API.setBaseUrl("");
@@ -105,6 +105,25 @@ describe("runDemoSequence()", () => {
     console.log = jest.fn();
     jest.useFakeTimers();
     setCurrent({ x: 0, y: 0, z: 0 });
+  });
+
+  it("shares the planning budget across short steps", async () => {
+    const sequence = fakeSequence();
+    sequence.body.id = 1;
+    sequence.body.body = [
+      { kind: "lua", args: { lua: 'print("one")' } },
+      { kind: "lua", args: { lua: 'print("two")' } },
+    ];
+    jest.spyOn(performance, "now")
+      .mockReturnValueOnce(0).mockReturnValueOnce(10).mockReturnValue(20);
+    const finished = runDemoSequence(buildResourceIndex([sequence]).index, 1, []);
+    expect(finished).toBeInstanceOf(Promise);
+    jest.runOnlyPendingTimers();
+    expect(console.log).not.toHaveBeenCalled();
+    await finished;
+    jest.runAllTimers();
+    expect(console.log).toHaveBeenNthCalledWith(1, "one");
+    expect(console.log).toHaveBeenNthCalledWith(2, "two");
   });
 
   it("runs sequence with number variable", () => {
@@ -789,6 +808,36 @@ describe("runDemoLuaCode()", () => {
       firmwareConfig,
       fakeWebAppConfig(),
     ]);
+  });
+
+  it("keeps commands ordered while a long Lua loop yields", async () => {
+    jest.spyOn(performance, "now")
+      .mockReturnValueOnce(0).mockReturnValueOnce(2).mockReturnValue(30);
+    const first = runDemoLuaCode(`
+      local total = 0
+      for i = 1, 2000 do total = total + i end
+      print(total)
+    `);
+    const second = runDemoLuaCode('print("done")');
+    expect(console.log).not.toHaveBeenCalled();
+    expect(first).toBeInstanceOf(Promise);
+    jest.runOnlyPendingTimers();
+    await Promise.all([first, second]);
+    jest.runAllTimers();
+    expect(console.log).toHaveBeenNthCalledWith(1, "2001000");
+    expect(console.log).toHaveBeenNthCalledWith(2, "done");
+  });
+
+  it("discards paused and queued commands on E-stop", async () => {
+    let now = 0;
+    jest.spyOn(performance, "now").mockImplementation(() => now += 20);
+    const first = runDemoLuaCode('print("first")');
+    const next = runDemoLuaCode('print("second")');
+    eStop();
+    jest.runAllTimers();
+    await Promise.all([first, next]);
+    jest.runAllTimers();
+    expect(console.log).not.toHaveBeenCalled();
   });
 
   it("runs print", () => {

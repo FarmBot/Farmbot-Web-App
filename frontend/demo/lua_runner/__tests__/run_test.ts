@@ -29,6 +29,18 @@ describe("runLua()", () => {
     (store as unknown as { getState: Function }).getState = originalGetState;
   });
 
+  it("plans absolute XYZ moves as axis overwrites with configured routing", () => {
+    const [move] = runLua(0, 'type = "Plant"; move{x = 1.5, y = 0, z = -2}', []);
+    expect(move.type).toEqual("_move");
+    expect(JSON.parse(String(move.args[0]))).toEqual(
+      ["x", "y", "z"].map((axis, i) => ({
+        kind: "axis_overwrite",
+        args: {
+          axis, axis_operand: { kind: "numeric", args: { number: [1.5, 0, -2][i] } },
+        },
+      })));
+  });
+
   it.each([undefined, { x: 10, y: 20, z: 0 }])(
     "returns actions with starting position %j", currentPosition => {
       const code = `

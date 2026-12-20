@@ -57,14 +57,14 @@ const loadHelpers = (L: unknown) => {
   helperBytecode = new Uint8Array(bytes);
 };
 
-export const executeLua =
+const prepareLua =
   (
     depth: number,
     luaCode: string,
     variables: ParameterApplication[],
     currentPosition?: XyzNumber,
     currentPins?: Record<number, number>,
-  ): LuaResult => {
+  ) => {
     const actions: Action[] = [];
     const getCurrentPosition = () =>
       getPositionAfterActions(actions, variables, currentPosition);
@@ -739,7 +739,19 @@ export const executeLua =
     loadHelpers(L);
     lua.lua_pushvalue(L, -2);
     lua.lua_setupvalue(L, -2, 1);
-    lua.lua_pcall(L, 0, 0, 0);
+    lua.lua_pushjsfunction(L, () => {
+      const body = XYZ.map((axis, i) => ({
+        kind: "axis_overwrite",
+        args: {
+          axis, axis_operand: {
+            kind: "numeric", args: { number: lua.lua_tonumber(L, i + 1) },
+          },
+        },
+      }));
+      actions.push({ type: "_move", args: [JSON.stringify(body)], variables });
+      return 0;
+    });
+    lua.lua_pcall(L, 1, 0, 0);
 
     lua.lua_pushjsfunction(L, () => {
       actions.push({ type: "emergency_lock", args: [] });
@@ -765,24 +777,55 @@ export const executeLua =
     if (statusLoad !== lua.LUA_OK) {
       const errorMsg = `Lua load error: ${luaToJs(L, -1)}`;
       error(errorMsg);
-      return { actions: [], returnValue: undefined };
+      return;
     }
 
     lua.lua_pushvalue(L, -2);
     lua.lua_setupvalue(L, -2, 1);
-
-    const statusCall = lua.lua_pcall(L, 0, lua.LUA_MULTRET, 0);
-    if (statusCall !== lua.LUA_OK) {
-      const errorMsg = `Lua call error: ${luaToJs(L, -1)}`;
-      error(errorMsg);
-      return { actions: [], returnValue: undefined };
-    }
-    const returnValue = lua.lua_gettop(L) > envIndex
-      ? luaToJs(L, envIndex + 1)
-      : undefined;
-    return { actions, returnValue };
+    return { L, actions, envIndex };
   };
 
+type LuaCall = NonNullable<ReturnType<typeof prepareLua>>;
+
+const finishLua = ({ L, actions, envIndex }: LuaCall, status: unknown): LuaResult => {
+  if (status !== lua.LUA_OK) {
+    error(`Lua call error: ${luaToJs(L, -1)}`);
+    return { actions: [], returnValue: undefined };
+  }
+  const returnValue = lua.lua_gettop(L) > envIndex
+    ? luaToJs(L, envIndex + 1)
+    : undefined;
+  return { actions, returnValue };
+};
+
+// Expressions, nested JS callbacks and previews need an immediate result.
+export const executeLua = (...args: Parameters<typeof prepareLua>): LuaResult => {
+  const call = prepareLua(...args);
+  return call
+    ? finishLua(call, lua.lua_pcall(call.L, 0, lua.LUA_MULTRET, 0))
+    : { actions: [], returnValue: undefined };
+};
+
+// Pause at Lua instruction boundaries so the browser can paint and handle input.
+// No device actions are submitted until the whole script has succeeded.
+export function* planLua(...args: Parameters<typeof prepareLua>) {
+  const call = prepareLua(...args);
+  if (!call) { return []; }
+  const { L } = call;
+  // The caller checks its frame budget between scripts and during long loops.
+  yield;
+  lua.lua_sethook(L, () => {
+    if (lua.lua_isyieldable(L)) {
+      lua.lua_yield(L, 0);
+    }
+  }, lua.LUA_MASKCOUNT, 1000);
+  let status = lua.lua_resume(L, undefined, 0);
+  while (status === lua.LUA_YIELD) {
+    yield;
+    status = lua.lua_resume(L, undefined, 0);
+  }
+  return finishLua(call, status).actions;
+}
 
 export const runLua =
   (

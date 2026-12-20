@@ -689,7 +689,17 @@ function move_body(input)
     return body
 end
 
+-- Plain coordinates need no nested RPC table. The runner still applies
+-- the configured axis order and safe height when it expands the move.
+local move_xyz = ...
+local value_type = type
 function move(input)
+    if value_type(input.x) == "number" and value_type(input.y) == "number"
+        and value_type(input.z) == "number" and not input.offset
+        and not input.variance and not input.grouping and not input.route
+        and not input.speed and not input.safe_z then
+        return move_xyz(input.x, input.y, input.z)
+    end
     cs_eval({
         kind = "rpc_request",
         args = {label = "move_cmd_lua", priority = 500},

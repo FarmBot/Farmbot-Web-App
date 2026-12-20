@@ -25,7 +25,7 @@ import { t } from "../../i18next_wrapper";
 import { API } from "../../api";
 import { isMessageType } from "../../sequences/interfaces";
 import {
-  cancelDemoMovement, demoMovementActive,
+  cancelDemoMovement, demoMovementActive, getDemoMovementStopVersion,
   getDemoMovementPosition, startDemoMovement,
 } from "./movement";
 import { perfCount } from "../../performance/perf";
@@ -465,6 +465,7 @@ export const syncCurrentFromBotPosition = () => {
 };
 
 export const eStop = () => {
+  planning = undefined;
   activeToken++;
   pending.length = 0;
   actionRunning = false;
@@ -714,10 +715,44 @@ export const runActions = (
   });
 };
 
+// Preserve command order across pauses, including jogs issued while planning.
+let planning: Promise<void> | undefined;
+export const runPlannedActions = (
+  plan: Generator<void, Action[]> | Action[],
+  variables: ParameterApplication[] | undefined,
+) => {
+  const version = getDemoMovementStopVersion();
+  const resume = (start: boolean): Promise<void> | void => {
+    if (version != getDemoMovementStopVersion()) { return; }
+    if (start) { syncCurrentFromBotPosition(); }
+    if (Array.isArray(plan)) {
+      runActions(expandActions(plan, variables));
+      return;
+    }
+    const deadline = performance.now() + 16;
+    let step = plan.next();
+    while (!step.done && performance.now() < deadline) { step = plan.next(); }
+    if (!step.done) {
+      const pause = window.scheduler?.yield?.()
+        ?? new Promise<void>(resolve => setTimeout(resolve, 0));
+      return pause.then(() => resume(false));
+    }
+    runActions(expandActions(step.value, variables));
+  };
+  const start = () => resume(true);
+  const result = planning ? planning.then(start, start) : start();
+  if (result) {
+    const queued = result.finally(() => {
+      if (planning === queued) { planning = undefined; }
+    });
+    planning = queued;
+    return queued;
+  }
+};
+
 export const runDemoMovementCommand = (
   command: DemoMovementCommand,
 ) => {
-  syncCurrentFromBotPosition();
   const action: Action = "position" in command
     ? {
       type: command.type,
@@ -731,7 +766,7 @@ export const runDemoMovementCommand = (
       type: command.type,
       args: [command.axis],
     };
-  runActions(expandActions([action], []));
+  return runPlannedActions([action], []);
 };
 
 const runNext = () => {
