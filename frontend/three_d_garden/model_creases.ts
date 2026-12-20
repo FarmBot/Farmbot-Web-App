@@ -13,19 +13,33 @@ interface Edge {
 export const modelCreases = (source: BufferGeometry, angle: number) => {
   const position = source.getAttribute("position");
   const index = source.getIndex();
-  const vertices = new Map<string, number>();
-  const ids = new Uint32Array(position.count);
+  const count = position.count;
+  const vertices = new Map<number | string, number>();
+  const ids = new Uint32Array(count);
   const v = new Vector3();
-  for (let i = 0; i < position.count; i++) {
-    const { x, y, z } = v.fromBufferAttribute(position, i).multiplyScalar(1e4);
-    const key = `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
-    const id = vertices.get(key) ?? vertices.size;
-    vertices.set(key, id);
-    ids[i] = id;
+  const previous = new Vector3();
+  for (let i = 0; i < count; i++) {
+    const { x, y, z } = v.fromBufferAttribute(position, i)
+      .multiplyScalar(1e4).round();
+    // Use the hash only for lookup. Distinct vertices must never weld.
+    // eslint-disable-next-line no-bitwise
+    const hash = Math.imul(x, 73856093) ^ Math.imul(y, 19349663)
+      ^ Math.imul(z, 83492791);
+    const match = vertices.get(hash);
+    if (match === undefined) {
+      vertices.set(hash, i);
+      ids[i] = i;
+    } else if (previous.fromBufferAttribute(position, match)
+      .multiplyScalar(1e4).round().equals(v)) {
+      ids[i] = match;
+    } else {
+      const key = `${x},${y},${z}`;
+      ids[i] = vertices.get(key) ?? i;
+      vertices.set(key, ids[i]);
+    }
   }
 
   // Keep paired keys to ignore duplicate edges in the same direction.
-  const count = vertices.size;
   const edges = new Map<number, Edge | undefined>();
   const threshold = Math.cos(MathUtils.degToRad(angle));
   const points: number[] = [];

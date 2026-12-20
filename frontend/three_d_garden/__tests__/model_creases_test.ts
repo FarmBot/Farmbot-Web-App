@@ -30,6 +30,20 @@ describe("modelCreases()", () => {
     expect(modelCreases(surface, 25).getAttribute("position").count).toEqual(0);
   });
 
+  it("keeps distinct corners with the same spatial hash across seams", () => {
+    const surface = new BufferGeometry().setAttribute("position",
+      new Float32BufferAttribute([
+        1, 1, 0, -1, -1, 0, 1, -1, 0,
+        -1, -1, 0, 1, 1, 0, -1, 1, 0,
+      ], 3));
+    const edges = modelCreases(surface, 25).getAttribute("position");
+    expect(edges.count).toEqual(8);
+    for (let i = 0; i < edges.count; i += 2) {
+      expect(edges.getX(i) == edges.getX(i + 1) ||
+        edges.getY(i) == edges.getY(i + 1)).toBeTruthy();
+    }
+  });
+
   it("draws repeated edges once", () => {
     const triangle = new BufferGeometry().setAttribute("position",
       new Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
