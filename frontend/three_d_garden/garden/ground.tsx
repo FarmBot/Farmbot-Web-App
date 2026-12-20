@@ -158,17 +158,19 @@ const getGroundProperties = (groundTexture: string) => {
   }
 };
 
-// Start the first two layers while Canvas initializes its WebGL context.
+// Request scene materials before garden photos can fill the browser queue.
 export const usePreloadGarden = (
-  { lowDetail, groundTexture }: Config, enabled = true,
+  { lowDetail, groundTexture, bot, clouds }: Config, enabled = true,
 ) => {
   React.useLayoutEffect(() => {
     if (!enabled || lowDetail) { return; }
     useTexture.preload(getGroundProperties(groundTexture).texture);
     useTexture.preload(ASSETS.textures.wood);
     useTexture.preload(ASSETS.textures.soil + "?=soilT");
+    if (bot) { useTexture.preload(ASSETS.textures.aluminum); }
+    if (bot || clouds) { useTexture.preload(ASSETS.textures.cloud); }
     useFont.preload(ASSETS.fonts.cabinBold);
-  }, [enabled, lowDetail, groundTexture]);
+  }, [enabled, lowDetail, groundTexture, bot, clouds]);
 };
 
 interface TexturedGroundMaterialProps {

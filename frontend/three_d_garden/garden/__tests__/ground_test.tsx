@@ -17,6 +17,22 @@ import { SECTION_CLIPPING_EXEMPT } from "../../section";
 import { DoubleSide } from "three";
 
 describe("usePreloadGarden", () => {
+  it("requests the materials used by the bot and clouds", () => {
+    const preload = useTexture.preload as jest.Mock;
+    preload.mockClear();
+    const { rerender } = renderHook(
+      props => usePreloadGarden({ ...INITIAL, ...props }),
+      { initialProps: { bot: false, clouds: false } });
+    expect(preload).not.toHaveBeenCalledWith(ASSETS.textures.aluminum);
+    expect(preload).not.toHaveBeenCalledWith(ASSETS.textures.cloud);
+    rerender({ bot: false, clouds: true });
+    expect(preload).toHaveBeenCalledWith(ASSETS.textures.cloud);
+    preload.mockClear();
+    rerender({ bot: true, clouds: false });
+    expect(preload).toHaveBeenCalledWith(ASSETS.textures.aluminum);
+    expect(preload).toHaveBeenCalledWith(ASSETS.textures.cloud);
+  });
+
   it("loads the selected ground, bed materials and font for a 3D view", () => {
     (useFont.preload as jest.Mock).mockClear();
     (useTexture.preload as jest.Mock).mockClear();
