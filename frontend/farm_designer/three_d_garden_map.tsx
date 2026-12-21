@@ -18,6 +18,7 @@ import {
 } from "./interfaces";
 import { GetWebAppConfigValue } from "../config_storage/actions";
 import { BooleanSetting, NumericSetting } from "../session_keys";
+import { IMAGE_LAYER_CONFIG_KEYS } from "../photos/photo_filter_settings/util";
 import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
 import { calcSunCoordinate, ThreeDGardenPlant } from "../three_d_garden/garden";
 import { findCropIcon, findCropMetadata } from "../crops/metadata";
@@ -620,6 +621,47 @@ const sameSceneDesigner = (
   return isEqual({ ...previous, threeDSectionCenter, threeDSectionWidth }, next);
 };
 
+// The scene and its layers only use these web app preferences.
+const SCENE_SETTINGS = [
+  BooleanSetting.display_trail,
+  BooleanSetting.display_map_missed_steps,
+  BooleanSetting.disable_animations,
+  BooleanSetting.show_camera_view_area,
+  BooleanSetting.show_uncropped_camera_view_area,
+  BooleanSetting.raw_encoders,
+  BooleanSetting.scaled_encoders,
+  BooleanSetting.top_down_view,
+  BooleanSetting.show_scene_objects,
+  BooleanSetting.show_controls_overlay,
+  NumericSetting.viewpoint_heading,
+  BooleanSetting.show_plants,
+  BooleanSetting.show_farmbot,
+  BooleanSetting.show_points,
+  BooleanSetting.show_weeds,
+  BooleanSetting.show_spread,
+  BooleanSetting.show_moisture_interpolation_map,
+  BooleanSetting.show_sensor_readings,
+  BooleanSetting.show_zones,
+  BooleanSetting.enable_3d_electronics_box_top,
+  ...IMAGE_LAYER_CONFIG_KEYS,
+  NumericSetting.default_plant_depth,
+] as const;
+
+const sameSceneProp = (
+  key: keyof ThreeDGardenMapSceneProps,
+  previous: ThreeDGardenMapSceneProps,
+  next: ThreeDGardenMapSceneProps,
+) => {
+  if (key == "designer") {
+    return sameSceneDesigner(previous.designer, next.designer);
+  }
+  if (key == "getWebAppConfigValue") {
+    return SCENE_SETTINGS.every(field =>
+      previous[key](field) === next[key](field));
+  }
+  return isEqual(previous[key], next[key]);
+};
+
 const reconcileSceneProps = (
   previous: ThreeDGardenMapSceneProps,
   previousInput: ThreeDGardenMapSceneProps,
@@ -630,9 +672,7 @@ const reconcileSceneProps = (
   const entries = keys.map(key => {
     // A resource refresh can supply equivalent copies. Compare each new
     // reference once, then reuse the scene's stable value during motion.
-    if (previousInput[key] === next[key] || (key == "designer"
-      ? sameSceneDesigner(previous.designer, next.designer)
-      : isEqual(previous[key], next[key]))) {
+    if (previousInput[key] === next[key] || sameSceneProp(key, previous, next)) {
       return [key, previous[key]];
     }
     perfCount(`change.ThreeDGardenMap.${key}`);

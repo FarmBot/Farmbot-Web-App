@@ -23,7 +23,7 @@ import {
 import { fakeCameraCalibrationData } from "../../__test_support__/fake_camera_data";
 import * as threeDGarden from "../../three_d_garden";
 import * as SunCalc from "suncalc";
-import { BooleanSetting } from "../../session_keys";
+import { BooleanSetting, NumericSetting, StringSetting } from "../../session_keys";
 import { namespace3D } from "../../settings/three_d_settings";
 import { bot as fakeBot } from "../../__test_support__/fake_state/bot";
 import { tagAsSoilHeight } from "../../points/soil_height_helpers";
@@ -351,6 +351,31 @@ describe("<ThreeDGardenMap />", () => {
     render(<ThreeDGardenMap {...fakeProps()} />);
     expect(window.__fbPerf?.counts["render.ThreeDGardenMap"]).toEqual(1);
     expect(window.__fbPerf?.marks.three_d_map_mounted.length).toEqual(1);
+  });
+
+  it("keeps the scene stable for unrelated configuration changes", () => {
+    const p = fakeProps();
+    const { rerender } = render(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={() => false} />);
+    rerender(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={key => key == NumericSetting.info_log ? 2 : false} />);
+    expect(threeDGardenSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [BooleanSetting.show_controls_overlay, false, true],
+    [BooleanSetting.show_spread, true, false],
+    [BooleanSetting.enable_3d_electronics_box_top, false, true],
+    [StringSetting.photo_filter_begin, "2026-01-01", "2026-02-01"],
+    [NumericSetting.default_plant_depth, 5, 10],
+  ] as const)("passes updated %s to the scene", (setting, initial, next) => {
+    const p = fakeProps();
+    const { rerender } = render(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={key => key == setting ? initial : undefined} />);
+    rerender(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={key => key == setting ? next : undefined} />);
+    expect(lastThreeDGardenProps().addPlantProps.getConfigValue(setting))
+      .toBe(next);
   });
 
   it("keeps the scene stable while the section moves", () => {
