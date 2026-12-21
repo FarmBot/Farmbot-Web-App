@@ -24,6 +24,7 @@ export interface SceneObjectsProps {
   dispatch: Function;
   farmwareEnvs: TaggedFarmwareEnv[];
   showSceneObjects: boolean;
+  readOnly: boolean;
   threeDGarden: boolean;
 }
 

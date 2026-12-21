@@ -27,9 +27,10 @@ import {
   GROUND_TEXTURE_NUM_FROM_SCENE_NUM, SCENE_DDI_LIST, SCENE_DDIS,
   SCENE_NUM_FROM_NAME, SCENES, TEXTURE_DDIS,
 } from "../settings/three_d_settings";
-import { destroy, edit, initSave, save } from "../api/crud";
+import { destroy, edit, save, savePending } from "../api/crud";
 import { FBSelect, ToggleButton } from "../ui";
-import { TaggedSceneObject } from "farmbot";
+import { newTaggedResource } from "../sync/actions";
+import { SpecialStatus, TaggedSceneObject } from "farmbot";
 import {
   getWebAppConfigValue, setWebAppConfigValue,
 } from "../config_storage/actions";
@@ -49,8 +50,10 @@ const sceneImage = (scene: string) =>
 export const mapStateToProps = (props: Everything): SceneObjectsProps => ({
   dispatch: props.dispatch,
   sceneObjects: selectAllSceneObjects(props.resources.index)
-    .filter(scene_object => scene_object.body.id),
+    .filter(so => so.body.id || so.specialStatus == SpecialStatus.SAVING),
   farmwareEnvs: selectAllFarmwareEnvs(props.resources.index),
+  readOnly: !!getWebAppConfigValue(() => props)(
+    BooleanSetting.user_interface_read_only_mode),
   showSceneObjects: !!getWebAppConfigValue(() => props)(
     BooleanSetting.show_scene_objects),
   threeDGarden: !!getWebAppConfigValue(() => props)(
@@ -74,6 +77,9 @@ export const RawSceneObjects = (props: SceneObjectsProps) => {
     navigate(Path.sceneObjects(id));
   };
 
+  const alreadyImported = (object: TaggedSceneObject) =>
+    props.sceneObjects.some(item => item.body.name == object.body.name);
+
   const featuredItem = (sceneObject: TaggedSceneObject) => {
     const hover = (hovered: boolean) =>
       props.dispatch({
@@ -87,7 +93,7 @@ export const RawSceneObjects = (props: SceneObjectsProps) => {
       className={"scene-object-search-item"}>
       <span className={"scene-object-search-item-name"}>
         <input type={"checkbox"}
-          disabled={sceneObjects.some(so => so.body.name === sceneObject.body.name)}
+          disabled={alreadyImported(sceneObject)}
           checked={selected.includes(sceneObject.uuid)}
           onChange={() => {
             if (selected.includes(sceneObject.uuid)) {
@@ -138,7 +144,7 @@ export const RawSceneObjects = (props: SceneObjectsProps) => {
     </div>;
   };
 
-  const { sceneObjects } = props;
+  const sceneObjects = props.sceneObjects.filter(so => so.body.id);
   const filteredSceneObjects = sceneObjects
     .filter(p => p.body.name.toLowerCase()
       .includes(searchTerm.toLowerCase()));
@@ -162,6 +168,16 @@ export const RawSceneObjects = (props: SceneObjectsProps) => {
   const sceneNum = get3DConfigValueFunction(props.farmwareEnvs)("scene");
   const sceneName = SCENES[sceneNum];
   const [showSceneSelection, setShowSceneSelection] = React.useState(false);
+  const importObjects = (candidates: TaggedSceneObject[]) => {
+    const objects = candidates.filter(object => !alreadyImported(object));
+    if (!objects.length) { return; }
+    const payload = newTaggedResource<TaggedSceneObject>(
+      "SceneObject", objects.map(object => object.body), SpecialStatus.SAVING);
+    dispatch({ type: Actions.BATCH_INIT, payload });
+    // Each save reports its own failure and restores that object to dirty.
+    void Promise.allSettled(payload.map(({ uuid }) =>
+      dispatch(savePending(uuid, SpecialStatus.DIRTY))));
+  };
   const returnToSceneSelection = () => {
     setFeaturedOpen(false);
     setSelected([]);
@@ -357,33 +373,15 @@ export const RawSceneObjects = (props: SceneObjectsProps) => {
         {featuredSceneObjects.map(featuredItem)}
         <div style={{ height: "3rem" }}>
           <button className={"fb-button green"}
-            onClick={() => {
-              featuredSceneObjects
-                .filter(so => selected.includes(so.uuid))
-                .map(sceneObject => {
-                  props.dispatch(initSave("SceneObject", sceneObject.body));
-                });
-              findOrCreate3DConfigFunction(props.dispatch, props.farmwareEnvs)(
-                "scene",
-                SCENE_NUM_FROM_NAME["Custom"] + "",
-              );
-            }}>
+            disabled={props.readOnly}
+            onClick={() => importObjects(featuredSceneObjects
+              .filter(so => selected.includes(so.uuid)))}>
             {t("Import selected")}
           </button>
           <button className={"fb-button green"}
             title={t("Import all")}
-            onClick={() => {
-              featuredSceneObjects
-                .filter(so => !sceneObjects
-                  .map(s => s.body.name)
-                  .includes(so.body.name))
-                .map(sceneObject => {
-                  props.dispatch(initSave("SceneObject", sceneObject.body));
-                });
-              findOrCreate3DConfigFunction(props.dispatch, props.farmwareEnvs)(
-                "scene",
-                SCENE_NUM_FROM_NAME["Custom"] + "");
-            }}>
+            disabled={props.readOnly}
+            onClick={() => importObjects(featuredSceneObjects)}>
             {t("Import all")}
           </button>
         </div>
