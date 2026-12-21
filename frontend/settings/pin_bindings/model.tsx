@@ -140,6 +140,11 @@ export const Model = (props: ModelProps) => {
   const {
     locked, sync_status,
   } = props.bot.hardware.informational_settings;
+  const invalidate = useThree(state => state.invalidate);
+  // LED state and button travel are applied directly to the meshes.
+  React.useEffect(() => {
+    invalidate();
+  }, [invalidate, props.botOnline, locked, sync_status]);
   const findPinBinding = findBinding(props.resources);
   const clickBinding = triggerBinding(props.resources, props.botOnline);
 
@@ -246,6 +251,7 @@ export const Model = (props: ModelProps) => {
       const { on, off } = item.color;
       if (current) {
         if (item.blink) {
+          state.invalidate();
           current.material.color.set(t % 2 < 1 ? on : off);
         } else {
           current.material.color.set(item.on ? on : off);
@@ -266,6 +272,7 @@ export const Model = (props: ModelProps) => {
   const leave = (e: ThreeEvent<PointerEvent>) => {
     setHovered(undefined);
     setZForAllInGroup(e, Z);
+    invalidate();
     props.setCanvasCursor?.("");
   };
   return <Group dispose={null}
@@ -330,6 +337,7 @@ export const Model = (props: ModelProps) => {
             onPointerDown={(e: ThreeEvent<PointerEvent>) => {
               if (!props.isEditing) {
                 setZForAllInGroup(e, Z - 3);
+                invalidate();
                 click();
               }
             }}>
@@ -400,7 +408,7 @@ export const Model = (props: ModelProps) => {
 export const ElectronicsBoxModel = (props: BoxTopBaseProps) => {
   const [cursor, setCanvasCursor] = React.useState("");
   return <div className={"electronics-box-3d-model"}>
-    <Canvas events={safePointerEvents} style={{ cursor }}>
+    <Canvas frameloop="demand" events={safePointerEvents} style={{ cursor }}>
       <ModelEdges />
       <Model {...props} setCanvasCursor={setCanvasCursor} />
     </Canvas>
