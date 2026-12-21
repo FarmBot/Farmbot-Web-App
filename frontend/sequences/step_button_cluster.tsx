@@ -1,7 +1,7 @@
 import React from "react";
 import { t } from "../i18next_wrapper";
 import { StepButton, stepClick } from "./step_buttons";
-import { equals, scrollToBottom } from "../util";
+import { scrollToBottom } from "../util";
 import { Color, SequenceBodyItem, TaggedSequence } from "farmbot";
 import { FarmwareData, MessageType } from "./interfaces";
 import { FarmwareName } from "./step_tiles/tile_execute_script";
@@ -205,17 +205,8 @@ interface StepButtonClusterState {
 }
 
 export class StepButtonCluster
-  extends React.Component<StepButtonProps, StepButtonClusterState> {
+  extends React.PureComponent<StepButtonProps, StepButtonClusterState> {
   state: StepButtonClusterState = { searchTerm: "" };
-
-  shouldComponentUpdate(
-    nextProps: StepButtonProps,
-    nextState: StepButtonClusterState,
-  ) {
-    const propsChanged = !equals(this.props, nextProps);
-    const stateChanged = !equals(this.state, nextState);
-    return propsChanged || stateChanged;
-  }
 
   setSearchTerm = (searchTerm: string) => this.setState({ searchTerm });
 
