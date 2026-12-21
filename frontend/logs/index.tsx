@@ -72,12 +72,10 @@ export class LogsPanel extends React.Component<LogsProps, Partial<LogsState>> {
   };
 
   /** Set log type filter level. i.e., level 2 shows verbosity 2 and lower.*/
-  setFilterLevel = (key: keyof LogsState) => {
-    return (value: number) => {
-      this.setState({ [key]: value });
-      this.props.dispatch(
-        setWebAppConfigValue(safeNumericSetting(key + "_log"), value));
-    };
+  setFilterLevel = (...keys: (keyof Filters)[]) => (value: number) => {
+    this.setState(Object.fromEntries(keys.map(key => [key, value])));
+    this.props.dispatch(setWebAppConfigValue(
+      keys.map(key => safeNumericSetting(key + "_log")), value));
   };
 
   toggleCurrentFbosOnly = () =>

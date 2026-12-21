@@ -238,6 +238,13 @@ describe("<Logs />", () => {
     expect(instance.state.currentFbosOnly).toEqual(true);
   });
 
+  it("sets multiple filters together", () => {
+    const instance = setStateSync(new Logs(fakeProps()));
+    const { info } = instance.state;
+    instance.setFilterLevel(MessageType.warn, MessageType.error)(2);
+    expect(instance.state).toMatchObject({ warn: 2, error: 2, info });
+  });
+
   it("sets filter", () => {
     mockStorj[NumericSetting.warn_log] = 3;
     const instance = setStateSync(new Logs(fakeProps()));

@@ -84,6 +84,18 @@ describe("setWebAppConfigValue()", () => {
     expect(crud.save).toHaveBeenCalledWith(mockConfig.uuid);
   });
 
+  it("saves a shared level for multiple filters in one update", () => {
+    mockConfig.body.warn_log = 2;
+    mockConfig.body.error_log = 1;
+    setWebAppConfigValue([NumericSetting.warn_log, NumericSetting.error_log], 2)(
+      jest.fn(), fakeState);
+    expect(crud.edit).toHaveBeenCalledWith(mockConfig, {
+      warn_log: 2, error_log: 2,
+    });
+    expect(crud.save).toHaveBeenCalledTimes(1);
+    expect(crud.save).toHaveBeenCalledWith(mockConfig.uuid);
+  });
+
   it("sets a numeric setting value", () => {
     setWebAppConfigValue(NumericSetting.fun_log, 2)(jest.fn(), fakeState);
     expect(crud.edit).toHaveBeenCalledWith(mockConfig, { fun_log: 2 });

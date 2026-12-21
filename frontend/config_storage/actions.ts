@@ -46,13 +46,15 @@ export function getWebAppConfigValueFromResources(resourceIndex: ResourceIndex) 
 }
 
 export function setWebAppConfigValue(
-  key: WebAppConfigKey, value: WebAppConfigValue) {
+  key: WebAppConfigKey | WebAppConfigKey[], value: WebAppConfigValue) {
+  const keys = Array.isArray(key) ? key : [key];
   return (dispatch: Function, getState: GetState) => {
     const conf = getWebAppConfig(getState().resources.index);
     if (conf) {
       if (conf.specialStatus == SpecialStatus.SAVED
-        && value !== undefined && conf.body[key] === value) { return; }
-      dispatch(edit(conf, { [key]: value }));
+        && value !== undefined
+        && keys.every(k => conf.body[k] === value)) { return; }
+      dispatch(edit(conf, Object.fromEntries(keys.map(k => [k, value]))));
       dispatch(save(conf.uuid));
     } else {
       throw new Error("Changed settings before app was loaded.");

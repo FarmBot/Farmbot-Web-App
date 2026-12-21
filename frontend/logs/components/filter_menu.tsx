@@ -36,10 +36,6 @@ export const filterStateKeys = (state: LogsState) =>
   Object.keys(state).filter(key => !NON_FILTER_SETTINGS.includes(key));
 
 export const LogsFilterMenu = (props: LogsFilterMenuProps) => {
-  /** Set the filter level to the same value for all log message types. */
-  const setAll = (level: number) => () => {
-    MESSAGE_TYPES.map(x => props.setFilterLevel(x as keyof Filters)(level));
-  };
   const values = filterStateKeys(props.state)
     .map(key => props.state[key as keyof LogsState]);
   const [value, setValue] = React.useState(round(mean(values)));
@@ -61,7 +57,7 @@ export const LogsFilterMenu = (props: LogsFilterMenuProps) => {
       </label>
       <Slider min={0} max={3} stepSize={1} labelRenderer={false}
         onChange={val => setValue(val)}
-        onRelease={val => setAll(val)()}
+        onRelease={props.setFilterLevel(...MESSAGE_TYPES as (keyof Filters)[])}
         value={value} />
     </fieldset>
     {filterStateKeys(props.state).sort(menuSort)
