@@ -61,7 +61,11 @@ function install() {
         }
         if (props.onDoubleClick) { kinds.push("double"); }
         if (props.onDragStart || el.draggable && !el.matches("img,a")) {
-          kinds.push("drag");
+          // Delegated drag handlers wrap the native sources visited below.
+          const delegated = !el.draggable &&
+            [...el.children].some(child => child.draggable &&
+              !child.matches("img,a") && visible(child));
+          if (!delegated) { kinds.push("drag"); }
         }
         if (el.matches(".bp6-popover-target") && el.querySelector("button")) { continue; }
         if (!kinds.length || !visible(el)) { continue; }

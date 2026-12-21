@@ -156,6 +156,21 @@ test("distinguishes nested fields and verifies actual slider changes", async t =
   assert.deepEqual(actions.slice(2).map(a => a.status), ["measured", "unchanged"]);
 });
 
+test("starts delegated drags on the draggable child", async t => {
+  const x = await fixture(t, `
+    <div class="wrapper" style="width:500px;pointer-events:none">
+      <span draggable="true" style="pointer-events:auto">Move</span>
+      <button disabled draggable="true">Locked</button>
+    </div>`);
+  await x.page.evaluate(() => {
+    document.querySelector(".wrapper").__reactProps$test = { onDragStart() {} };
+  });
+  const actions = await crawl(x, target, {}, limits);
+  const drags = actions.filter(a => a.kind === "drag");
+  assert.deepEqual(drags.map(a => [a.name, a.status]),
+    [["Move", "measured"], ["Locked", "disabled"]]);
+});
+
 test("uses direct section labels and records vertical adjustment from motion", async t => {
   const x = await fixture(t, `
     <div class="points-section open">
