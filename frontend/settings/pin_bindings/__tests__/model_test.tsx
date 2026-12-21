@@ -139,6 +139,27 @@ describe("<ElectronicsBoxModel />", () => {
     }
   });
 
+  it("mounts button and LED labels when the canvas connects", () => {
+    const state = { events: {} } as threeFiber.RootState;
+    const useThree = jest.spyOn(threeFiber, "useThree").mockImplementation(
+      (selector = value => value) => selector(state));
+    try {
+      const props = fakeProps();
+      const { container, rerender } = render(<Model {...props} />);
+      const labels = () => container.querySelectorAll(".btn-label, .led-label");
+      expect(labels()).toHaveLength(0);
+      state.events.connected = container;
+      rerender(<Model {...props} />);
+      expect(container.querySelector(".btn-label")).toBeInTheDocument();
+      expect(container.querySelector(".led-label")).toBeInTheDocument();
+      rerender(<Model {...props} isEditing={true} />);
+      expect(container.querySelector(".btn-label")).toBeNull();
+      expect(container.querySelector(".led-label")).toBeInTheDocument();
+    } finally {
+      useThree.mockRestore();
+    }
+  });
+
   it("preserves scale in a short viewport", () => {
     const p = fakeProps();
     p.shortViewport = true;

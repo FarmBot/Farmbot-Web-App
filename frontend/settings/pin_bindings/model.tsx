@@ -4,7 +4,7 @@ import * as THREE from "three";
 import {
   Cylinder, Html, PerspectiveCamera, useGLTF,
 } from "@react-three/drei";
-import { Canvas, ThreeEvent, useFrame } from "@react-three/fiber";
+import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { safePointerEvents } from "../../three_d_garden/pointer_events";
 import { ModelEdges } from "../../three_d_garden/model_edges";
 import type { GLTF } from "three-stdlib";
@@ -125,6 +125,8 @@ interface ModelProps extends BoxTopBaseProps {
 }
 
 export const Model = (props: ModelProps) => {
+  // Wait for Canvas to connect so Drei mounts each label into one DOM root.
+  const labelsReady = useThree(state => !!state.events?.connected);
   const box = useGLTF(ASSETS.models.box, LIB_DIR) as unknown as Box;
   const btn = useGLTF(ASSETS.models.btn, LIB_DIR) as unknown as Btn;
   const led = useGLTF(ASSETS.models.led, LIB_DIR) as unknown as Led;
@@ -342,7 +344,7 @@ export const Model = (props: ModelProps) => {
               args={[6.75, 0, 4]}
               position={[-30, btnPosition, Z]}
               rotation={[Math.PI / 2, 0, 0]} />
-            <Html name={"label"}
+            {labelsReady && <Html name={"label"}
               center={true}
               position={[-7, btnPosition, Z]}>
               {props.isEditing
@@ -363,7 +365,7 @@ export const Model = (props: ModelProps) => {
                 ].join(" ")}>
                   {getLabel(binding) || label}
                 </p>}
-            </Html>
+            </Html>}
           </Group>
         </Group>;
       })}
@@ -385,11 +387,11 @@ export const Model = (props: ModelProps) => {
             args={[6.75, 6.75, 3]}
             position={[-50, ledPosition, Z]}
             rotation={[Math.PI / 2, 0, 0]} />
-          <Html name={"label"}
+          {labelsReady && <Html name={"label"}
             center={true}
             position={[-66, ledPosition, Z]}>
             <p className={"led-label"}>{ledIndicator.label}</p>
-          </Html>
+          </Html>}
         </Group>;
       })}
   </Group>;
