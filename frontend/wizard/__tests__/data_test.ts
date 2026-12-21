@@ -3,10 +3,23 @@ import { fakeWizardStepResult } from "../../__test_support__/fake_state/resource
 import { BooleanSetting } from "../../session_keys";
 import {
   setupProgress, setupProgressString,
-  WizardStepSlug, WIZARD_SECTIONS, WIZARD_STEPS, WIZARD_STEP_SLUGS,
+  WizardStepSlug, WIZARD_SECTIONS, WIZARD_STEPS,
 } from "../data";
 
 describe("setupProgressString()", () => {
+  it("counts the steps for the selected hardware", () => {
+    for (const firmwareHardware of ["express_k11", "farmduino_k16"] as const) {
+      const props = { firmwareHardware, getConfigValue: () => true };
+      const results = WIZARD_STEPS(props).map(step => {
+        const result = fakeWizardStepResult();
+        result.body.slug = step.slug;
+        result.body.answer = true;
+        return result;
+      });
+      expect(setupProgressString(results, props)).toEqual("100%");
+    }
+  });
+
   it("returns correct progress", () => {
     const result0 = fakeWizardStepResult();
     result0.body.answer = undefined;
@@ -24,12 +37,15 @@ describe("setupProgressString()", () => {
 });
 
 describe("data check", () => {
-  it("WIZARD_STEP_SLUGS()", () => {
+  it("lists all steps in section order", () => {
     const slugs = Object.values(WizardStepSlug);
-    const stepSlugs = WIZARD_STEP_SLUGS({
-      firmwareHardware: "farmduino_k16",
+    const props = {
+      firmwareHardware: "farmduino_k16" as const,
       getConfigValue: () => true,
-    });
+    };
+    const stepSlugs = WIZARD_SECTIONS(props)
+      .flatMap(section => section.steps.map(step => step.slug));
+    expect(stepSlugs).toEqual(WIZARD_STEPS(props).map(step => step.slug));
     expect(uniq(stepSlugs).length).toEqual(stepSlugs.length);
     expect(slugs.length).toEqual(stepSlugs.length);
   });

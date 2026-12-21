@@ -1,5 +1,5 @@
 import { t } from "../i18next_wrapper";
-import { range, round } from "lodash";
+import { memoize, range, round } from "lodash";
 import { SetupWizardContent, ToolTips } from "../constants";
 import {
   WizardSection, WizardStepDataProps, WizardSteps, WizardToC,
@@ -63,12 +63,16 @@ const motorCurrentProps = ({
   fromInput: motorCurrentPercentToMa,
 });
 
+// Only hardware changes the step count. Map settings affect the instructions.
+const stepCount = memoize((firmwareHardware: WizardStepDataProps["firmwareHardware"]) =>
+  WIZARD_STEPS({ firmwareHardware }).length);
+
 export const setupProgress = (
   results: TaggedWizardStepResult[],
   stepDataProps: WizardStepDataProps,
 ) => {
   const completed = results.filter(result => result.body.answer).length;
-  const total = WIZARD_STEPS(stepDataProps).length;
+  const total = stepCount(stepDataProps.firmwareHardware);
   return round(completed / total * 100);
 };
 
@@ -1741,9 +1745,6 @@ export const WIZARD_STEPS = (props: WizardStepDataProps): WizardSteps => {
     },
   ];
 };
-
-export const WIZARD_STEP_SLUGS = (props: WizardStepDataProps): WizardStepSlug[] =>
-  WIZARD_STEPS(props).map(step => step.slug);
 
 export const WIZARD_SECTIONS = (props: WizardStepDataProps): WizardSection[] => {
   const toC = WIZARD_TOC(props);

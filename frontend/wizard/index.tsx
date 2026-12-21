@@ -10,8 +10,7 @@ import { Panel } from "../farm_designer/panel_header";
 import { Everything } from "../interfaces";
 import { Saucer } from "../ui";
 import {
-  WIZARD_SECTIONS, WIZARD_STEP_SLUGS,
-  WIZARD_STEPS, WizardSectionSlug, WizardStepSlug, setupProgressString,
+  WIZARD_SECTIONS, WizardSectionSlug, WizardStepSlug, setupProgressString,
 } from "./data";
 import {
   SetupWizardProps, WizardHeaderProps, WizardResults,
@@ -50,8 +49,8 @@ export const RawSetupWizard = (props: SetupWizardProps) => {
     getConfigValue: props.getConfigValue,
   };
   const wizardSections = WIZARD_SECTIONS(stepDataProps);
-  const wizardSteps = WIZARD_STEPS(stepDataProps);
-  const wizardStepSlugs = WIZARD_STEP_SLUGS(stepDataProps);
+  const wizardSteps = wizardSections.flatMap(section => section.steps);
+  const wizardStepSlugs = wizardSteps.map(step => step.slug);
 
   const results: WizardResults =
     props.wizardStepResults
