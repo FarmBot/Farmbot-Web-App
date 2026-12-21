@@ -1,4 +1,5 @@
 import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { FBSelect, FBSelectProps } from "../new_fb_select";
 
 const renderedElement = (props: FBSelectProps) =>
@@ -85,6 +86,17 @@ describe("<FBSelect />", () => {
     p.matchTargetWidth = true;
     const element = renderedElement(p);
     expect(element.props.children.props.matchTargetWidth).toBeTruthy();
+  });
+
+  it("uses the current callback when the options stay the same", () => {
+    const p = fakeProps();
+    const onChange = jest.fn();
+    const { rerender } = render(<FBSelect {...p} />);
+    fireEvent.click(screen.getByText("None"));
+    rerender(<FBSelect {...p} onChange={onChange} />);
+    fireEvent.click(screen.getByText("Item"));
+    expect(onChange).toHaveBeenCalledWith(p.list[0]);
+    expect(p.onChange).not.toHaveBeenCalled();
   });
 
   it("only updates when props change", () => {
