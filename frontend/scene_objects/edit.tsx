@@ -2,7 +2,7 @@ import React from "react";
 import { EditSceneObjectProps } from "./interfaces";
 import { connect } from "react-redux";
 import { Everything } from "../interfaces";
-import { TaggedPoint, TaggedResource } from "farmbot";
+import { TaggedPoint } from "farmbot";
 import {
   DesignerPanel, DesignerPanelHeader, DesignerPanelContent,
 } from "../farm_designer/designer_panel";
@@ -58,24 +58,33 @@ export const RawEditSceneObject = (props: EditSceneObjectProps) => {
       rotation: sceneObject.body.rotation,
     }
     : undefined;
+  const unified = props.unifiedSceneObjectSize == sceneObject?.uuid;
   const onValueChange = (
     field: keyof SceneObjectFormValues,
     value: string | number | boolean,
+    cube = unified,
   ) => {
     if (!sceneObject) { return; }
     if (field == "preserve_axes") { return; }
-    const nextValue = typeof sceneObject.body[field] === "number"
-      ? parseInt(value as string)
-      : value;
-    const resource = sceneObject as unknown as TaggedResource;
-    const update = { [field]: nextValue };
-    props.dispatch(edit(resource, update));
+    const update = { [field]: value };
+    if (cube && field == "x_size") {
+      update.y_size = value;
+      update.z_size = value;
+    }
+    props.dispatch(edit(sceneObject, update));
     props.dispatch(save(sceneObject.uuid));
   };
   const onFocusChange = sceneObjectFocusHandler(props.dispatch);
-  const onUnifiedSizeChange = (unified: boolean) =>
+  const onUnifiedSizeChange = (checked: boolean) => {
     props.dispatch(setUnifiedSceneObjectSize(
-      unified ? sceneObject?.uuid : undefined));
+      checked ? sceneObject?.uuid : undefined));
+    if (checked && sceneObject) {
+      const { x_size, y_size, z_size } = sceneObject.body;
+      if (x_size != y_size || x_size != z_size) {
+        onValueChange("x_size", x_size, true);
+      }
+    }
+  };
   const navigate = useNavigate();
   const navigateToPath = (path: string) => {
     void navigate(path);
@@ -129,7 +138,7 @@ export const RawEditSceneObject = (props: EditSceneObjectProps) => {
         ? <SceneObjectFormFields
           values={formValues!}
           focusedField={props.focusedSceneObjectField}
-          showUnifiedSize={props.unifiedSceneObjectSize == sceneObject.uuid}
+          showUnifiedSize={unified}
           hideVisibilityControl={true}
           onFocusChange={onFocusChange}
           onUnifiedSizeChange={onUnifiedSizeChange}

@@ -84,7 +84,7 @@ describe("<RawEditSceneObject />", () => {
     expect(mockNavigate).toHaveBeenCalledWith(Path.sceneObjects());
   });
 
-  it("updates a scene object field", () => {
+  it.each(["x_center", "x_size"])("updates only %s", field => {
     location.pathname = Path.mock(Path.sceneObjects(1));
     const edit = jest.spyOn(crud, "edit")
       .mockImplementation(() => "edit action" as never);
@@ -92,17 +92,46 @@ describe("<RawEditSceneObject />", () => {
       .mockImplementation(() => "save action" as never);
     const resource = fakeSceneObject();
     const p = fakeProps(resource);
+    if (field == "x_center") { p.unifiedSceneObjectSize = resource.uuid; }
     const { container } = render(<RawEditSceneObject {...p} />);
-    const input = container.querySelector("input[name='x_center']")!;
+    const input = container.querySelector(`input[name='${field}']`)!;
 
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "123" } });
     fireEvent.blur(input, { target: { value: "123" } });
 
-    expect(edit).toHaveBeenCalledWith(resource, { x_center: 123 });
+    expect(edit).toHaveBeenCalledWith(resource, { [field]: 123 });
     expect(save).toHaveBeenCalledWith(resource.uuid);
     expect(p.dispatch).toHaveBeenCalledWith("edit action");
     expect(p.dispatch).toHaveBeenCalledWith("save action");
+    edit.mockRestore();
+    save.mockRestore();
+  });
+
+  it("saves all three dimensions together when linking and resizing a cube", () => {
+    location.pathname = Path.mock(Path.sceneObjects(1));
+    const resource = fakeSceneObject({ x_size: 90, y_size: 50, z_size: 20 });
+    const p = fakeProps(resource);
+    const edit = jest.spyOn(crud, "edit");
+    const save = jest.spyOn(crud, "save");
+    const view = render(<RawEditSceneObject {...p} />);
+    fireEvent.click(view.getByLabelText("Cube"));
+    expect(edit).toHaveBeenCalledWith(resource, {
+      x_size: 90, y_size: 90, z_size: 90,
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+
+    view.rerender(<RawEditSceneObject {...p}
+      unifiedSceneObjectSize={resource.uuid} />);
+    const input = view.container.querySelector("input[name='size']")!;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "1e2" } });
+    fireEvent.blur(input);
+    expect(edit).toHaveBeenLastCalledWith(resource, {
+      x_size: 100, y_size: 100, z_size: 100,
+    });
+    expect(edit).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(2);
     edit.mockRestore();
     save.mockRestore();
   });
