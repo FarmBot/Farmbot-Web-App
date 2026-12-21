@@ -2508,7 +2508,11 @@ const addCommands = (
   const threeDGrid =
     !!getConfigValue(BooleanSetting.three_d_garden);
   const locationUnavailable = t("FarmBot position unknown.");
+  const addHere = localized("Add at current location");
+  const addGrid = localized("Add grid");
+  const addNew = localized("Add new");
   const decodeHtmlEntities = (value: string) => {
+    if (!value.includes("&")) { return value; }
     const textarea = document.createElement("textarea");
     textarea.innerHTML = value;
     return textarea.value;
@@ -2531,13 +2535,13 @@ const addCommands = (
     const actions: CommandAction[] = [
       {
         id: "add-new",
-        ...localized("Add new"),
+        ...addNew,
         aliases: ["new plant", "create plant"],
         execute: () => openCrop(slug),
       },
       {
         id: "add-grid",
-        ...localized("Add grid"),
+        ...addGrid,
         aliases: [
           `${crop.name} grid`,
           `grid of ${crop.name}`,
@@ -2569,7 +2573,7 @@ const addCommands = (
       },
       {
         id: "add-current",
-        ...localized("Add at current location"),
+        ...addHere,
         aliases: [
           `plant ${crop.name} here`,
           `${crop.name} at FarmBot`,
@@ -2725,7 +2729,9 @@ const locatedResourceCommand = (props: BuildCommandProps, unavailable?: string) 
     ];
     return {
       id: data.id,
-      ...localized(name),
+      // Coordinates and user-defined resource names are literal data.
+      name,
+      englishName: name,
       aliases: [data.kind, data.name, ...(data.aliases || [])],
       group: "resources",
       imageIcon: data.imageIcon || TAB_ICON[data.panel],

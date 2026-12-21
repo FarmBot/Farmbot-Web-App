@@ -17,6 +17,7 @@ import {
 import {
   buildResourceIndex, fakeDevice,
 } from "../../__test_support__/resource_index_builder";
+import * as i18n from "../../i18next_wrapper";
 import * as deviceActions from "../../devices/actions";
 import * as folderActions from "../../folders/actions";
 import { SpecialStatus, TaggedCrop } from "farmbot";
@@ -2437,6 +2438,7 @@ describe("buildCommands()", () => {
 
     resources.map(({ id, path, resource, location }) => {
       const command = commands.find(item => item.id == id);
+      expect(command?.englishName).toEqual(command?.name);
       expect(command?.name).toEqual(
         `${resource.body.name} (${location.x}, ${location.y}, ${location.z})`);
       expect(command?.actions?.map(action => action.name)).toEqual([
@@ -2477,6 +2479,29 @@ describe("buildCommands()", () => {
     const filtered = searchCommands(commands, `${plant.body.name} Delete`)
       .find(command => command.id == `plant:${plant.uuid}`);
     expect(filtered?.actions?.map(action => action.name)).toEqual(["Delete"]);
+  });
+
+  it("keeps resource names literal and decodes localized crop aliases", () => {
+    const tool = fakeTool();
+    tool.body.name = "Seeder";
+    const state = fakeState();
+    state.resources = buildResourceIndex([fakeDevice(), tool]);
+    const translate = jest.spyOn(i18n, "t").mockImplementation(key => {
+      if (key == "Seeder") { return "Semoir"; }
+      if (key == "Plant {{ crop }}") { return "Salt &amp; Pepper"; }
+      return key;
+    });
+    try {
+      const commands = buildCommands({
+        state, dispatch: jest.fn(), navigate: jest.fn(),
+      });
+      expect(commands.find(item => item.id == `tool:${tool.uuid}`)?.name)
+        .toEqual("Seeder");
+      expect(commands.find(item => item.id == "add:crop:carrot")?.aliases)
+        .toContain("Salt & Pepper");
+    } finally {
+      translate.mockRestore();
+    }
   });
 
   it("handles unassigned and mounted tool command actions", () => {
