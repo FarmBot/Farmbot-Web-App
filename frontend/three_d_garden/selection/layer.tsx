@@ -1,6 +1,10 @@
 import React from "react";
 import { memoize } from "lodash";
 import { useSelector } from "react-redux";
+import { mapPeripheralValues } from "../../farm_designer/peripheral_values";
+import {
+  selectAllPeripherals, selectAllSensors,
+} from "../../resources/selectors_by_kind";
 import { Everything } from "../../interfaces";
 import { INITIAL_POSITION } from "../config";
 import { ThreeDObjectSelectionLayerProps } from "./props";
@@ -111,15 +115,23 @@ const useResolverProps = (
   ]);
 };
 
-// Only the electronics box needs the full index for its programmable buttons.
-const ElectronicsPopup = (props: React.ComponentProps<typeof ObjectPopup>) => {
+// Subscribe to the full pin lists only while their controls are visible.
+const ResourcePopup = (props: React.ComponentProps<typeof ObjectPopup>) => {
   const resources = useSelector((state: Everything) => state.resources.index);
-  return <ObjectPopup {...props} resources={resources} />;
+  if (props.object.kind == "electronics") {
+    return <ObjectPopup {...props} resources={resources} />;
+  }
+  const peripherals = selectAllPeripherals(resources);
+  return <ObjectPopup {...props}
+    sensors={selectAllSensors(resources)}
+    peripherals={peripherals}
+    peripheralValues={mapPeripheralValues(
+      peripherals, props.bot?.hardware.pins || {})} />;
 };
 
 const SelectionPopup = (props: React.ComponentProps<typeof ObjectPopup>) =>
-  props.object.kind == "electronics" && props.dispatch
-    ? <ElectronicsPopup {...props} />
+  props.dispatch && ["electronics", "utm", "gantryBeam"].includes(props.object.kind)
+    ? <ResourcePopup {...props} />
     : <ObjectPopup {...props} />;
 
 export const ThreeDObjectSelectionLayer = (

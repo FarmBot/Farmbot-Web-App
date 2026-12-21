@@ -11,7 +11,6 @@ import {
   TaggedImage, TaggedLog, TaggedPoint,
   TaggedPointGroup, TaggedSensor, TaggedSensorReading, TaggedTool,
   TaggedDevice, TaggedFbosConfig, TaggedSequence, TaggedWeedPointer,
-  TaggedPeripheral,
   TaggedSceneObject,
 } from "farmbot";
 import {
@@ -78,7 +77,6 @@ export interface ThreeDGardenMapProps {
   mountedToolId: number | undefined;
   mountedToolType: ToolType | undefined;
   peripheralValues: PeripheralValues;
-  peripherals: TaggedPeripheral[];
   device: DeviceAccountSettings;
   allPoints: TaggedPoint[];
   groups: TaggedPointGroup[];
@@ -575,7 +573,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     images={props.images}
     sensorReadings={props.sensorReadings}
     sensors={props.sensors}
-    peripherals={props.peripherals}
     peripheralValues={props.peripheralValues}
     env={props.env}
     set3DConfigValue={set3DConfigValue}
@@ -679,9 +676,19 @@ export const ThreeDGardenMap = (props: ThreeDGardenMapProps) => {
     designer.panelOpen,
     dispatch,
   ]);
-  const { resources, ...scene } = props;
+  const { resources, sensors, sensorReadings, ...scene } = props;
+  // The moisture surface only uses sensors with readings on the same pin.
+  const moistureSensors = React.useMemo(() => sensors.filter(sensor =>
+    sensor.body.type == "soil_moisture" &&
+    sensorReadings.some(reading => reading.body.pin === sensor.body.pin)),
+  [sensors, sensorReadings]);
   const sceneProps = useStableSceneProps({
     ...scene,
+    sensors: moistureSensors,
+    sensorReadings,
+    // Inactive lights still need their shaders warmed up.
+    peripheralValues: scene.peripheralValues.filter(p =>
+      p.value || p.type == "lighting"),
     savingGrids: resources.savingGrids,
     designer: threeDDesignerState(props),
     panelCameraStore,

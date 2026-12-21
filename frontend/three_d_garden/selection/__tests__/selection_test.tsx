@@ -937,6 +937,62 @@ describe("selection overlay and popups", () => {
     execSequence.mockRestore();
   });
 
+  it("shows live vacuum and verification pins in the UTM popup", async () => {
+    const p = layerProps();
+    p.popupSelection = { kind: "utm", id: 0 };
+    const seeder = fakeTool();
+    seeder.body.id = 4;
+    p.tools = [seeder];
+    p.deviceAccount = fakeDevice({ mounted_tool_id: 4 });
+    const vacuum = fakePeripheral();
+    Object.assign(vacuum.body, { type: "vacuum", label: "Pump", pin: 9 });
+    const sensor = fakeSensor();
+    Object.assign(sensor.body, { type: "tool_verification", pin: 62 });
+    const resources = buildResourceIndex([vacuum, sensor]);
+    const store = createStore(() => ({ resources }));
+    const view = (value: number) => {
+      const bot = cloneDeep(fakeBot);
+      bot.hardware.pins = { 9: { mode: 0, value }, 62: { mode: 0, value } };
+      return <Provider store={store}>
+        <ThreeDObjectSelectionLayer {...p} bot={bot} />
+      </Provider>;
+    };
+    const popup = render(view(0));
+    await popup.findByText("Pump");
+    const toggle = () => popup.container.querySelector(
+      ".tool-peripheral-action .fb-toggle-button");
+    expect(toggle()).toHaveClass("red");
+    expect(popup.getByText(/status: connected/i)).toBeInTheDocument();
+    popup.rerender(view(1));
+    expect(toggle()).toHaveClass("green");
+    expect(popup.getByText(/status: disconnected/i)).toBeInTheDocument();
+    popup.unmount();
+  });
+
+  it("updates lighting controls in an open gantry popup", async () => {
+    const p = layerProps();
+    p.popupSelection = { kind: "gantryBeam", id: 0 };
+    p.bot = cloneDeep(fakeBot);
+    p.bot.hardware.pins = { 7: { mode: 0, value: 1 } };
+    const light = fakePeripheral();
+    Object.assign(light.body, { type: "lighting", label: "LED strip", pin: 7 });
+    const current = fakeSensor();
+    Object.assign(current.body, { type: "current", label: "LED current", pin: 54 });
+    const initial = buildResourceIndex([light, current]);
+    const updated = buildResourceIndex([]);
+    const store = createStore((state = { resources: initial }, action) =>
+      action.type == "update" ? { resources: updated } : state);
+    const popup = render(<Provider store={store}>
+      <ThreeDObjectSelectionLayer {...p} />
+    </Provider>);
+    await popup.findByText("LED strip");
+    expect(popup.getByText("LED current")).toBeInTheDocument();
+    expect(popup.container.querySelector(".fb-toggle-button")).toHaveClass("green");
+    act(() => { store.dispatch({ type: "update" }); });
+    expect(popup.queryByText("LED strip")).not.toBeInTheDocument();
+    popup.unmount();
+  });
+
   it("keeps programmable buttons current in the electronics popup", async () => {
     const p = layerProps();
     p.popupSelection = { kind: "electronics", id: 0 };

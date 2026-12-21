@@ -7,7 +7,7 @@ import { fakeMapTransformProps } from "../../__test_support__/map_transform_prop
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import {
   fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePlantTemplate,
-  fakePoint, fakeWeed,
+  fakePoint, fakeSensor, fakeSensorReading, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { render } from "@testing-library/react";
 import { clone, cloneDeep } from "lodash";
@@ -15,7 +15,7 @@ import {
   CAMERA_OPERATION_RPI_DURATION_MS, Config,
   DEMO_CAMERA_OPERATION_DURATION_MS, INITIAL, SurfaceDebugOption,
 } from "../../three_d_garden/config";
-import { FirmwareHardware } from "farmbot";
+import { ANALOG, FirmwareHardware } from "farmbot";
 import { CROPS } from "../../crops/constants";
 import {
   buildResourceIndex, fakeDevice,
@@ -117,7 +117,6 @@ describe("<ThreeDGardenMap />", () => {
     mountedToolId: undefined,
     mountedToolType: undefined,
     peripheralValues: [],
-    peripherals: [],
     allPoints: [],
     groups: [],
     images: [],
@@ -687,6 +686,39 @@ describe("<ThreeDGardenMap />", () => {
       addPlantProps: expect.any(Object),
       ...EMPTY_PROPS,
     }));
+  });
+
+  it("renders moisture sensors, active outputs and lights in the scene", () => {
+    const p = fakeProps();
+    const moisture = fakeSensor();
+    moisture.body.type = "soil_moisture";
+    const load = fakeSensor();
+    load.body.type = "current";
+    const other = fakeSensor();
+    other.body.type = "soil_moisture";
+    other.body.pin = 6;
+    p.sensors = [moisture, load, other];
+    const reading = fakeSensorReading();
+    reading.body.mode = ANALOG;
+    moisture.body.pin = reading.body.pin;
+    p.sensorReadings = [reading];
+    p.peripheralValues = [
+      { uuid: "p1", type: "water", pin: 8, value: false },
+      { uuid: "p2", type: "lighting", pin: 7, value: false },
+    ];
+    const view = render(<ThreeDGardenMap {...p} />);
+    const scene = lastThreeDGardenProps();
+    expect(scene.sensors).toEqual([moisture]);
+    expect(scene.peripheralValues).toEqual([p.peripheralValues[1]]);
+    view.rerender(<ThreeDGardenMap {...p}
+      sensors={[moisture]}
+      peripheralValues={[p.peripheralValues[1]]} />);
+    expect(lastThreeDGardenProps()).toBe(scene);
+    view.rerender(<ThreeDGardenMap {...p} sensorReadings={[]} />);
+    expect(lastThreeDGardenProps().sensors).toEqual([]);
+    view.rerender(<ThreeDGardenMap {...p}
+      peripheralValues={[{ ...p.peripheralValues[0], value: true }]} />);
+    expect(lastThreeDGardenProps().config.waterFlow).toBeTruthy();
   });
 
   it("shows active peripherals", () => {

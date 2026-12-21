@@ -230,7 +230,6 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     botMcuParams: firmwareSettings,
     botSize: botSize(props),
     peripheralValues,
-    peripherals,
     eStopStatus: hardware.informational_settings.locked,
     deviceTarget: hardware.informational_settings.target,
     latestImages,

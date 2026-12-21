@@ -284,7 +284,6 @@ export class RawFarmDesigner
             mountedToolId={this.props.mountedToolInfo.id}
             mountedToolType={this.props.mountedToolInfo.type}
             peripheralValues={this.props.peripheralValues}
-            peripherals={this.props.peripherals}
             allPoints={this.props.allPoints}
             groups={this.props.groups}
             images={this.props.latestImages}

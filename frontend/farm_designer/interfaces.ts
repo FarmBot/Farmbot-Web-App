@@ -24,7 +24,6 @@ import type {
   TaggedFbosConfig,
   PlantStage,
   TaggedDevice,
-  TaggedPeripheral,
   TaggedSceneObject,
 } from "farmbot";
 import type { SlotWithTool, ResourceIndex, UUID } from "../resources/interfaces";
@@ -113,7 +112,6 @@ export interface FarmDesignerProps {
   botMcuParams: McuParams;
   botSize: BotSize;
   peripheralValues: PeripheralValues;
-  peripherals: TaggedPeripheral[];
   eStopStatus: boolean;
   latestImages: TaggedImage[];
   cameraCalibrationData: CameraCalibrationData;

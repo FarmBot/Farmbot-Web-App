@@ -200,7 +200,6 @@ describe("mapStateToProps()", () => {
     expect(second.farmwareEnvs).toBe(first.farmwareEnvs);
     expect(second.curves).toBe(first.curves);
     expect(second.peripheralValues).toBe(first.peripheralValues);
-    expect(second.peripherals).toBe(first.peripherals);
   });
 
   it("peripherals pins have correct states", () => {
