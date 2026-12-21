@@ -1,3 +1,4 @@
+import { GardenHidden } from "../visibility";
 let mockIsDesktop = false;
 let mockIsMobile = false;
 
@@ -2701,6 +2702,21 @@ describe("<GardenModel />", () => {
       wrapper.update(<GardenModel {...p} activeFocus={"What you can grow"} />);
     });
 
+    await actRenderer(waitForCameraUrlSave);
+    expect(setCameraUrlParamsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the fullscreen editor URL alone while the garden settles", async () => {
+    const { controls, p, wrapper } = createCameraUrlWrapper(false);
+    const view = (hidden: boolean) => <GardenHidden.Provider value={hidden}>
+      <GardenModel {...p} />
+    </GardenHidden.Provider>;
+    actRenderer(() => wrapper.update(view(false)));
+    actRenderer(() => {
+      controls().props.onStart();
+      controls().props.onEnd();
+    });
+    actRenderer(() => wrapper.update(view(true)));
     await actRenderer(waitForCameraUrlSave);
     expect(setCameraUrlParamsSpy).toHaveBeenCalledTimes(1);
   });

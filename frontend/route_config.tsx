@@ -129,26 +129,38 @@ export const CHILD_ROUTES: (RouteObject & { load?: PanelLoader })[] = [
 export const preloadPanel = (path: string) =>
   matchRoutes(CHILD_ROUTES, path)?.[0].route.load?.().catch(noop);
 
+// A direct fullscreen link should not boot a garden behind the editor.
+export const DesignerPage = (props: { editor?: React.ReactElement }) => {
+  const fullscreen = !!props.editor;
+  const [visited, setVisited] = React.useState(!fullscreen);
+  if (!visited && !fullscreen) { setVisited(true); }
+  return <>
+    {visited && <FarmDesigner hidden={fullscreen} />}
+    {props.editor}
+  </>;
+};
+
 export const ROUTE_DATA: RouteObject[] = [
   { path: Path.app("controls"), element: <Navigate to={Path.controls()} /> },
   { path: Path.app("messages"), element: <Navigate to={Path.messages()} /> },
   // The logs shortcut opens a nav popup. Keep the garden through its redirect.
   {
-    path: Path.logs(), element: <FarmDesigner />,
+    path: Path.logs(), element: <DesignerPage />,
     children: [{ path: "", element: <Logs /> }],
   },
-  { path: Path.sequencePage(":sequence_name"), element: <Sequences /> },
-  { path: Path.sequencePage(), element: <Sequences /> },
+  { path: Path.sequencePage(":sequence_name"),
+    element: <DesignerPage editor={<Sequences />} /> },
+  { path: Path.sequencePage(), element: <DesignerPage editor={<Sequences />} /> },
   {
-    path: Path.sequenceVersion(), element: <FarmDesigner />,
+    path: Path.sequenceVersion(), element: <DesignerPage />,
     children: [{ path: "", element: <DesignerSequencePreview /> }],
   },
   {
-    path: Path.sequenceVersion(":sequence_version_id"), element: <FarmDesigner />,
+    path: Path.sequenceVersion(":sequence_version_id"), element: <DesignerPage />,
     children: [{ path: "", element: <DesignerSequencePreview /> }],
   },
   {
-    path: Path.designer(), element: <FarmDesigner />,
+    path: Path.designer(), element: <DesignerPage />,
     children: CHILD_ROUTES,
   },
   { path: "*", element: <FourOhFour /> },

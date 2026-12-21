@@ -1,4 +1,5 @@
 import React from "react";
+import { GardenHidden } from "../three_d_garden/visibility";
 import { connect } from "react-redux";
 import { GardenMap } from "./map/garden_map";
 import {
@@ -73,7 +74,7 @@ const legendConfig = memoizeLast((
 const imageAgeInfo = memoizeLast(calculateImageAgeInfo);
 
 export class RawFarmDesigner
-  extends React.Component<FarmDesignerProps, Partial<State>> {
+  extends React.Component<FarmDesignerProps & { hidden?: boolean }, Partial<State>> {
 
   private toolScenePreview: ToolScenePreviewBridge = {};
 
@@ -191,9 +192,12 @@ export class RawFarmDesigner
 
     const threeDGarden = !!this.props.getConfigValue(BooleanSetting.three_d_garden);
 
-    const designer = <div className="farm-designer">
+    const hidden = !!this.props.hidden;
+    if (hidden && !threeDGarden) { return undefined; }
+    const controlsVisible = threeDGarden && !hidden;
+    const designer = <div className="farm-designer" inert={hidden}>
 
-      {threeDGarden &&
+      {controlsVisible &&
         <StargazingControls
           mode={this.props.designer.threeDViewMode}
           fov={this.props.designer.threeDStargazingFov}
@@ -347,7 +351,7 @@ export class RawFarmDesigner
         && (isDesktop() || !this.props.designer.panelOpen) &&
         <SavedGardenHUD dispatch={this.props.dispatch} />}
 
-      {threeDGarden &&
+      {controlsVisible &&
         <ThreeDCameraControls
           designer={this.props.designer}
           dispatch={this.props.dispatch} />}
@@ -372,7 +376,9 @@ export class RawFarmDesigner
       ? this.toolScenePreview
       : undefined;
     return <ToolScenePreviewContext.Provider value={toolPreview}>
-      {designer}
+      <GardenHidden.Provider value={hidden}>
+        {designer}
+      </GardenHidden.Provider>
     </ToolScenePreviewContext.Provider>;
   }
 }

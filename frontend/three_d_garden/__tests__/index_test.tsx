@@ -1,3 +1,4 @@
+import { GardenHidden } from "../visibility";
 import React from "react";
 import { act, render as renderUI } from "@testing-library/react";
 import { Provider } from "react-redux";
@@ -105,6 +106,19 @@ describe("<ThreeDGarden />", () => {
     });
     expect(consumeViewRequest(bridgeRef, undefined, dispatch)).toEqual(false);
     expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes over drawing while the editor covers the garden", () => {
+    const frame = jest.spyOn(reactThreeFiber, "useFrame");
+    const props = fakeProps();
+    const view = (hidden: boolean) => <GardenHidden.Provider value={hidden}>
+      <ThreeDGarden {...props} />
+    </GardenHidden.Provider>;
+    const { rerender } = render(view(true));
+    expect(frame).toHaveBeenCalledWith(expect.any(Function), 1);
+    frame.mockClear();
+    rerender(view(false));
+    expect(frame).not.toHaveBeenCalledWith(expect.any(Function), 1);
   });
 
   it("renders", () => {

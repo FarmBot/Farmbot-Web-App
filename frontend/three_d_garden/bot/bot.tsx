@@ -1,3 +1,4 @@
+import { useGardenEscape } from "../visibility";
 import React from "react";
 import {
   createDragPreview, DragPreview, useDragPreview,
@@ -246,16 +247,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
     closeJogPopup,
     jogSelection,
   ]);
-  React.useEffect(() => {
-    if (!jogSelection) { return; }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      closeJogPopup();
-    };
-    window.addEventListener("keydown", closeOnEscape, true);
-    return () => window.removeEventListener("keydown", closeOnEscape, true);
-  }, [closeJogPopup, jogSelection]);
+  useGardenEscape(!!jogSelection, closeJogPopup);
   const applyPosition = React.useCallback((position: PositionConfig) => {
     applyBotKinematicFrame(
       {

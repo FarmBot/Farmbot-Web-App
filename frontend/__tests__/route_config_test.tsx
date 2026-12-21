@@ -4,7 +4,7 @@ import { render } from "@testing-library/react";
 import { Path } from "../internal_urls";
 import { last } from "lodash";
 import {
-  CHILD_ROUTES, panel, preloadPanel, ROUTE_DATA,
+  CHILD_ROUTES, DesignerPage, panel, preloadPanel, ROUTE_DATA,
 } from "../route_config";
 
 describe("ROUTE_DATA", () => {
@@ -13,6 +13,16 @@ describe("ROUTE_DATA", () => {
       .filter(route => !("load" in route))
       .filter(({ element }) =>
         React.isValidElement(element) && element.type != Navigate);
+    const editor = (page?: React.ReactElement) =>
+      <React.Suspense fallback={<span>Starting</span>}>
+        <DesignerPage editor={page} />
+      </React.Suspense>;
+    const direct = render(editor(<span>Editor</span>));
+    expect(direct.container.textContent).toEqual("Editor");
+    direct.rerender(editor());
+    expect(direct.container.textContent).toContain("Starting");
+    direct.unmount();
+
     const { container, unmount } = render(<>{routes.map(({ element }, i) =>
       <React.Suspense key={i} fallback={<span />}>
         {element}

@@ -1,3 +1,4 @@
+import { useGardenEscape } from "../../visibility";
 import React from "react";
 import { Cylinder, Sphere } from "@react-three/drei";
 import { animated, useSpring } from "@react-spring/three";
@@ -339,16 +340,7 @@ export const Telescope = (props: TelescopeProps) => {
     setEnabledRequested(nextEnabled);
     setPopupOpen(nextEnabled);
   };
-  React.useEffect(() => {
-    if (!popupOpen) { return; }
-    const closePopup = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      setPopupOpen(false);
-    };
-    window.addEventListener("keydown", closePopup, true);
-    return () => window.removeEventListener("keydown", closePopup, true);
-  }, [popupOpen]);
+  useGardenEscape(popupOpen, () => setPopupOpen(false));
 
   return <Group
     name={"telescope"}

@@ -261,6 +261,25 @@ describe("<FarmDesigner />", () => {
     expect(container.innerHTML).toContain("three-d-garden");
   });
 
+  it("keeps the 3D garden mounted behind a full-page editor", () => {
+    const p = fakeProps();
+    p.getConfigValue = () => true;
+    const state = fakeState();
+    const store = createStore(() => state);
+    const view = (hidden: boolean) => <Provider store={store}>
+      <FarmDesigner {...p} hidden={hidden} />
+    </Provider>;
+    const { container, rerender } = render(view(false));
+    const garden = container.querySelector(".three-d-garden");
+    expect(garden).toBeTruthy();
+    rerender(view(true));
+    expect(container.querySelector(".farm-designer"))
+      .toHaveAttribute("inert");
+    expect(container.querySelector(".three-d-garden")).toBe(garden);
+    rerender(view(false));
+    expect(container.querySelector(".three-d-garden")).toBe(garden);
+  });
+
   it("falls back when WebGL is unavailable", () => {
     const webGLSpy = jest.spyOn(HTMLCanvasElement.prototype, "getContext")
       // eslint-disable-next-line no-null/no-null

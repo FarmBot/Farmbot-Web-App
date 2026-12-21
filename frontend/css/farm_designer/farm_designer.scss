@@ -6,6 +6,11 @@
   height: 100vh;
   overflow: scroll;
   scrollbar-width: none;
+  &[inert] {
+    position: fixed;
+    inset: 0;
+    visibility: hidden;
+  }
   .garden-map-legend {
     @media screen and (max-width: $mobile_max_width) {
       &.panel-open,

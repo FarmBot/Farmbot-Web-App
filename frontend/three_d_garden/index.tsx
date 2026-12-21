@@ -1,3 +1,4 @@
+import { GardenHidden } from "./visibility";
 import { Canvas } from "@react-three/fiber";
 import * as ReactThreeFiber from "@react-three/fiber";
 import React from "react";
@@ -192,7 +193,14 @@ const DesignerGardenModel = (props: DesignerModelProps) => {
     plantIconAtlas={plantIconAtlas} />;
 };
 
+// Take over the final draw while keeping the scene clock and textures alive.
+const SkipGardenDraw = () => {
+  ReactThreeFiber.useFrame(noop, 1);
+  return undefined;
+};
+
 export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
+  const hidden = React.useContext(GardenHidden);
   usePreloadGarden(props.config);
   usePerfRenderCount("ThreeDGarden");
   const toolPreview = React.useContext(ToolScenePreviewContext);
@@ -202,9 +210,10 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
   }, []);
   const viewRequest = props.addPlantProps.designer.threeDViewRequest;
   React.useEffect(() => {
+    if (hidden) { return; }
     consumeViewRequest(
       viewPrismBridgeRef, viewRequest, props.addPlantProps.dispatch);
-  }, [props.addPlantProps.dispatch, viewRequest]);
+  }, [hidden, props.addPlantProps.dispatch, viewRequest]);
   return <div className={"three-d-garden"}>
     <div className={"garden-bed-3d-model"}>
       <Canvas
@@ -217,7 +226,7 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
           perfMark("canvas_created");
         }}>
         <HighlightProvider highlighted3DObject={
-          props.addPlantProps.designer.highlighted3DObject}>
+          hidden ? undefined : props.addPlantProps.designer.highlighted3DObject}>
           <DesignerGardenModel
             bot={props.bot}
             config={props.config}
@@ -257,6 +266,7 @@ export const ThreeDGarden = React.memo((props: ThreeDGardenProps) => {
             viewPrismBridgeRef={viewPrismBridgeRef}
             addPlantProps={props.addPlantProps} />
         </HighlightProvider>
+        {hidden && <SkipGardenDraw />}
         <ModelEdges batchScene={false} />
         <PanelCameraController store={props.panelCameraStore} />
         {toolPreview && <ToolScenePreviewRenderer bridge={toolPreview}

@@ -1,3 +1,4 @@
+import { GardenHidden, useGardenEscape } from "./visibility";
 import React from "react";
 import { navigateToMap } from "../farm_designer/panel_navigation";
 import { ToolType } from "farmbot/dist/resources/api_resources";
@@ -2050,6 +2051,7 @@ const fullscreenPhotoViewerIsOpen = () =>
 export const useGardenCameraController = (
   props: GardenCameraControllerProps,
 ) => {
+  const hidden = React.useContext(GardenHidden);
   const followMode = props.cameraFollow || props.utmFollow;
   const {
     width: spaceflightViewportWidth,
@@ -2360,7 +2362,7 @@ export const useGardenCameraController = (
     startingCameraSelector(heading, topDown);
   }, [resetViewPrismKeyboardNavigation, startingCameraSelector]);
   React.useEffect(() => {
-    if (!props.viewPrismBridgeRef
+    if (hidden || !props.viewPrismBridgeRef
       || props.promo
       || followMode
       || props.viewMode != "normal"
@@ -2403,6 +2405,7 @@ export const useGardenCameraController = (
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     cameraPhase,
+    hidden,
     liveCameraState,
     props.cameraFitRadius,
     props.promo,
@@ -2442,7 +2445,7 @@ export const useGardenCameraController = (
     stopCameraFollow,
   ]);
   React.useEffect(() => {
-    if (!followMode || !stopCameraFollow) { return; }
+    if (hidden || !followMode || !stopCameraFollow) { return; }
     const stopFollowOnEscape = (event: KeyboardEvent) => {
       if (event.key == "Escape"
         && !event.repeat
@@ -2456,6 +2459,7 @@ export const useGardenCameraController = (
     return () => window.removeEventListener("keydown", stopFollowOnEscape);
   }, [
     followMode,
+    hidden,
     handleCameraFollowEscape,
     stopCameraFollow,
   ]);
@@ -3075,6 +3079,7 @@ GardenCameraRig.displayName = "GardenCameraRig";
 
 // eslint-disable-next-line complexity
 const GardenModelSceneBase = (props: GardenModelSceneProps) => {
+  const hidden = React.useContext(GardenHidden);
   usePerfRenderCount("GardenModel");
   React.useEffect(() => {
     perfCount("change.GardenModel.route");
@@ -3714,16 +3719,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     perfMark("garden_model_mounted");
   }, []);
 
-  React.useEffect(() => {
-    if (!activePopupSelection && !activeLocationSelection) { return; }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      closePopup();
-    };
-    window.addEventListener("keydown", closeOnEscape, true);
-    return () => window.removeEventListener("keydown", closeOnEscape, true);
-  }, [activeLocationSelection, activePopupSelection, closePopup]);
+  useGardenEscape(!!(activePopupSelection || activeLocationSelection), closePopup);
 
   React.useEffect(() => {
     if (!detailsReveal || detailsRevealNotified.current) { return; }
@@ -3920,17 +3916,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     navigate,
     sectionDesigner?.openedSavedGarden,
   ]);
-  React.useEffect(() => {
-    if (!areaSelection) { return; }
-    const exitAreaSelectionOnEscape = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      closeAreaSelection();
-    };
-    window.addEventListener("keydown", exitAreaSelectionOnEscape, true);
-    return () =>
-      window.removeEventListener("keydown", exitAreaSelectionOnEscape, true);
-  }, [areaSelection, closeAreaSelection]);
+  useGardenEscape(!!areaSelection, closeAreaSelection);
   const selectedObjectSelections = React.useMemo(() => {
     let selectedPoints: string[] | undefined;
     if (areaSelection && areaSelection.phase != "firstCorner") {
@@ -4174,11 +4160,12 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     updateSectionNearIndex,
   ]);
   React.useEffect(() => {
-    if (baseConfig.urlCameraPos) { return; }
+    if (!hidden && baseConfig.urlCameraPos) { return; }
     cameraUrlInteractionRef.current = "idle";
     clearCameraUrlSaveTimeout();
   }, [
     baseConfig.urlCameraPos,
+    hidden,
     clearCameraUrlSaveTimeout,
   ]);
   React.useEffect(() => {
