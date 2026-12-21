@@ -4,6 +4,7 @@ import { GridItem, RestResources } from "./interfaces";
 import {
   applyResourceUpdate,
   indexUpsert,
+  indexUpdate,
   mutateSpecialStatus,
   findByUuid,
   indexRemove,
@@ -140,6 +141,9 @@ const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
   if (!Object.prototype.hasOwnProperty.call(index.byKind, kind)) {
     return defensiveClone(state);
   }
+  const update = action.type == Actions.EDIT_RESOURCE
+    || action.type == Actions.OVERWRITE_RESOURCE
+    || action.type == Actions.SAVE_RESOURCE_OK;
   const references = { ...index.references };
   if (kind == "Sequence") {
     // Sanitizing an edit also tags nodes in the other sequences.
@@ -160,9 +164,11 @@ const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
       ...((kind == "Sequence" || kind == "Folder") && {
         sequenceFolders: defensiveClone(index.sequenceFolders),
       }),
-      all: { ...index.all },
+      ...(!update && {
+        all: { ...index.all },
+        byKindAndId: { ...index.byKindAndId },
+      }),
       byKind: cloneByKind(index, kind),
-      byKindAndId: { ...index.byKindAndId },
       inUse: { ...index.inUse },
     },
   };
@@ -230,9 +236,7 @@ export const resourceReducer =
     .add<TaggedResource>(Actions.SAVE_RESOURCE_OK, (s, { payload }) => {
       // Tagging saved sequence nodes must leave the submitted snapshot intact.
       const saved = payload.kind == "Sequence" ? defensiveClone(payload) : payload;
-      indexUpsert(s.index, [
-        { ...saved, specialStatus: SpecialStatus.SAVED },
-      ], "ongoing");
+      indexUpdate(s.index, { ...saved, specialStatus: SpecialStatus.SAVED });
       return s;
     })
     .add<EditResourceParams>(Actions.EDIT_RESOURCE, (s, { payload }) => {
@@ -243,7 +247,7 @@ export const resourceReducer =
       const didChange = !equals(before, target.body);
       if (didChange) {
         mutateSpecialStatus(target.uuid, s.index, SpecialStatus.DIRTY);
-        indexUpsert(s.index, [target], "ongoing");
+        indexUpdate(s.index, target);
       }
       return s;
     })
@@ -258,7 +262,7 @@ export const resourceReducer =
         (update as SequenceResource).forked = true;
       }
       original.body = update;
-      indexUpsert(s.index, [original], "ongoing");
+      indexUpdate(s.index, original);
       mutateSpecialStatus(uuid, s.index, specialStatus);
       return s;
     })

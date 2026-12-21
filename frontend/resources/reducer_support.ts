@@ -405,6 +405,20 @@ export const indexUpsert: IndexUpsert = (db, resources, strategy) => {
   after?.(db, strategy);
 };
 
+// Edits share both identity indexes until a save introduces a new UUID or ID.
+export function indexUpdate(db: ResourceIndex, resource: TaggedResource) {
+  const { kind, uuid, body } = resource;
+  if (!db.all[uuid] || db.byKind[kind]?.[uuid] != uuid
+    || (body.id && db.byKindAndId[joinKindAndId(kind, body.id)] != uuid)) {
+    db.all = { ...db.all };
+    db.byKindAndId = { ...db.byKindAndId };
+    return indexUpsert(db, [resource], "ongoing");
+  }
+  db.references[uuid] = resource;
+  folderIndexer(resource, db);
+  AFTER_HOOKS[kind]?.(db, "ongoing");
+}
+
 export function indexRemove(
   db: ResourceIndex, input: TaggedResource | TaggedResource[]) {
   const resources = arrayWrap(input);

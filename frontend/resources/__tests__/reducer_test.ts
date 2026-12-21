@@ -314,6 +314,36 @@ describe("resource reducer", () => {
       .toBe(findByUuid(state.index, plant.uuid));
   });
 
+  it("shares identity lookups across edits and saves of an indexed resource", () => {
+    const config = fakeWebAppConfig();
+    config.body.id = 12;
+    const state = buildResourceIndex([config]);
+    const { uuid } = config;
+    const { all, byKindAndId } = state.index;
+    Object.freeze(all);
+    Object.freeze(byKindAndId);
+    const update = { dark_mode: !config.body.dark_mode };
+    const edited = resourceReducer(state, {
+      type: Actions.EDIT_RESOURCE, payload: { uuid, update },
+    });
+    const saved = resourceReducer(edited, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: { ...config, body: { ...config.body, ...update } },
+    });
+    for (const { index } of [edited, saved]) {
+      expect(index.all).toBe(all);
+      expect(index.byKindAndId).toBe(byKindAndId);
+      expect(index.byKindAndId["WebAppConfig.12"]).toBe(uuid);
+      expect(index.references[uuid]?.body).toMatchObject(update);
+    }
+    expect(edited.index.byKind.WebAppConfig)
+      .not.toBe(state.index.byKind.WebAppConfig);
+    expect(saved.index.byKind.WebAppConfig)
+      .not.toBe(edited.index.byKind.WebAppConfig);
+    expect(edited.index.references[uuid]?.specialStatus).toBe(SpecialStatus.DIRTY);
+    expect(saved.index.references[uuid]?.specialStatus).toBe(SpecialStatus.SAVED);
+  });
+
   it("indexes new and saved logs while sharing unchanged garden resources", () => {
     const plant = fakePlant();
     const state = buildResourceIndex([plant]);
