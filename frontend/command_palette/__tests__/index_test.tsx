@@ -281,7 +281,7 @@ describe("<CommandPalette />", () => {
     expect(open.execute).not.toHaveBeenCalled();
   });
 
-  it("limits the rendered command catalog", () => {
+  it("limits results and scrolls the selection into view when filtering", () => {
     jest.spyOn(commandsModule, "buildCommands").mockReturnValue(
       range(COMMAND_PALETTE_RESULT_LIMIT + 1).map(index => ({
         id: `command-${index}`,
@@ -291,13 +291,19 @@ describe("<CommandPalette />", () => {
         execute: jest.fn(),
       })),
     );
-    const { container } = render(<MemoryRouter>
+    const { container, getByLabelText } = render(<MemoryRouter>
       <RawCommandPalette appState={fakeState()} dispatch={jest.fn()}
         initialOpen={true} />
     </MemoryRouter>);
 
-    expect(container.querySelectorAll(".command-palette-option"))
-      .toHaveLength(COMMAND_PALETTE_RESULT_LIMIT);
+    const options = container.querySelectorAll<HTMLElement>("[role=option]");
+    expect(options).toHaveLength(COMMAND_PALETTE_RESULT_LIMIT);
+    const first = options[0];
+    first.scrollIntoView = jest.fn();
+    const search = getByLabelText("Search commands");
+    fireEvent.change(search, { target: { value: "Command" } });
+    expect(first).toHaveAttribute("aria-selected", "true");
+    expect(first.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
 
   it("renders stacked icons and selects commands and actions on hover", () => {

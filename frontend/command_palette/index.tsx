@@ -417,7 +417,7 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   React.useEffect(() => {
     const active = document.getElementById(`command-palette-option-${selected}`);
     active?.scrollIntoView?.({ block: "nearest" });
-  }, [selected]);
+  }, [selected, query]);
 
   React.useLayoutEffect(() => {
     if (!open) {

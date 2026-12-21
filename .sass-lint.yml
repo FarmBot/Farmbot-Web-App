@@ -52,6 +52,8 @@ rules:
         - gap
         - row-gap
         - aspect-ratio
+        - content-visibility
+        - contain-intrinsic-block-size
         - ascent-override
         - descent-override
         - line-gap-override

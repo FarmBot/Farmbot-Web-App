@@ -114,6 +114,12 @@
   border-radius: 0.5rem;
   cursor: default;
 
+  // Keep popovers and form controls outside paint containment.
+  &:not(:has(.command-palette-help-container, input, select)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto none;
+  }
+
   &.selected {
     background: var(--secondary-bg);
     border-color: var(--border-color);
@@ -468,6 +474,9 @@
 
     &.multi-action {
       grid-template-columns: 2.4rem minmax(0, 1fr);
+
+      // On phones the actions wrap below the command name.
+      contain-intrinsic-block-size: auto 6rem;
     }
   }
 
