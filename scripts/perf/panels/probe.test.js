@@ -68,6 +68,50 @@ test("reopens dropdowns for sibling options and retains the parent control ident
   assert.equal(await x.page.locator("#choice").textContent(), "Third");
 });
 
+test("reopens a remounted dropdown without confusing a sibling", async t => {
+  const x = await fixture(t, `
+    <div><div class="filter-search">
+      <button onclick="menu.hidden=false">First</button>
+    </div></div>
+    <div><div class="filter-search">
+      <button onclick="this.textContent='Visited'">Second</button>
+    </div></div>
+    <div hidden class="bp6-popover-content" id="menu">
+      <button onclick="choose(this)">Second</button>
+      <button onclick="choose(this)">Third</button>
+    </div>
+    <script>
+      document.body.append(menu);
+      function choose(option) {
+        const field = document.querySelector('.filter-search');
+        const next = field.cloneNode(true);
+        next.querySelector('button').textContent = option.textContent;
+        field.replaceWith(next);
+        menu.hidden = true;
+      }
+    </script>`);
+  const actions = await crawl(x, target, {}, limits);
+  assert.deepEqual(actions.filter(a => a.popup && a.status === "measured")
+    .map(a => a.name), ["Second", "Third"]);
+  assert.deepEqual(await x.page.locator(".filter-search button").allTextContents(),
+    ["Third", "Visited"]);
+});
+
+test("reopens a popup dropdown when the underlying route changes", async t => {
+  const x = await fixture(t, `
+    <div class="filter-search">
+      <button onclick="menu.hidden=!menu.hidden">Choose</button>
+    </div>
+    <div hidden class="bp6-popover-content" id="menu">
+      <button onclick="history.pushState({}, '', '/app/designer')">One</button>
+      <button onclick="menu.hidden=true">Two</button>
+      <button onclick="menu.hidden=true">Three</button>
+    </div>`);
+  const actions = await crawl(x, { ...target, redirect: true }, {}, limits);
+  assert.deepEqual(actions.filter(a => a.status === "measured")
+    .map(a => a.name), ["Choose", "One", "Two", "Three"]);
+});
+
 test("discovers the open menu while other overlays animate out", async t => {
   const x = await fixture(t, `
     <div class="bp6-popover-exit"><button>Closing</button></div>

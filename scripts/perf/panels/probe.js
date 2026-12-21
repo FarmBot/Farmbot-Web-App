@@ -25,6 +25,7 @@ function install() {
     return "";
   }
   const fields = new Map();
+  const dropdownLabels = new WeakMap();
   const broken = () => [...document.querySelectorAll("h1")].some(h => h.textContent === "Page Error");
 
   // Non-semantic controls (e.g. an inventory row) often only expose a React
@@ -79,15 +80,23 @@ function install() {
           (el.matches(".fa") && el.classList[1]) || tag(el));
         const label = group === el ? tag(group) :
           el.matches(".image-flipper") ? "Photos" : text;
-        const dropdown = !!el.closest(".filter-search") && el.matches("button");
+        const select = el.matches("button") && el.closest(".filter-search");
+        const dropdown = !!select;
         const context = group ? tag(group) : sectionName(el, root);
+        let identity = dropdown && context ? "dropdown" : label;
+        if (select && !context) {
+          // A selection can replace the button and its text. Retain the field's key.
+          const field = select.matches(":only-child") ? select.parentElement : select;
+          if (!dropdownLabels.has(field)) { dropdownLabels.set(field, label); }
+          identity = dropdownLabels.get(field);
+        }
         const pullout = el.matches(".menu-pullout");
         for (const kind of kinds) {
           const slider = kind === "slide" && el.matches("[role=slider]");
           const handle = slider && [...el.parentElement.querySelectorAll("[role=slider]")].indexOf(el);
           const key = [popup ? "popup" : "", kind, context,
             tag(el.parentElement), tag(el),
-            slider ? "handle" + handle : dropdown && context ? "dropdown" : label].join("|");
+            slider ? "handle" + handle : identity].join("|");
           const match = controls.get(key);
           const link = el.closest("a[href]");
           let reason;

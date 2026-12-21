@@ -143,7 +143,8 @@ async function crawl(x, target, ids, options, results = []) {
   let attempts = 0;
   const restore = async path => {
     // A closed dropdown can usually be reopened without remounting the panel.
-    if (path.at(-1)?.dropdown && page.url() === origin &&
+    // A redirected popup can stay open while the panel behind it closes.
+    if (path.at(-1)?.dropdown && (page.url() === origin || target.redirect) &&
       (await scan()).some(a => a.key === path.at(-1).key)) {
       path = path.slice(-1);
     } else if (!await visit(page, target, ids)) {
@@ -185,7 +186,11 @@ async function crawl(x, target, ids, options, results = []) {
         action.text = "Test " + target.key.replace(/[^a-z]+/gi, " ") + attempts;
       }
       let before = await scan();
-      if (page.url() !== origin || !before.some(a => a.key === action.key)) {
+      const trigger = path.at(-1);
+      const inPopup = target.redirect && trigger?.dropdown &&
+        before.some(a => a.key === trigger.key && !a.reason);
+      if ((!inPopup && page.url() !== origin) ||
+        !before.some(a => a.key === action.key)) {
         before = await restore(path);
       }
       if (!before.some(a => a.key === action.key && !a.reason)) {
