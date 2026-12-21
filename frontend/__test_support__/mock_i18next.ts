@@ -13,7 +13,7 @@ export const interpolate = (
 });
 
 jest.mock("i18next", () => ({
-  t: (i: string, translation: Dictionary<string | number> = {}): string =>
-    interpolate(i, translation),
+  default: { t: interpolate, isInitialized: true, language: "en", store: {} },
+  t: interpolate,
   init: jest.fn((_, ok) => ok()),
 }));
