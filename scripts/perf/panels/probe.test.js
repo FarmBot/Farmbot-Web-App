@@ -68,6 +68,16 @@ test("reopens dropdowns for sibling options and retains the parent control ident
   assert.equal(await x.page.locator("#choice").textContent(), "Third");
 });
 
+test("discovers the open menu while other overlays animate out", async t => {
+  const x = await fixture(t, `
+    <div class="bp6-popover-exit"><button>Closing</button></div>
+    <div class="bp6-popover-content"><button>Ready</button></div>`);
+  await x.page.evaluate(() => document.body.insertAdjacentHTML("beforeend",
+    '<div class="bp6-overlay-exit"><div role="dialog"><button>Leaving</button></div></div>'));
+  const controls = await x.page.evaluate(() => window.panelProbe.discover("main"));
+  assert.deepEqual(controls.map(c => c.name), ["Ready"]);
+});
+
 test("reserves effort for siblings and discloses depth and action limits", async t => {
   const x = await fixture(t, `
     <button onclick="group.hidden=false">Open</button>

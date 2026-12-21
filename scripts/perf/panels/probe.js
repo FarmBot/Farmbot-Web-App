@@ -13,8 +13,10 @@ function install() {
     .replace(/\d{2,}/g, "#").slice(0, 64);
   const tag = el => el && [...el.classList].find(c =>
     !/^(active|selected|open|hovered|bp6-popover-open)$/.test(c)) || el?.localName || "";
-  const visible = el => el.getClientRects().length && !el.closest("[hidden],[inert]")
-    && getComputedStyle(el).visibility !== "hidden";
+  // Blueprint keeps the outgoing controls in the DOM during its exit animation.
+  const visible = el => el.getClientRects().length &&
+    !el.closest("[hidden],[inert],.bp6-popover-exit,.bp6-overlay-exit") &&
+    getComputedStyle(el).visibility !== "hidden";
   function sectionName(el, root) {
     for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
       const label = node.querySelector(":scope > label, :scope > legend, :scope > .section-header > label");
