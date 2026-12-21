@@ -25,6 +25,7 @@ const ASSEMBLIES = new Set([
 interface EdgeGeometry {
   geometry: BufferGeometry;
   references: number;
+  reusable(): boolean;
 }
 
 const geometryCache = new WeakMap<BufferGeometry, EdgeGeometry>();
@@ -39,19 +40,28 @@ const creaseSource = (source: BufferGeometry) => {
 
 const acquireGeometry = (source: BufferGeometry) => {
   const cached = geometryCache.get(source);
-  if (cached) {
+  if (cached && (cached.references || cached.reusable())) {
     cached.references++;
     return cached.geometry;
   }
   const geometry = modelCreases(creaseSource(source), EDGE_ANGLE);
-  geometryCache.set(source, { geometry, references: 1 });
+  const { index } = source;
+  const position = source.attributes.position;
+  const version = position instanceof BufferAttribute && position.version;
+  const indexVersion = index?.version;
+  const reusable = () => position instanceof BufferAttribute
+    && source.attributes.position === position && position.version === version
+    && source.index === index && index?.version === indexVersion
+    && !mergedTubeParts.has(source);
+  geometryCache.set(source, { geometry, references: 1, reusable });
   return geometry;
 };
 
 const releaseGeometry = (source: BufferGeometry) => {
   const cached = geometryCache.get(source);
   if (cached && --cached.references == 0) {
-    geometryCache.delete(source);
+    if (!cached.reusable()) { geometryCache.delete(source); }
+    // Free GPU buffers. The weak key lets a remounted model reuse CPU vertices.
     cached.geometry.dispose();
   }
 };

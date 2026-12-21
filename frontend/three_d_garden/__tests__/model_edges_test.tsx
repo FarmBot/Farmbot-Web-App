@@ -153,6 +153,35 @@ describe("model edges", () => {
     edges.dispose();
   });
 
+  it("reuses unchanged edges and rebuilds edited geometry when shown", () => {
+    const geometry = new BoxGeometry();
+    const box = new Mesh(geometry, new MeshStandardMaterial());
+    const edges = createModelEdges(new Scene().add(box), false);
+    const show = () => {
+      box.visible = true;
+      edges.update();
+      return modelLines(box).geometry;
+    };
+    const hide = () => {
+      box.visible = false;
+      edges.update();
+    };
+    const initial = show();
+    const dispose = jest.spyOn(initial, "dispose");
+    hide();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(show()).toBe(initial);
+    hide();
+    geometry.scale(2, 1, 1);
+    const scaled = show();
+    expect(scaled).not.toBe(initial);
+    expect(scaled.getAttribute("position").array).toContain(1);
+    hide();
+    geometry.index!.needsUpdate = true;
+    expect(show()).not.toBe(scaled);
+    edges.dispose();
+  });
+
   it("shares the source edges across views and releases them after the last use", () => {
     const geometry = new BoxGeometry();
     const material = new MeshStandardMaterial();
