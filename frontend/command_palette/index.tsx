@@ -1,6 +1,7 @@
+/// <reference lib="es2021.weakref" />
 import React from "react";
 import { connect } from "react-redux";
-import { useNavigate } from "react-router";
+import { useStableNavigate } from "../routes_helpers";
 import { Everything } from "../interfaces";
 import { buildCommands, createResourceSelectors } from "./commands";
 import {
@@ -318,8 +319,25 @@ const CommandTitle = ({ command }: { command: Command }) =>
       </span>}
   </div>;
 
+const createPaletteCache = () => ({
+  resources: createResourceSelectors(),
+  search: createSearchCache(),
+});
+
+// Only an open palette needs to keep its command data alive.
+const cacheForPalette = () => {
+  let ref: WeakRef<ReturnType<typeof createPaletteCache>> | undefined;
+  return () => {
+    const cached = ref?.deref();
+    if (cached) { return cached; }
+    const cache = createPaletteCache();
+    if (typeof WeakRef != "undefined") { ref = new WeakRef(cache); }
+    return cache;
+  };
+};
+
 export const RawCommandPalette = (props: CommandPaletteProps) => {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   // eslint-disable-next-line no-null/no-null
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   // eslint-disable-next-line no-null/no-null
@@ -334,9 +352,9 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [validationError, setValidationError] = React.useState<string>();
   const [recentVersion, setRecentVersion] = React.useState(0);
-  const cache = React.useMemo(() => open
-    ? { resources: createResourceSelectors(), search: createSearchCache() }
-    : undefined, [open]);
+  const [getCache] = React.useState(cacheForPalette);
+  const cache = React.useMemo(() => open ? getCache() : undefined,
+    [open, getCache]);
   const commands = React.useMemo(() => open
     ? buildCommands({
       state: props.appState,

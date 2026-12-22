@@ -37,7 +37,6 @@ import {
   useGardenCameraController,
   useShiftModifier,
   usePanelCameraViewOffset,
-  useStableNavigate,
   SPACEFLIGHT_CAMERA,
   SPACEFLIGHT_FOV,
   SPACEFLIGHT_VIEWPORT_MARGIN_RATIO,
@@ -386,15 +385,6 @@ describe("<GardenModel />", () => {
     const size = { width: 800, height: 600 };
     expect(selectGardenViewportWidth({ size } as never)).toEqual(800);
     expect(selectGardenViewportHeight({ size } as never)).toEqual(600);
-  });
-
-  it("provides a stable navigation callback", () => {
-    const { result, rerender } = renderHook(() => useStableNavigate());
-    const navigate = result.current;
-    act(() => result.current("/test"));
-    expect(mockNavigate).toHaveBeenCalledWith("/test");
-    rerender();
-    expect(result.current).toBe(navigate);
   });
 
   it("notifies when the progressive reveal completes", async () => {

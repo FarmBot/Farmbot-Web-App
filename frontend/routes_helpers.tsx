@@ -1,7 +1,23 @@
 import React from "react";
 import { urlFriendly } from "./util/urls";
 import { noop } from "lodash";
-import { NavigateFunction, useLocation, useNavigate } from "react-router";
+import {
+  NavigateFunction, NavigateOptions, To, useLocation, useNavigate,
+} from "react-router";
+
+// Long-lived commands and scene handlers must follow the current route.
+export const useStableNavigate = () => {
+  const navigate = useNavigate();
+  const latest = React.useRef(navigate);
+  React.useLayoutEffect(() => { latest.current = navigate; }, [navigate]);
+  return React.useCallback((to: To | number, ...options: [NavigateOptions?]) => {
+    if (typeof to == "number") {
+      void latest.current(to);
+    } else {
+      void latest.current(to, ...options);
+    }
+  }, []);
+};
 
 export const NavigationContext = React.createContext<NavigateFunction>(noop);
 

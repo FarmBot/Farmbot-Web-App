@@ -17,13 +17,14 @@ import {
 } from "../recents";
 import * as commandsModule from "../commands";
 import {
-  fakeFbosConfig, fakeFirmwareConfig, fakePeripheral, fakeSequence,
+  fakeFbosConfig, fakeFirmwareConfig, fakePeripheral, fakePlant, fakeSequence,
 } from "../../__test_support__/fake_state/resources";
 import { buildResourceIndex } from
   "../../__test_support__/resource_index_builder";
 import * as sequenceActions from "../../sequences/actions";
 import * as sequenceVisualization from
   "../../farm_designer/map/sequence_visualization";
+import { Path } from "../../internal_urls";
 import { DeviceSetting } from "../../constants";
 
 describe("<CommandPalette />", () => {
@@ -225,6 +226,31 @@ describe("<CommandPalette />", () => {
       .toEqual(true);
     expect(commandPaletteShortcut()).toMatch(/^(⌘K|Ctrl\+K)$/);
     expect(COMMAND_PALETTE_OPEN_EVENT).toEqual("farmbot:open-command-palette");
+  });
+
+  it("opens the current plant after a change between searches", () => {
+    const dispatch = jest.fn();
+    const palette = (id: number) => {
+      const plant = fakePlant();
+      plant.body.name = "Goldenpine";
+      plant.body.id = id;
+      const state = fakeState();
+      state.resources = buildResourceIndex([plant]);
+      return <RawCommandPalette appState={state} dispatch={dispatch} />;
+    };
+    const { getByLabelText, rerender } = render(palette(11));
+    const search = () => {
+      act(openCommandPalette);
+      fireEvent.change(getByLabelText("Search commands"), {
+        target: { value: "Goldenpine" },
+      });
+      return getByLabelText(/^Goldenpine .*: Open$/);
+    };
+    expect(search()).toBeEnabled();
+    fireEvent.click(getByLabelText("Close command palette"));
+    rerender(palette(12));
+    fireEvent.click(search());
+    expect(mockNavigate).toHaveBeenCalledWith(Path.plants(12));
   });
 
   it("refreshes matching resources while a search is open", () => {

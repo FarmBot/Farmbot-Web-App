@@ -6,9 +6,8 @@ import { resolveMountPosition } from "../tools/mount_stage";
 import {
   addEffect, RootState, ThreeEvent, useFrame, useThree,
 } from "@react-three/fiber";
-import {
-  NavigateFunction, useLocation, useNavigate,
-} from "react-router";
+import { NavigateFunction, useLocation } from "react-router";
+import { useStableNavigate } from "../routes_helpers";
 import {
   OrbitControls, PerspectiveCamera,
   Stats,
@@ -4688,20 +4687,6 @@ const MemoizedGardenModelScene = React.memo(
 );
 
 MemoizedGardenModelScene.displayName = "MemoizedGardenModelScene";
-
-export const useStableNavigate = () => {
-  const navigate = useNavigate();
-  const navigateRef = React.useRef(navigate);
-  React.useLayoutEffect(() => {
-    navigateRef.current = navigate;
-  }, [navigate]);
-  return React.useCallback(
-    (path: string) => {
-      void navigateRef.current(path);
-    },
-    [],
-  );
-};
 
 export const GardenModel = (props: GardenModelProps) => {
   const routeLocation = useLocation();

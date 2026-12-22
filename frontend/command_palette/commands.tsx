@@ -3041,7 +3041,7 @@ const lowerSettingsPriority = (command: Command): Command =>
     ? { ...command, priority: (command.priority || 0) - 1 }
     : command;
 
-// Keep the two large resource lists for one open palette. Only their
+// Reuse the two large resource lists across searches and visits. Only their
 // underlying resources, targets and availability invalidate them.
 export const createResourceSelectors = () => ({
   locations: memoizeLast(locatedResourceCommands, ([a, status], [b, previous]) => {
