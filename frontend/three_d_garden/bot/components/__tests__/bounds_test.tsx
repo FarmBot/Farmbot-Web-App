@@ -23,6 +23,28 @@ describe("<Bounds />", () => {
     expect(container.innerHTML).toEqual("");
   });
 
+  it.each(["beamLength", "columnLength", "zAxisLength"] as const)(
+    "labels the selected %s measurement", field => {
+      const p = fakeProps();
+      p.config.distanceIndicator = field;
+      p.config[field] = 1234;
+      const { container } = render(<Bounds {...p} />);
+      expect(container.textContent?.match(/1234mm/g)).toHaveLength(4);
+      expect(container.querySelectorAll(".cone")).toHaveLength(2);
+    });
+
+  it("shows the Z dimension independently of the selected measurement", () => {
+    const p = fakeProps();
+    p.config.zDimension = true;
+    const { container, rerender } = render(<Bounds {...p} />);
+    expect(container.querySelectorAll(".cone")).toHaveLength(2);
+    rerender(<Bounds {...p}
+      config={{ ...p.config, distanceIndicator: "beamLength" }} />);
+    expect(container.querySelectorAll(".cone")).toHaveLength(4);
+    rerender(<Bounds {...p} />);
+    expect(container.querySelectorAll(".cone")).toHaveLength(2);
+  });
+
   it("renders bounds", () => {
     const p = fakeProps();
     p.config.bounds = true;
