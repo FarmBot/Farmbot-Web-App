@@ -51,6 +51,32 @@ describe("<MotorPositionPlot />", () => {
     expect(container.innerHTML).toContain("M 120,0 L 120,0 L 110,0");
   });
 
+  it("shares the encoder scale with the axis labels and skips missing samples",
+    () => {
+      const start = fakeLocationData();
+      const middle = fakeLocationData();
+      const end = fakeLocationData();
+      start.position.y = 100;
+      middle.position.y = undefined;
+      middle.scaled_encoders.y = 350;
+      end.position.y = 200;
+      end.scaled_encoders.y = 250;
+      sessionStorage.setItem(MotorPositionHistory.array, JSON.stringify([
+        { timestamp: 1000000, locationData: start },
+        { timestamp: 1001000, locationData: middle },
+        { timestamp: 1002000, locationData: end },
+      ]));
+      const { container } = render(
+        <MotorPositionPlot {...fakeProps()} encoders={true} />);
+      const labels = container.querySelector("#y_axis_labels");
+      expect(labels).toHaveTextContent("400");
+      const traces = container.querySelectorAll("#plot_lines #y-axis path");
+      expect(traces[0]).toHaveAttribute("d",
+        "M 120,-12.5 L 120,-12.5 L 118,-6.25 ");
+      expect(traces[1]).toHaveAttribute("d",
+        "M 120,-15.625 L 120,-15.625 L 119,-21.875 L 118,0 ");
+    });
+
   it("renders motor load", () => {
     const location1 = fakeLocationData();
     const location2 = fakeLocationData();
