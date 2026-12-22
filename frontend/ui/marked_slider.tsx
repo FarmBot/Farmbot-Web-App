@@ -52,15 +52,22 @@ function SliderMarks<T>(props: MarkedSliderProps<T>) {
   // Unlabelled marks are decorative. Measuring each as a draggable handle
   // forces layout for every photo.
   const range = props.max - props.min || 1;
-  const values = props.items?.map(props.itemValue).sort((a, b) => a - b);
+  // The first (oldest) tick is hidden. Composite coincident marks once.
+  const counts = new Map<number, number>();
+  const values = props.items?.map(props.itemValue) || [];
+  values.sort((a, b) => a - b).slice(1).forEach(value =>
+    counts.set(value, (counts.get(value) || 0) + 1));
   const tick = [Classes.SLIDER_HANDLE, Classes.START, "slider-image"].join(" ");
   return <div aria-hidden={true}
-    className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider`}>
-    {values?.map((value, i) => {
+    className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider ticks`}>
+    {[...counts].map(([value, count]) => {
       // Match Blueprint’s midpoint for the 0.55rem tick in sliders.scss.
       const percent = (100 * (value - props.min) / range).toFixed(2);
-      return <span key={i} className={tick}
-        style={{ left: `calc(${percent}% - 0.3rem)` }} />;
+      return <span key={value} className={tick}
+        style={{
+          left: `calc(${percent}% - 0.3rem)`,
+          opacity: 1 - 0.75 ** count,
+        }} />;
     })}
   </div>;
 }

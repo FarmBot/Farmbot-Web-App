@@ -44,6 +44,10 @@
         display: none;
       }
     }
+    &.ticks .bp6-start {
+      display: block;
+      background: $dark_gray;
+    }
     &.vertical {
       .bp6-start {
         top: unset;
