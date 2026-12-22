@@ -26,6 +26,7 @@ runs:
       with:
         context: .
         file: docker_configs/api.Dockerfile
+        pull: true
         load: true
         tags: farmbot_web:latest
         cache-from: type=gha,scope=farmbot-web
@@ -36,6 +37,7 @@ runs:
       with:
         context: .
         file: docker_configs/api.Dockerfile
+        pull: true
         load: true
         tags: farmbot_web:latest
         cache-from: type=gha,scope=farmbot-web
