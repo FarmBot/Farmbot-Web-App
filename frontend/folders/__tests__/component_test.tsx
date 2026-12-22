@@ -384,6 +384,7 @@ describe("<FolderListItem />", () => {
   };
 
   it("makes row actions available on focus", () => {
+    jest.spyOn(screenSize, "isMobile").mockReturnValue(false);
     const { container } = render(<FolderListItem {...fakeProps()} />);
     expect(container.querySelector(".fa-ellipsis-v")).toBeFalsy();
     fireEvent.focus(container.querySelector("a") as Element);

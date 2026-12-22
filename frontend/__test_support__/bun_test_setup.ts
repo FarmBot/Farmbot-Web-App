@@ -18,6 +18,7 @@ const globalAny = globalThis as typeof globalThis & {
 };
 
 const originalDocumentQuerySelector = document.querySelector.bind(document);
+const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
 const originalWindowAddEventListener = window.addEventListener;
 const originalWindowRemoveEventListener = window.removeEventListener;
 const originalSyntaxError = globalThis.SyntaxError;
@@ -316,6 +317,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (originalInnerWidth) {
+    Object.defineProperty(window, "innerWidth", originalInnerWidth);
+  }
   Object.defineProperty(document, "querySelector", {
     value: originalDocumentQuerySelector,
     configurable: true,

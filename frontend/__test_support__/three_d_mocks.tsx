@@ -125,13 +125,14 @@ const AxesHelperForTests = (props: Record<string, unknown>) =>
   // @ts-expect-error Property does not exist on type JSX.IntrinsicElements
   <axeshelper {...props} />;
 
-jest.mock("../three_d_garden/components", () => ({
+jest.doMock("../three_d_garden/components", () => ({
   AmbientLight: AmbientLightForTests,
-  DirectionalLight: DirectionalLightForTests,
-  Group: React.forwardRef<THREE.Group, ThreeElements["group"]>(
-    (props, ref) => props.visible === false
+  DirectionalLight: (props: React.ComponentProps<typeof DirectionalLightForTests>) =>
+    <DirectionalLightForTests {...props} />,
+  Group: (props: React.ComponentProps<typeof GroupForTests>) =>
+    props.visible === false
       ? <></>
-      : <GroupForTests ref={ref} {...props} />),
+      : <GroupForTests {...props} />,
   Mesh: (props: ThreeElements["mesh"]) => <MeshForTests {...props} />,
   PointLight: PointLightForTests,
   MeshPhongMaterial: (props: THREE.MeshPhongMaterial) => {
@@ -146,25 +147,18 @@ jest.mock("../three_d_garden/components", () => ({
     return <div {...props} />;
   },
   MeshNormalMaterial: Stub,
-  InstancedMesh: React.forwardRef<THREE.InstancedMesh, ThreeElements["instancedMesh"]>(
-    (props: ThreeElements["instancedMesh"], ref) => {
-      const { ref: _ref, ...rest } = props as ThreeElements["instancedMesh"] & {
-        ref?: unknown;
-      };
-      React.useImperativeHandle(ref, () =>
-        ({
-          matrixWorld: new THREE.Matrix4(),
-          updateWorldMatrix: jest.fn(),
-          setMatrixAt: jest.fn(),
-          setColorAt: jest.fn(),
-          instanceMatrix: { needsUpdate: false },
-          instanceColor: { needsUpdate: false },
-        }) as unknown as THREE.InstancedMesh);
-      return <InstancedMeshForTests
-        ref={ref}
-        {...rest} />;
-    },
-  ),
+  InstancedMesh: (props: React.ComponentProps<typeof InstancedMeshForTests>) => {
+    React.useImperativeHandle(props.ref, () =>
+      ({
+        matrixWorld: new THREE.Matrix4(),
+        updateWorldMatrix: jest.fn(),
+        setMatrixAt: jest.fn(),
+        setColorAt: jest.fn(),
+        instanceMatrix: { needsUpdate: false },
+        instanceColor: { needsUpdate: false },
+      }) as unknown as THREE.InstancedMesh);
+    return <InstancedMeshForTests {...props} />;
+  },
   Primitive: PrimitiveForTests,
   BoxGeometry: Stub,
   MeshBasicMaterial: (props: THREE.MeshBasicMaterial) => {
@@ -201,24 +195,24 @@ class MockSVGLoader {
   }));
 }
 
-jest.mock("three/examples/jsm/Addons.js", () => ({
+jest.doMock("three/examples/jsm/Addons.js", () => ({
   SVGLoader: MockSVGLoader,
   VertexNormalsHelper: class {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     constructor(_mesh: unknown, _size?: number, _color?: number) { }
   },
 }));
-jest.mock("three/examples/jsm/loaders/SVGLoader.js", () => ({
+jest.doMock("three/examples/jsm/loaders/SVGLoader.js", () => ({
   SVGLoader: MockSVGLoader,
 }));
-jest.mock("three/examples/jsm/helpers/VertexNormalsHelper.js", () => ({
+jest.doMock("three/examples/jsm/helpers/VertexNormalsHelper.js", () => ({
   VertexNormalsHelper: class {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     constructor(_mesh: unknown, _size?: number, _color?: number) { }
   },
 }));
 
-jest.mock("three/examples/jsm/lines/LineSegments2.js", () => ({
+jest.doMock("three/examples/jsm/lines/LineSegments2.js", () => ({
   LineSegments2: class {
     name = "";
     frustumCulled = true;
@@ -229,7 +223,7 @@ jest.mock("three/examples/jsm/lines/LineSegments2.js", () => ({
   }
 }));
 
-jest.mock("three/examples/jsm/lines/LineSegmentsGeometry.js", () => ({
+jest.doMock("three/examples/jsm/lines/LineSegmentsGeometry.js", () => ({
   LineSegmentsGeometry: class {
     attributes: Record<string, unknown> = {};
     setPositions = jest.fn((positions: Float32Array | number[]) => {
@@ -251,7 +245,7 @@ jest.mock("three/examples/jsm/lines/LineSegmentsGeometry.js", () => ({
   }
 }));
 
-jest.mock("three/examples/jsm/lines/LineMaterial.js", () => ({
+jest.doMock("three/examples/jsm/lines/LineMaterial.js", () => ({
   LineMaterial: class {
     resolution = { set: jest.fn() };
     constructor(public options: Record<string, unknown>) { }
@@ -259,7 +253,7 @@ jest.mock("three/examples/jsm/lines/LineMaterial.js", () => ({
   }
 }));
 
-jest.mock("@react-three/fiber", () => ({
+jest.doMock("@react-three/fiber", () => ({
   Canvas: (props: {
     children: ReactNode,
     onCreated: Function,
@@ -316,7 +310,7 @@ jest.mock("@react-three/fiber", () => ({
   extend: jest.fn(),
 }));
 
-jest.mock("@react-spring/three", () => ({
+jest.doMock("@react-spring/three", () => ({
   __esModule: true,
   useSpring: (props: UseSpringProps) => {
     const springProps = typeof props == "function"
@@ -352,7 +346,7 @@ jest.mock("@react-spring/three", () => ({
   animated: (P: any) => P,
 }));
 
-jest.mock("@react-three/drei", () => {
+jest.doMock("@react-three/drei", () => {
   const useGLTF = jest.fn((key: string) => ({
     [ASSETS.models.crossSlide]: {
       nodes: {

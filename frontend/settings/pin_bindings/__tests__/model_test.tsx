@@ -1,13 +1,5 @@
 let mockElapsedTime = 0;
 
-jest.mock("lodash", () => {
-  const actual = jest.requireActual("lodash");
-  return {
-    ...actual,
-    debounce: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
-  };
-});
-
 const mockSetColor = jest.fn();
 
 import React, * as ReactModule from "react";

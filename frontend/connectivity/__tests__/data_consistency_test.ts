@@ -15,7 +15,7 @@ let getStateSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.useRealTimers();
+  jest.useFakeTimers();
   outstandingRequests.all.clear();
   mockConsistency.value = true;
   getDeviceSpy = jest.spyOn(device, "getDevice")
@@ -25,13 +25,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   getDeviceSpy.mockRestore();
   getStateSpy.mockRestore();
 });
 
 describe("startTracking", () => {
   it("dispatches actions / event handlers: stop after timeout", () => {
-    jest.useFakeTimers();
     const b4 = outstandingRequests.all.size;
     startTracking(unprocessedUuid);
     expect(device.getDevice().on).toHaveBeenCalledWith(niceUuid, expect.any(Function));
@@ -52,7 +52,6 @@ describe("startTracking", () => {
 
 describe("stopTracking", () => {
   it("marks the bot consistent after the final bulk request", () => {
-    jest.useFakeTimers();
     const app = configureStore();
     app.dispatch({ type: Actions.SET_CONSISTENCY, payload: true });
     startTracking("batch-1");
@@ -61,7 +60,6 @@ describe("stopTracking", () => {
     expect(app.getState().bot.consistent).toBe(false);
     stopTracking("batch-2");
     expect(app.getState().bot.consistent).toBe(true);
-    jest.useRealTimers();
   });
 
   it("dispatches actions / event handlers", () => {

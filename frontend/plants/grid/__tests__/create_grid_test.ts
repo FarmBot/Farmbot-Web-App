@@ -159,16 +159,21 @@ describe("createGrid()", () => {
     await save();
     await waitFor(() => expect(plants()).toHaveLength(2));
     expect(error).toHaveBeenCalledWith(expect.stringContaining("Garden full"));
-    expect(tracking.stopTracking).toHaveBeenCalledTimes(1);
+    const rows = post.mock.calls[1][1] as { label: string }[];
+    expect(tracking.stopTracking).toHaveBeenCalledWith(rows[0].label);
+    expect(tracking.stopTracking).not.toHaveBeenCalledWith(rows[1].label);
   });
 
   it("keeps successful plants when one response lacks an ID", async () => {
     const { save, post, plants } = setup();
-    post.mockResolvedValueOnce({ data: fakePlant().body })
+    post.mockResolvedValueOnce({ data: { ...fakePlant().body, id: 70 } })
       .mockResolvedValueOnce({ data: [{}, { ...fakePlant().body, id: 72 }] });
     await save();
     await waitFor(() => expect(plants()).toHaveLength(2));
-    expect(tracking.stopTracking).toHaveBeenCalledTimes(1);
+    expect(plants().map(p => p.body.id)).toEqual([70, 72]);
+    const rows = post.mock.calls[1][1] as { label: string }[];
+    expect(tracking.stopTracking).toHaveBeenCalledWith(rows[0].label);
+    expect(tracking.stopTracking).not.toHaveBeenCalledWith(rows[1].label);
   });
 
   it("respects read-only mode before starting and between writes", async () => {
