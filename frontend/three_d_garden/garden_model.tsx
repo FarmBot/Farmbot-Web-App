@@ -51,7 +51,9 @@ import {
   AmbientLight, AxesHelper, Group, Mesh, MeshBasicMaterial,
   Primitive,
 } from "./components";
-import { clamp, isEqual, isUndefined, kebabCase, range, round, uniq } from "lodash";
+import {
+  clamp, isEqual, isUndefined, kebabCase, once, range, round, uniq,
+} from "lodash";
 import {
   PointType, TaggedGenericPointer, TaggedImage, TaggedPoint, TaggedPointGroup,
   McuParams, TaggedSensor,
@@ -3181,13 +3183,14 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const pointsSelectable = kindSelectable("point");
   const weedsSelectable = kindSelectable("weed");
   const slotsSelectable = kindSelectable("slot");
-  const selectionLookup = React.useMemo(() => createSelectionLookup({
+  // Most edits never need the UUID and ID maps used by multi-selection.
+  const getSelectionLookup = React.useMemo(() => once(() => createSelectionLookup({
     plants,
     points: mapPoints,
     weeds,
     toolSlots,
     sceneObjects: props.sceneObjects || [],
-  }), [
+  })), [
     mapPoints,
     plants,
     props.sceneObjects,
@@ -3545,8 +3548,8 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     const currentType = selectionPointTypeFor(currentSelection);
     const selectionType = selectionPointTypeFor(selection);
     const currentUuid = currentSelection &&
-      uuidForSelection(selectionLookup, currentSelection);
-    const selectionUuid = uuidForSelection(selectionLookup, selection);
+      uuidForSelection(getSelectionLookup(), currentSelection);
+    const selectionUuid = uuidForSelection(getSelectionLookup(), selection);
     if (!currentUuid || !selectionUuid || currentUuid == selectionUuid) {
       return false;
     }
@@ -3565,7 +3568,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     dispatch,
     navigate,
     routeSelection,
-    selectionLookup,
+    getSelectionLookup,
   ]);
   const onSelectLocation = React.useCallback((
     selection: ThreeDLocationSelection,
@@ -3847,7 +3850,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     if (!selectedPoints) { return undefined; }
     const selections: ThreeDObjectSelection[] = [];
     selectedPoints.forEach(uuid => {
-      const selection = selectionForUuid(selectionLookup, uuid);
+      const selection = selectionForUuid(getSelectionLookup(), uuid);
       if (selection) { selections.push(selection); }
     });
     return selections;
@@ -3856,7 +3859,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     areaSelectedUuids,
     areaSelection,
     groupSelectedPoints,
-    selectionLookup,
+    getSelectionLookup,
     selectionPanelOpen,
   ]);
   const selectedLocation = props.route.locationSelection;
@@ -3994,7 +3997,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
       return true;
     }
     if (objectSelectionMode) {
-      const uuid = uuidForSelection(selectionLookup, selection);
+      const uuid = uuidForSelection(getSelectionLookup(), selection);
       if (uuid && selectionKindAllowed(selection.kind, selectionPointType)) {
         dispatch?.(clickMapPlant(uuid));
         setLocationSelection(undefined);

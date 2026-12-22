@@ -29,6 +29,7 @@ import { arrayUnwrap } from "../resources/util";
 import { findByUuid } from "../resources/reducer_support";
 import { assign, noop } from "lodash";
 import { t } from "../i18next_wrapper";
+import { warning } from "../toast/toast";
 import { appIsReadonly } from "../read_only_mode/app_is_read_only";
 
 export function edit(tr: TaggedResource, changes: Partial<typeof tr.body>):
@@ -137,9 +138,24 @@ export function initSave<T extends TaggedResource>(kind: T["kind"],
   };
 }
 
-export function save(uuid: string) {
+export function save(uuid: string, changes?: Partial<TaggedResource["body"]>) {
   return function (dispatch: Function, getState: GetState) {
     const resource = findByUuid(getState().resources.index, uuid);
+    // An immediate edit can enter SAVING in the same index update.
+    if (changes) {
+      if (resource.kind != "WebAppConfig"
+        && appIsReadonly(getState().resources.index)) {
+        warning(t("Refusing to modify data in read-only mode"));
+        return Promise.reject("Application is in read-only mode.");
+      }
+      const action = edit(resource, changes);
+      action.payload.specialStatus = SpecialStatus.SAVING;
+      dispatch(action);
+      const edited = findByUuid(getState().resources.index, uuid);
+      if (edited.specialStatus == SpecialStatus.SAVING) {
+        return dispatch(savePending(uuid, SpecialStatus.DIRTY));
+      }
+    }
     const oldStatus = resource.specialStatus;
     dispatch({ type: Actions.SAVE_RESOURCE_START, payload: resource });
     return dispatch(savePending(uuid, oldStatus));

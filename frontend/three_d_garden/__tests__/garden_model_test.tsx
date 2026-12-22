@@ -3506,7 +3506,10 @@ describe("<GardenModel />", () => {
     p.addPlantProps.designer.selectedPoints = [point.uuid];
     p.addPlantProps.designer.selectionPointType = ["GenericPointer"];
     p.addPlantProps.dispatch = jest.fn();
-    const wrapper = createWrapper(p);
+    const wrapper = createWrapper({ ...p, mapPoints: [] });
+    expect(wrapper.root.findByType(ThreeDObjectSelectionLayer)
+      .props.selectedObjects).toEqual([]);
+    actRenderer(() => wrapper.update(<GardenModel {...p} />));
     const staticLayers = wrapper.root.findAll(node =>
       typeof node.props.onSelectObject == "function"
       && typeof node.props.onPlantHoverChange == "function")[0];

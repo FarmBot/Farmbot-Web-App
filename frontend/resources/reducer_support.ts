@@ -1,3 +1,4 @@
+import { invalidatePoints } from "./find_all";
 import { SpecialStatus, TaggedResource, TaggedSequence } from "farmbot";
 import { combineReducers } from "redux";
 import { helpReducer as help } from "../help/reducer";
@@ -242,6 +243,7 @@ const reindexAllPointGroups = (i: ResourceIndex) => {
 };
 
 const reindexAllPoints = (i: ResourceIndex) => {
+  invalidatePoints(i);
   reindexAllPointGroups(i);
   i.inUse["Curve.Point"] = {};
   const tracker = i.inUse["Curve.Point"];

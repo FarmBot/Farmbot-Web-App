@@ -25,7 +25,6 @@ import {
 } from "../../__test_support__/test_renderer";
 
 beforeEach(() => {
-  jest.spyOn(crud, "edit").mockImplementation(jest.fn());
   jest.spyOn(crud, "save").mockImplementation(jest.fn(() => () => "mockSave"));
   jest.spyOn(crud, "destroy").mockImplementation(jest.fn());
   jest.spyOn(toolGraphics, "setToolHover").mockImplementation(jest.fn());
@@ -166,8 +165,7 @@ describe("<EditToolSlot />", () => {
       instance.updateSlot(slot)({ x: 123 });
       await Promise.resolve();
     });
-    expect(crud.edit).toHaveBeenCalledWith(slot, { x: 123 });
-    expect(crud.save).toHaveBeenCalledWith(slot.uuid);
+    expect(crud.save).toHaveBeenCalledWith(slot.uuid, { x: 123 });
     expect(instance.state.saveError).toEqual(false);
   });
 
@@ -181,8 +179,7 @@ describe("<EditToolSlot />", () => {
       instance.updateSlot(slot)({ x: 123 });
       await Promise.resolve();
     });
-    expect(crud.edit).toHaveBeenCalledWith(slot, { x: 123 });
-    expect(crud.save).toHaveBeenCalledWith(slot.uuid);
+    expect(crud.save).toHaveBeenCalledWith(slot.uuid, { x: 123 });
     expect(instance.state.saveError).toEqual(true);
   });
 

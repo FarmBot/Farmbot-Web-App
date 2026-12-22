@@ -260,7 +260,7 @@ export const resourceReducer =
       applyResourceUpdate(target, update);
       const didChange = !equals(before, target.body);
       if (didChange) {
-        mutateSpecialStatus(target.uuid, s.index, SpecialStatus.DIRTY);
+        target.specialStatus = payload.specialStatus ?? SpecialStatus.DIRTY;
         indexUpdate(s.index, target);
       }
       return s;

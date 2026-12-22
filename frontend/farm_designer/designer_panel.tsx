@@ -201,14 +201,14 @@ export interface DesignerPanelContentProps {
 }
 
 export const DesignerPanelContent = (props: DesignerPanelContentProps) => {
-  const content = document.getElementsByClassName("panel-content")[0];
-  const contentScrolled = (content?.scrollTop || 0) > 0;
-  return <div className={[
-    "panel-content",
-    `${props.panelName}-panel-content`,
-    contentScrolled ? "scrolled" : "",
-    props.className || "",
-  ].join(" ")}>
+  const [contentScrolled, setScrolled] = React.useState(false);
+  return <div onScroll={e => setScrolled(e.currentTarget.scrollTop > 0)}
+    className={[
+      "panel-content",
+      `${props.panelName}-panel-content`,
+      contentScrolled ? "scrolled" : "",
+      props.className || "",
+    ].join(" ")}>
     <ErrorBoundary>
       {props.children}
     </ErrorBoundary>

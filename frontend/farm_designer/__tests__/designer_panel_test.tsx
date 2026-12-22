@@ -191,38 +191,17 @@ describe("<DesignerPanelContent />", () => {
     panelName: Panel.Controls,
   });
 
-  const clearPanelContentNodes = () =>
-    document.querySelectorAll(".panel-content")
-      .forEach(node => node.remove());
-
-  beforeEach(() => {
-    clearPanelContentNodes();
-  });
-
-  afterEach(() => {
-    clearPanelContentNodes();
-  });
-
-  it("doesn't show content scroll indicator", () => {
-    jest.spyOn(document, "getElementsByClassName")
-      .mockReturnValue([{ scrollTop: 0 }] as unknown as HTMLCollectionOf<Element>);
-    const { container, unmount } = render(<DesignerPanelContent {...fakeProps()} />);
-    unmount();
-    const className = container.firstElementChild?.getAttribute("class") || "";
-    expect(className).not.toContain("scrolled");
-  });
-
-  it("shows content scroll indicator", () => {
-    jest.spyOn(document, "getElementsByClassName")
-      .mockReturnValue([{ scrollTop: 100 }] as unknown as HTMLCollectionOf<Element>);
-    const { container, unmount } = render(<DesignerPanelContent {...fakeProps()} />);
-    const className = container.firstElementChild?.className || "";
-    const lowerClassName = className.toLowerCase();
-    expect(className).toContain("panel-content");
-    expect(
-      lowerClassName.includes("controls-panel-content") ||
-      lowerClassName.includes("designer-panel-content"))
-      .toBeTruthy();
-    unmount();
+  it("shows the scroll indicator only on the scrolled panel", () => {
+    const { container } = render(<>
+      <DesignerPanelContent {...fakeProps()} />
+      <DesignerPanelContent panelName={Panel.Plants} />
+    </>);
+    const [first, second] = container.querySelectorAll(".panel-content");
+    expect(first).not.toHaveClass("scrolled");
+    fireEvent.scroll(first, { target: { scrollTop: 100 } });
+    expect(first).toHaveClass("scrolled");
+    expect(second).not.toHaveClass("scrolled");
+    fireEvent.scroll(first, { target: { scrollTop: 0 } });
+    expect(first).not.toHaveClass("scrolled");
   });
 });
