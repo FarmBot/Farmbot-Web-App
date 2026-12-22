@@ -420,11 +420,17 @@ export function indexUpdate(db: ResourceIndex, resource: TaggedResource) {
 }
 
 export function indexRemove(
-  db: ResourceIndex, input: TaggedResource | TaggedResource[]) {
+  db: ResourceIndex, input: TaggedResource | TaggedResource[],
+  replacements: TaggedResource[] = [],
+) {
   const resources = arrayWrap(input);
   resources.forEach(resource => downs.forEach(down => down(resource, db)));
   // Rebuild derived indexes once per kind, against the final set of resources.
   const kinds = new Set(resources.map(resource => resource.kind));
+  if (replacements.length) {
+    indexUpsert(db, replacements, "ongoing");
+    kinds.delete(replacements[0].kind);
+  }
   kinds.forEach(kind => AFTER_HOOKS[kind]?.(db, "ongoing"));
 }
 
@@ -491,6 +497,7 @@ export function beforeEach(state: RestResources,
       }
       // User is trying to exit read-only mode.
       return handler(state, action);
+    case Actions.GRID_PREVIEW:
     case Actions.BATCH_INIT:
     case Actions.INIT_RESOURCE:
     case Actions.OVERWRITE_RESOURCE:

@@ -782,6 +782,50 @@ describe("resource reducer", () => {
     });
   });
 
+  it("indexes the current preview alongside saved and saving plants", () => {
+    const group = fakePointGroup();
+    group.body.criteria.string_eq.pointer_type = ["Plant"];
+    const curve = fakeCurve();
+    curve.body.id = 42;
+    const saved = fakePlant();
+    const [draft, saving, next] = [fakePlant(), fakePlant(), fakePlant()];
+    [draft, saving, next].forEach(plant => {
+      plant.specialStatus = SpecialStatus.DIRTY;
+      plant.body.id = undefined;
+      plant.body.water_curve_id = curve.body.id;
+    });
+    saving.specialStatus = SpecialStatus.SAVING;
+    const state = buildResourceIndex([curve, group, saved, saving, draft]);
+    const previous = [draft.uuid, saved.uuid, saving.uuid, "missing"];
+    const result = resourceReducer(state, {
+      type: Actions.GRID_PREVIEW, payload: { previous, next: [next] },
+    });
+    expect(result.index.byKind.PlantTemplate).toBe(state.index.byKind.PlantTemplate);
+    expect(result.index.references[draft.uuid]).toBeUndefined();
+    expect(result.index.all[draft.uuid]).toBeUndefined();
+    expect(selectAllPoints(result.index)).toEqual([saved, saving, next]);
+    expect(selectAllPointGroups(result.index)[0].body.member_count).toEqual(3);
+    expect(result.index.inUse["Curve.Point"][curve.uuid]).toEqual({
+      [saving.uuid]: true, [next.uuid]: true,
+    });
+    expect(selectAllPoints(state.index)).toEqual([saved, saving, draft]);
+  });
+
+  it("replaces a template preview with points across garden changes", () => {
+    const draft = fakePlantTemplate();
+    draft.specialStatus = SpecialStatus.DIRTY;
+    draft.body.id = undefined;
+    const state = buildResourceIndex([draft]);
+    const next = fakePlant();
+    const result = resourceReducer(state, {
+      type: Actions.GRID_PREVIEW,
+      payload: { previous: [draft.uuid, "missing"], next: [next] },
+    });
+    expect(result.index.byKind.PlantTemplate[draft.uuid]).toBeUndefined();
+    expect(state.index.byKind.PlantTemplate[draft.uuid]).toEqual(draft.uuid);
+    expect(selectAllPoints(result.index)).toEqual([next]);
+  });
+
   it("updates group counts and curve usage for an entire grid", () => {
     const group = fakePointGroup();
     group.body.criteria.string_eq.pointer_type = ["Plant"];

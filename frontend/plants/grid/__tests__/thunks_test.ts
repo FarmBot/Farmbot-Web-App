@@ -9,6 +9,7 @@ import {
 import { fakeState } from "../../../__test_support__/fake_state";
 import { saveAll } from "../../../api/crud";
 import * as crud from "../../../api/crud";
+import { SpecialStatus } from "farmbot";
 import { Actions } from "../../../constants";
 const GRID_ID = "1234567";
 const PLANT = fakePlant();
@@ -61,6 +62,26 @@ describe("saveGrid", () => {
 });
 
 describe("stashGrid", () => {
+  beforeEach(() => {
+    [PLANT, PLANT_TEMPLATE].forEach(item => {
+      item.body.id = undefined;
+      item.specialStatus = SpecialStatus.DIRTY;
+    });
+  });
+
+  it("only discards pending edits after a partial save", () => {
+    const { stashGrid } = jest.requireActual("../thunks");
+    const saved = fakePlant();
+    const state = fakeState();
+    state.resources = buildResourceIndex([PLANT, saved]);
+    const dispatch = jest.fn();
+    stashGrid(GRID_ID, [PLANT.uuid, saved.uuid])(dispatch, () => state);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.BATCH_DESTROY_RESOURCE_OK,
+      payload: [PLANT],
+    });
+  });
+
   it("completes without a deletion when the preview is empty", async () => {
     const { stashGrid } = jest.requireActual("../thunks");
     const state = fakeState();

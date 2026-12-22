@@ -277,7 +277,11 @@ export function saveAll(input: TaggedResource[],
         maybeStartTracking(uuid);
         return dispatch(save(uuid));
       });
-    return Promise.all(p).then(callback, errBack);
+    // Let all outstanding writes finish before another edit or retry.
+    return Promise.all(p).then(callback, async err => {
+      await Promise.allSettled(p);
+      return errBack(err);
+    });
   };
 }
 

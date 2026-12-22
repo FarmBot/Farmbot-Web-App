@@ -68,6 +68,7 @@ describe("beforeEach()", () => {
     const entryList: [Actions, boolean][] = [
       [Actions.SAVE_RESOURCE_START, true],
       [Actions.REFRESH_RESOURCE_OK, true],
+      [Actions.GRID_PREVIEW, false],
       [Actions.BATCH_INIT, false],
       [Actions.INIT_RESOURCE, false],
       [Actions.OVERWRITE_RESOURCE, false],

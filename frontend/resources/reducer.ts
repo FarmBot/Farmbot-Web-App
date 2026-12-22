@@ -114,6 +114,8 @@ const indexedWriteKind = (state: RestResources, action: ReduxAction<unknown>) =>
     case Actions.SAVE_POINTS_RESULT:
     case Actions.DELETE_POINT_OK:
       return "Point";
+    case Actions.GRID_PREVIEW:
+      return gridWriteKind(state, action.payload as GridPreview);
     case Actions.BATCH_INIT:
     case Actions.BATCH_DESTROY_RESOURCE_OK: {
       const resources = action.payload as TaggedResource[];
@@ -172,6 +174,18 @@ const cloneIndexedWrite = (state: RestResources, action: ReduxAction<unknown>,
       inUse: { ...index.inUse },
     },
   };
+};
+
+interface GridPreview {
+  previous: string[];
+  next: GridItem[];
+}
+
+const gridWriteKind = (state: RestResources, { previous, next }: GridPreview) => {
+  const kind = next[0]?.kind;
+  const singleKind = next.every(r => r.kind == kind) &&
+    previous.every(id => (state.index.references[id]?.kind ?? kind) == kind);
+  return singleKind ? kind : undefined;
 };
 
 interface GridSaveResult {
@@ -322,6 +336,13 @@ export const resourceReducer =
         };
         return s;
       })
+    .add<GridPreview>(Actions.GRID_PREVIEW, (s, { payload }) => {
+      const previous = payload.previous.map(uuid => s.index.references[uuid])
+        .filter((r): r is TaggedResource =>
+          r?.specialStatus == SpecialStatus.DIRTY && !r.body.id);
+      indexRemove(s.index, previous, payload.next);
+      return s;
+    })
     .add<GridSaveResult>(Actions.GRID_SAVE_COMPLETE, (s, { payload }) => {
       if (s.index.savingGrids) {
         s.index.savingGrids = { ...s.index.savingGrids };
