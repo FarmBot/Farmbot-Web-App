@@ -1,5 +1,6 @@
 import React from "react";
 import { store } from "../redux/store";
+import type { GetState } from "../redux/interfaces";
 import { SettingsPanelState } from "../interfaces";
 import { toggleControlPanel, bulkToggleControlPanel } from "./toggle_section";
 import { getUrlQuery, urlFriendly } from "../util";
@@ -410,7 +411,7 @@ const compareValues = (settingName: DeviceSetting) =>
 
 /** Open a panel if a setting in that panel is highlighted. */
 export const maybeOpenPanel = (panelKey: "settings" | "photos" = "settings") =>
-  (dispatch: Function) => {
+  (dispatch: Function, getState: GetState) => {
     if (getUrlQuery("only") || getUrlQuery("search")) {
       dispatch(bulkToggleControlPanel(true));
       return;
@@ -421,6 +422,10 @@ export const maybeOpenPanel = (panelKey: "settings" | "photos" = "settings") =>
     if (!urlFriendlySettingName) { return; }
     if (panelKey == "settings") {
       const panel = URL_FRIENDLY_LOOKUP[urlFriendlySettingName];
+      const sections = getState().app.settingsPanelState;
+      if (sections[panel] && Object.values(sections).filter(Boolean).length == 1) {
+        return;
+      }
       dispatch(bulkToggleControlPanel(false));
       dispatch(toggleControlPanel(panel));
     }
