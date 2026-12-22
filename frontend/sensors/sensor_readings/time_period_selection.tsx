@@ -19,15 +19,14 @@ const timePeriodList = () => Object.entries(timePeriodLookup())
   .map(([value, label]) => ({ value, label }));
 
 const blurableInputDateFormat = "YYYY-MM-DD";
-
-const today = moment().startOf("day").unix();
+const today = () => moment().startOf("day").unix();
 
 /** Return default time period end date sensor readings widget state. */
 export const getEndDate = (sensorReadings: TaggedSensorReading[]) =>
   sensorReadings.length > 0
     ? moment(sensorReadings[sensorReadings.length - 1].body.read_at)
       .startOf("day").unix()
-    : today;
+    : today();
 
 /** Specify a time period by end date and duration. */
 export const TimePeriodSelection = (props: TimePeriodSelectionProps) => {
@@ -39,7 +38,7 @@ export const TimePeriodSelection = (props: TimePeriodSelectionProps) => {
       <div className="row">
         <label style={{ display: "inline" }}>{t("Period End Date")}</label>
         <i className={"fa fa-clock-o fb-icon-button invert"}
-          onClick={() => setEndDate(today)} />
+          onClick={() => setEndDate(today())} />
       </div>
       <label>{t("Show Previous Period")}</label>
     </Row>

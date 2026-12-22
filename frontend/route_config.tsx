@@ -1,133 +1,138 @@
 import React from "react";
-import { noop } from "lodash";
+import { Navigate, RouteObject, useLocation } from "react-router";
+import FourOhFour from "./404";
+import Controls from "./controls/controls";
+import CurvesInventory from "./curves/curves_inventory";
+import EditCurve from "./curves/edit_curve";
+import Jobs from "./devices/jobs";
+import FarmDesigner from "./farm_designer";
+import LocationInfo from "./farm_designer/location_info";
+import AddFarmEvent from "./farm_events/add_farm_event";
+import EditFarmEvent from "./farm_events/edit_farm_event";
+import FarmEvents from "./farm_events/farm_events";
+import AddFarmware from "./farmware/panel/add";
+import FarmwareInfo from "./farmware/panel/info";
+import Farmware from "./farmware/panel/list";
+import Developer from "./help/documentation/developer";
+import Education from "./help/documentation/education";
+import Express from "./help/documentation/express";
+import Genesis from "./help/documentation/genesis";
+import Meta from "./help/documentation/meta";
+import Software from "./help/documentation/software";
+import Support from "./help/support";
+import Tours from "./help/tours/panel";
 import { Path } from "./internal_urls";
-import { matchRoutes, Navigate, RouteObject, useLocation } from "react-router";
+import Logs from "./logs";
+import Messages from "./messages/messages";
+import Photos from "./photos/photos";
+import AddPlant from "./plants/add_plant";
+import CropCatalog from "./plants/crop_catalog";
+import CropInfo from "./plants/crop_info";
+import PlantInfo from "./plants/plant_info";
+import Plants from "./plants/plant_inventory";
+import SelectPlants from "./plants/select_plants";
+import GroupDetail from "./point_groups/group_detail";
+import GroupListPanel from "./point_groups/group_list_panel";
+import CreatePoints from "./points/create_points";
+import PointInfo from "./points/point_info";
+import PointInventory from "./points/point_inventory";
+import Scheduler from "./regimens/bulk_scheduler/scheduler";
+import RegimenEditor from "./regimens/editor/editor";
+import Regimens from "./regimens/list/list";
+import GardenAdd from "./saved_gardens/garden_add";
+import GardenEdit from "./saved_gardens/garden_edit";
+import SavedGardens from "./saved_gardens/saved_gardens";
+import AddSceneObject from "./scene_objects/add";
+import SceneObjectCatalog from "./scene_objects/catalog";
+import EditSceneObject from "./scene_objects/edit";
+import SceneObjects from "./scene_objects/list";
+import Sensors from "./sensors/sensors";
+import SequenceEditor from "./sequences/panel/editor";
+import SequenceList from "./sequences/panel/list";
+import DesignerSequencePreview from "./sequences/panel/preview";
+import Sequences from "./sequences/sequences";
+import Settings from "./settings";
+import Tools from "./tools";
+import AddTool from "./tools/add_tool";
+import AddToolSlot from "./tools/add_tool_slot";
+import EditTool from "./tools/edit_tool";
+import EditToolSlot from "./tools/edit_tool_slot";
+import WeedsEdit from "./weeds/weeds_edit";
+import WeedsInventory from "./weeds/weeds_inventory";
+import Setup from "./wizard/index";
+import AddZone from "./zones/add_zone";
+import EditZone from "./zones/edit_zone";
+import ZonesInventory from "./zones/zones_inventory";
 
 // Reset resource-specific editor state when only the route parameter changes.
-const ResourceEditor = ({ Editor }: { Editor: React.ComponentType }) =>
+export const ResourceEditor = ({ Editor }: { Editor: React.ComponentType }) =>
   <Editor key={useLocation().pathname} />;
 
-type PanelLoader = () => Promise<{ default: React.ComponentType }>;
-
-export const panel = (load: PanelLoader, keyed = false) => {
-  // A completed hover or focus preload can render without suspending.
-  let Loaded: React.ComponentType | undefined;
-  const preload = async () => {
-    const module = await load();
-    Loaded = module.default;
-    return module;
-  };
-  const Lazy = React.lazy(preload);
-  const Component = () => {
-    // Keep the editor mounted if the preload finishes during navigation.
-    const [View] = React.useState(() => Loaded || Lazy);
-    return <View />;
-  };
-  const element = keyed ? <ResourceEditor Editor={Component} /> : <Component />;
-  return { element, load: preload };
-};
-
-const Plants = panel(() => import("./plants/plant_inventory"));
-const SavedGardens = panel(() => import("./saved_gardens/saved_gardens"));
-const CreatePoints = panel(() => import("./points/create_points"));
-const PlantInfo = panel(() => import("./plants/plant_info"));
-const DesignerSequencePreview = React.lazy(() => import("./sequences/panel/preview"));
-const Logs = React.lazy(() => import("./logs"));
-const Sequences = React.lazy(() => import("./sequences/sequences"));
-const FarmDesigner = React.lazy(() => import("./farm_designer"));
-const FourOhFour = React.lazy(() => import("./404"));
-
-export const CHILD_ROUTES: (RouteObject & { load?: PanelLoader })[] = [
-  { path: Path.farmEvents(), ...panel(() => import("./farm_events/farm_events")) },
-  { path: Path.farmEvents("add"),
-    ...panel(() => import("./farm_events/add_farm_event")) },
-  { path: Path.farmEvents(":farm_event_id"),
-    ...panel(() => import("./farm_events/edit_farm_event")) },
-  { path: Path.plants(), ...Plants },
-  { path: Path.location(),
-    ...panel(() => import("./farm_designer/location_info")) },
-  { path: Path.plants("gardens"), ...SavedGardens },
-  { path: Path.plants("select"), ...panel(() => import("./plants/select_plants")) },
-  { path: Path.points(), ...panel(() => import("./points/point_inventory")) },
-  { path: Path.points("add"), ...CreatePoints },
-  { path: Path.points(":point_id"), ...panel(() => import("./points/point_info")) },
-  { path: Path.curves(), ...panel(() => import("./curves/curves_inventory")) },
-  { path: Path.curves(":curve_id"), ...panel(() => import("./curves/edit_curve")) },
-  { path: Path.cropSearch(), ...panel(() => import("./plants/crop_catalog")) },
-  { path: Path.cropSearch(":crop/add"),
-    ...panel(() => import("./plants/add_plant")) },
-  { path: Path.cropSearch(":crop"), ...panel(() => import("./plants/crop_info")) },
-  { path: Path.plants(":plant_id"), ...PlantInfo },
-  { path: Path.savedGardens(), ...SavedGardens },
-  { path: Path.sceneObjects(), ...panel(() => import("./scene_objects/list")) },
-  { path: Path.sceneObjects("catalog"),
-    ...panel(() => import("./scene_objects/catalog")) },
-  { path: Path.sceneObjects("add"), ...panel(() => import("./scene_objects/add")) },
-  { path: Path.sceneObjects(":scene_object_id"),
-    ...panel(() => import("./scene_objects/edit")) },
-  { path: Path.plantTemplates(), ...Plants },
-  { path: Path.plantTemplates(":plant_template_id"), ...PlantInfo },
-  { path: Path.savedGardens("add"),
-    ...panel(() => import("./saved_gardens/garden_add")) },
-  { path: Path.savedGardens(":saved_garden_id"),
-    ...panel(() => import("./saved_gardens/garden_edit")) },
-  { path: Path.controls(), ...panel(() => import("./controls/controls")) },
-  { path: Path.setup(), ...panel(() => import("./wizard/index")) },
-  { path: Path.designer("sensors"), ...panel(() => import("./sensors/sensors")) },
-  { path: Path.photos(), ...panel(() => import("./photos/photos")) },
-  { path: Path.farmware(), ...panel(() => import("./farmware/panel/list")) },
-  { path: Path.farmware("add"), ...panel(() => import("./farmware/panel/add")) },
-  { path: Path.farmware(":farmware_name"),
-    ...panel(() => import("./farmware/panel/info")) },
-  { path: Path.designerSequences(),
-    ...panel(() => import("./sequences/panel/list")) },
-  { path: Path.designerSequences(":sequence_name"),
-    ...panel(() => import("./sequences/panel/editor")) },
-  { path: Path.regimens(), ...panel(() => import("./regimens/list/list")) },
-  { path: Path.regimens("scheduler"),
-    ...panel(() => import("./regimens/bulk_scheduler/scheduler")) },
-  { path: Path.regimens(":regimen_name"),
-    ...panel(() => import("./regimens/editor/editor")) },
-  { path: Path.messages(), ...panel(() => import("./messages/messages")) },
-  { path: Path.help(), ...panel(() => import("./help/documentation/software")) },
-  { path: Path.developer(),
-    ...panel(() => import("./help/documentation/developer")) },
-  { path: Path.designer("genesis"),
-    ...panel(() => import("./help/documentation/genesis")) },
-  { path: Path.designer("express"),
-    ...panel(() => import("./help/documentation/express")) },
-  { path: Path.designer("business"),
-    ...panel(() => import("./help/documentation/meta")) },
-  { path: Path.designer("education"),
-    ...panel(() => import("./help/documentation/education")) },
-  { path: Path.tours(), ...panel(() => import("./help/tours/panel")) },
-  { path: Path.support(), ...panel(() => import("./help/support")) },
-  { path: Path.designer("jobs"), ...panel(() => import("./devices/jobs")) },
-  { path: Path.settings(), ...panel(() => import("./settings")) },
-  { path: Path.tools(), ...panel(() => import("./tools")) },
-  { path: Path.tools("add"), ...panel(() => import("./tools/add_tool")) },
-  { path: Path.tools(":tool_id"),
-    ...panel(() => import("./tools/edit_tool"), true) },
-  { path: Path.toolSlots("add"), ...panel(() => import("./tools/add_tool_slot")) },
-  { path: Path.toolSlots(":tool_id"),
-    ...panel(() => import("./tools/edit_tool_slot")) },
-  { path: Path.groups(),
-    ...panel(() => import("./point_groups/group_list_panel")) },
+export const CHILD_ROUTES: RouteObject[] = [
+  { path: Path.farmEvents(), element: <FarmEvents /> },
+  { path: Path.farmEvents("add"), element: <AddFarmEvent /> },
+  { path: Path.farmEvents(":farm_event_id"), element: <EditFarmEvent /> },
+  { path: Path.plants(), element: <Plants /> },
+  { path: Path.location(), element: <LocationInfo /> },
+  { path: Path.plants("gardens"), element: <SavedGardens /> },
+  { path: Path.plants("select"), element: <SelectPlants /> },
+  { path: Path.points(), element: <PointInventory /> },
+  { path: Path.points("add"), element: <CreatePoints /> },
+  { path: Path.points(":point_id"), element: <PointInfo /> },
+  { path: Path.curves(), element: <CurvesInventory /> },
+  { path: Path.curves(":curve_id"), element: <EditCurve /> },
+  { path: Path.cropSearch(), element: <CropCatalog /> },
+  { path: Path.cropSearch(":crop/add"), element: <AddPlant /> },
+  { path: Path.cropSearch(":crop"), element: <CropInfo /> },
+  { path: Path.plants(":plant_id"), element: <PlantInfo /> },
+  { path: Path.savedGardens(), element: <SavedGardens /> },
+  { path: Path.sceneObjects(), element: <SceneObjects /> },
+  { path: Path.sceneObjects("catalog"), element: <SceneObjectCatalog /> },
+  { path: Path.sceneObjects("add"), element: <AddSceneObject /> },
+  { path: Path.sceneObjects(":scene_object_id"), element: <EditSceneObject /> },
+  { path: Path.plantTemplates(), element: <Plants /> },
+  { path: Path.plantTemplates(":plant_template_id"), element: <PlantInfo /> },
+  { path: Path.savedGardens("add"), element: <GardenAdd /> },
+  { path: Path.savedGardens(":saved_garden_id"), element: <GardenEdit /> },
+  { path: Path.controls(), element: <Controls /> },
+  { path: Path.setup(), element: <Setup /> },
+  { path: Path.designer("sensors"), element: <Sensors /> },
+  { path: Path.photos(), element: <Photos /> },
+  { path: Path.farmware(), element: <Farmware /> },
+  { path: Path.farmware("add"), element: <AddFarmware /> },
+  { path: Path.farmware(":farmware_name"), element: <FarmwareInfo /> },
+  { path: Path.designerSequences(), element: <SequenceList /> },
+  { path: Path.designerSequences(":sequence_name"), element: <SequenceEditor /> },
+  { path: Path.regimens(), element: <Regimens /> },
+  { path: Path.regimens("scheduler"), element: <Scheduler /> },
+  { path: Path.regimens(":regimen_name"), element: <RegimenEditor /> },
+  { path: Path.messages(), element: <Messages /> },
+  { path: Path.help(), element: <Software /> },
+  { path: Path.developer(), element: <Developer /> },
+  { path: Path.designer("genesis"), element: <Genesis /> },
+  { path: Path.designer("express"), element: <Express /> },
+  { path: Path.designer("business"), element: <Meta /> },
+  { path: Path.designer("education"), element: <Education /> },
+  { path: Path.tours(), element: <Tours /> },
+  { path: Path.support(), element: <Support /> },
+  { path: Path.designer("jobs"), element: <Jobs /> },
+  { path: Path.settings(), element: <Settings /> },
+  { path: Path.tools(), element: <Tools /> },
+  { path: Path.tools("add"), element: <AddTool /> },
+  { path: Path.tools(":tool_id"), element: <ResourceEditor Editor={EditTool} /> },
+  { path: Path.toolSlots("add"), element: <AddToolSlot /> },
+  { path: Path.toolSlots(":tool_id"), element: <EditToolSlot /> },
+  { path: Path.groups(), element: <GroupListPanel /> },
   { path: Path.groups(":group_id"),
-    ...panel(() => import("./point_groups/group_detail"), true) },
-  { path: Path.weeds(), ...panel(() => import("./weeds/weeds_inventory")) },
-  { path: Path.weeds("add"), ...CreatePoints },
-  { path: Path.weeds(":point_id"), ...panel(() => import("./weeds/weeds_edit")) },
-  { path: Path.zones(), ...panel(() => import("./zones/zones_inventory")) },
-  { path: Path.zones("add"), ...panel(() => import("./zones/add_zone")) },
-  { path: Path.zones(":zone_id"), ...panel(() => import("./zones/edit_zone")) },
+    element: <ResourceEditor Editor={GroupDetail} /> },
+  { path: Path.weeds(), element: <WeedsInventory /> },
+  { path: Path.weeds("add"), element: <CreatePoints /> },
+  { path: Path.weeds(":point_id"), element: <WeedsEdit /> },
+  { path: Path.zones(), element: <ZonesInventory /> },
+  { path: Path.zones("add"), element: <AddZone /> },
+  { path: Path.zones(":zone_id"), element: <EditZone /> },
   { path: "*", element: <FourOhFour /> },
 ];
-
-// Start the import as soon as the browser changes routes, while React is
-// still rendering the transition. React.lazy handles errors on navigation.
-export const preloadPanel = (path: string) =>
-  matchRoutes(CHILD_ROUTES, path)?.[0].route.load?.().catch(noop);
 
 // A direct fullscreen link should not boot a garden behind the editor.
 export const DesignerPage = (props: { editor?: React.ReactElement }) => {

@@ -1,4 +1,5 @@
 import React from "react";
+import * as translations from "../../i18next_wrapper";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   RawCropInfo as CropInfo, mapStateToProps,
@@ -421,13 +422,19 @@ describe("<CropInfo />", () => {
     expect(screen.getByText("750mm")).toBeInTheDocument();
   });
 
-  it("renders missing values", () => {
+  it("translates missing values in the current language", () => {
     location.pathname = Path.mock(Path.cropSearch("x"));
     const p = fakeProps();
-    const { container } = render(<CropInfo {...p} />);
-    expect(normalizedText(container)).toContain("sowingnotavailable");
-    expect(normalizedText(container)).toContain("commonnamesnotavailable");
-    expect(container.querySelector("img[src='']")).toBeNull();
+    const translate = jest.spyOn(translations, "t").mockImplementation(
+      key => key == "Not available" ? "N/A" : key);
+    try {
+      const { container } = render(<CropInfo {...p} />);
+      expect(normalizedText(container)).toContain("sowingn/a");
+      expect(normalizedText(container)).toContain("commonnamesn/a");
+      expect(container.querySelector("img[src='']")).toBeNull();
+    } finally {
+      translate.mockRestore();
+    }
   });
 
   it("handles string of names", () => {

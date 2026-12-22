@@ -69,11 +69,17 @@ describe("<TimePeriodSelection />", () => {
     expect(p.setEndDate).toHaveBeenCalledWith(expect.any(Number));
   });
 
-  it("updates end date", () => {
+  it("sets the end date to the current day when the clock is clicked", () => {
     const p = fakeProps();
     const { container } = render(<TimePeriodSelection {...p} />);
-    fireEvent.click(container.querySelector("i") as Element);
-    expect(p.setEndDate).toHaveBeenCalled();
+    const now = moment("2025-08-12T14:00:00");
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now.valueOf());
+    try {
+      fireEvent.click(container.querySelector("i") as Element);
+      expect(p.setEndDate).toHaveBeenCalledWith(now.startOf("day").unix());
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 
@@ -86,7 +92,7 @@ describe("getEndDate()", () => {
   });
 
   it("returns current date", () => {
-    expect(getEndDate([])).toEqual(expect.any(Number));
+    expect(getEndDate([])).toEqual(moment().startOf("day").unix());
   });
 });
 

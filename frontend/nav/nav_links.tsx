@@ -9,7 +9,6 @@ import {
 import { ExternalUrl } from "../external_urls";
 import { maybeBeacon } from "../help/tours";
 import { Path } from "../internal_urls";
-import { preloadPanel } from "../route_config";
 
 export const getLinks = (): Panel[] => [
   Panel.Plants,
@@ -33,10 +32,6 @@ export const NavLinks = (props: NavLinksProps) => {
   const active = getCurrentPanel(props.designer);
   const [, refresh] = React.useReducer(n => n + 1, 0);
   const titles = PANEL_TITLE();
-  // Ignore the other links the pointer crosses on the way to its target.
-  const timer = React.useRef<number | undefined>(undefined);
-  const cancelHover = React.useCallback(() => clearTimeout(timer.current), []);
-  React.useEffect(() => cancelHover, [cancelHover]);
   return <div className={"links"}>
     <div className={"nav-links"}>
       <Link id={"map"}
@@ -56,19 +51,8 @@ export const NavLinks = (props: NavLinksProps) => {
       {getLinks().map(panel => {
         const isActive = active === panel;
         const to = isActive ? Path.designer() : getPanelPath(panel);
-        const preload = () => {
-          cancelHover();
-          void preloadPanel(to);
-        };
-        const hover = () => {
-          cancelHover();
-          timer.current = window.setTimeout(preload, 60);
-        };
         return <Link
           to={to}
-          onPointerEnter={isActive ? undefined : hover}
-          onPointerLeave={cancelHover}
-          onFocus={isActive ? undefined : preload}
           className={[
             isActive ? "active" : "",
             maybeBeacon(PANEL_SLUG[panel], "soft", props.helpState),

@@ -1,48 +1,76 @@
-import { Navigate } from "react-router";
+import { matchRoutes } from "react-router";
+import { Provider } from "react-redux";
+import { createStore } from "redux";
+import { fakeState } from "../__test_support__/fake_state";
+import { RawFarmDesigner } from "../farm_designer";
+import EditTool from "../tools/edit_tool";
+import GroupDetail from "../point_groups/group_detail";
+import PlantInfo from "../plants/plant_info";
+import SelectPlants from "../plants/select_plants";
+import SequenceEditor from "../sequences/panel/editor";
+import SequenceList from "../sequences/panel/list";
+import RegimenEditor from "../regimens/editor/editor";
 import React from "react";
 import { render } from "@testing-library/react";
 import { Path } from "../internal_urls";
 import { last } from "lodash";
 import {
-  CHILD_ROUTES, DesignerPage, panel, preloadPanel, ROUTE_DATA,
+  CHILD_ROUTES, DesignerPage, ResourceEditor, ROUTE_DATA,
 } from "../route_config";
 
 describe("ROUTE_DATA", () => {
-  it("can start loading each page independently", () => {
-    const routes = ROUTE_DATA.flatMap(r => [r, ...r.children || []])
-      .filter(route => !("load" in route))
-      .filter(({ element }) =>
-        React.isValidElement(element) && element.type != Navigate);
-    const editor = (page?: React.ReactElement) =>
-      <React.Suspense fallback={<span>Starting</span>}>
-        <DesignerPage editor={page} />
-      </React.Suspense>;
-    const direct = render(editor(<span>Editor</span>));
-    expect(direct.container.textContent).toEqual("Editor");
-    direct.rerender(editor());
-    expect(direct.container.textContent).toContain("Starting");
-    direct.unmount();
-
-    const { container, unmount } = render(<>{routes.map(({ element }, i) =>
-      <React.Suspense key={i} fallback={<span />}>
-        {element}
-      </React.Suspense>)}</>);
-    expect(container.querySelectorAll("span")).toHaveLength(routes.length);
-    unmount();
+  it("provides an element for every panel", () => {
+    CHILD_ROUTES.forEach(({ element }) => {
+      expect(React.isValidElement(element) && element.type).toBeTruthy();
+    });
   });
 
-  it("keeps edits until the resource ID changes", async () => {
+  it("matches panel URLs and gives static paths priority over IDs", () => {
+    const destination = (url: string) =>
+      matchRoutes(CHILD_ROUTES, url)?.[0].route.element;
+    expect(destination(Path.tools(12)))
+      .toEqual(<ResourceEditor Editor={EditTool} />);
+    expect(destination(Path.groups(12)))
+      .toEqual(<ResourceEditor Editor={GroupDetail} />);
+    expect(destination(Path.plants(12))).toEqual(<PlantInfo />);
+    expect(destination(Path.plants("select"))).toEqual(<SelectPlants />);
+    expect(destination(Path.designerSequences("watering")))
+      .toEqual(<SequenceEditor />);
+    expect(destination(Path.designerSequences())).toEqual(<SequenceList />);
+    expect(destination(Path.regimens("a"))).toEqual(<RegimenEditor />);
+  });
+
+  it("mounts the garden on first visit and retains it in fullscreen", () => {
+    const state = fakeState();
+    const store = { ...createStore(() => state), dispatch: jest.fn() };
+    const view = (editor?: React.ReactElement) => <Provider store={store}>
+      <DesignerPage editor={editor} />
+    </Provider>;
+    const garden = jest.spyOn(RawFarmDesigner.prototype, "render")
+      .mockReturnValue(<div>Garden</div>);
+    try {
+      const { container, rerender } = render(view(<span>Editor</span>));
+      expect(container.textContent).toEqual("Editor");
+      rerender(view());
+      const mounted = container.firstChild;
+      expect(container.textContent).toEqual("Garden");
+      rerender(view(<span>Editor</span>));
+      expect(container.firstChild).toBe(mounted);
+    } finally {
+      garden.mockRestore();
+    }
+  });
+
+  it("keeps edits until the resource ID changes", () => {
     const Editor = () => <input defaultValue={Path.getLastChunk()} />;
-    const route = panel(() => Promise.resolve({ default: Editor }), true);
-    await route.load();
     window.location.pathname = Path.mock(Path.tools(12));
-    const { getByRole, rerender } = render(route.element);
+    const { getByRole, rerender } = render(<ResourceEditor Editor={Editor} />);
     const input = () => getByRole("textbox") as HTMLInputElement;
     input().value = "draft";
-    rerender(React.cloneElement(route.element));
+    rerender(<ResourceEditor Editor={Editor} />);
     expect(input().value).toEqual("draft");
     window.location.pathname = Path.mock(Path.tools(13));
-    rerender(React.cloneElement(route.element));
+    rerender(<ResourceEditor Editor={Editor} />);
     expect(input().value).toEqual("13");
   });
 
@@ -59,52 +87,5 @@ describe("ROUTE_DATA", () => {
     if (lastRoute) {
       expect(lastRoute.path).toEqual("*");
     }
-  });
-});
-
-describe("panel()", () => {
-  it("renders a preloaded destination on the first render", async () => {
-    const load = jest.fn(() => Promise.resolve({ default: () => <input /> }));
-    const route = panel(load);
-    await route.load();
-    const { getByRole } = render(<React.Suspense>
-      {route.element}
-    </React.Suspense>);
-    expect(getByRole("textbox")).toBeVisible();
-    expect(load).toHaveBeenCalledTimes(1);
-  });
-
-  it("allows navigation after a failed preload", async () => {
-    const load = jest.fn(() => Promise.resolve({ default: () => <input /> }))
-      .mockRejectedValueOnce(new Error("offline"));
-    const route = panel(load);
-    await expect(route.load()).rejects.toThrow("offline");
-    const { findByRole } = render(<React.Suspense>
-      {route.element}
-    </React.Suspense>);
-    expect(await findByRole("textbox")).toBeVisible();
-  });
-});
-
-describe("preloadPanel()", () => {
-  it("loads a component for every designer panel", async () => {
-    for (const route of CHILD_ROUTES) {
-      if (route.path == "*") { continue; }
-      expect((await route.load?.())?.default).toBeDefined();
-    }
-  });
-
-  it("matches the destination, including static routes before IDs", async () => {
-    expect(await preloadPanel(Path.plants(12)))
-      .toBe(await import("../plants/plant_info"));
-    expect(await preloadPanel(Path.plants("select")))
-      .toBe(await import("../plants/select_plants"));
-    expect(await preloadPanel(Path.designerSequences("watering")))
-      .toBe(await import("../sequences/panel/editor"));
-    expect(await preloadPanel(Path.designerSequences()))
-      .toBe(await import("../sequences/panel/list"));
-    expect(await preloadPanel(Path.regimens("a")))
-      .toBe(await import("../regimens/editor/editor"));
-    expect(preloadPanel(Path.designer())).toBeUndefined();
   });
 });

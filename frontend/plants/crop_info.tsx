@@ -89,8 +89,6 @@ const OMITTED_PROPERTIES = [
   "companions",
 ];
 
-const NO_VALUE = t("Not available");
-
 interface SummaryItemPropsBase {
   key: string;
   i: number;
@@ -117,19 +115,19 @@ const CmProperty = ({ i, field, value }: CmPropertyProps) =>
   <InfoField key={i} title={field}>
     {value
       ? (value * 10) + t("mm")
-      : NO_VALUE}
+      : t("Not available")}
   </InfoField>;
 
 /** Comma-separated list of crop common names. */
 const CommonNames = ({ i, field, value }: CommonNamesProps) =>
   <InfoField key={i} title={field}>
-    {value.join(", ") || NO_VALUE}
+    {value.join(", ") || t("Not available")}
   </InfoField>;
 
 /** Default behavior for all other properties. */
 const DefaultPropertyDisplay = ({ i, field, value }: DefaultPropertyDisplayProps) =>
   <InfoField key={i} title={field}>
-    {value || NO_VALUE}
+    {value || t("Not available")}
   </InfoField>;
 
 /** Choose the appropriate display function for the crop property. */

@@ -48,7 +48,7 @@ const catalogEntries = (scene: string, sceneObjects: SceneObjectFormValues[]) =>
     sceneObject,
   }));
 
-export const SCENE_OBJECT_CATALOG: SceneObjectCatalogEntry[] = [
+const SCENE_OBJECT_CATALOG: SceneObjectCatalogEntry[] = [
   {
     key: "custom",
     name: "Custom Scene Object",
@@ -61,32 +61,21 @@ export const SCENE_OBJECT_CATALOG: SceneObjectCatalogEntry[] = [
   ...catalogEntries("Greenhouse", SCENE_OBJECT_CATALOG_SCENES.greenhouse),
   ...catalogEntries("Lab", SCENE_OBJECT_CATALOG_SCENES.lab),
   ...catalogEntries("Outdoor", SCENE_OBJECT_CATALOG_SCENES.outdoor),
-  ...(DevSettings.futureFeaturesEnabled()
-    ? catalogEntries("Mars", SCENE_OBJECT_CATALOG_SCENES.mars)
-    : []),
+  ...catalogEntries("Mars", SCENE_OBJECT_CATALOG_SCENES.mars),
 ];
 
 const MARS_SEARCH_TERMS = [
   "mars", "astronaut", "rover", "hab", "moon", "space",
 ];
 
-export const filterSceneObjectCatalog = (
-  searchTerm: string,
-  catalog = SCENE_OBJECT_CATALOG,
-) => {
-  const normalizedSearchTerm = searchTerm.trim().toLowerCase();
-  const showMars = MARS_SEARCH_TERMS.includes(normalizedSearchTerm);
-  const completeCatalog = showMars && !catalog.some(
-    entry => entry.scene == "Mars")
-    ? [
-      ...catalog,
-      ...catalogEntries("Mars", SCENE_OBJECT_CATALOG_SCENES.mars),
-    ]
-    : catalog;
-  return completeCatalog.filter(entry =>
-    (showMars && entry.scene == "Mars")
-    || `${entry.name} ${entry.scene}`.toLowerCase()
-      .includes(normalizedSearchTerm));
+export const filterSceneObjectCatalog = (searchTerm: string) => {
+  const term = searchTerm.trim().toLowerCase();
+  const showMars = MARS_SEARCH_TERMS.includes(term);
+  const future = DevSettings.futureFeaturesEnabled();
+  return SCENE_OBJECT_CATALOG.filter(entry => {
+    if (entry.scene == "Mars" && (showMars || !future)) { return showMars; }
+    return `${entry.name} ${entry.scene}`.toLowerCase().includes(term);
+  });
 };
 
 export const mapStateToProps = (props: Everything): SceneObjectCatalogProps => ({

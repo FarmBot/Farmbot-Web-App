@@ -1,4 +1,3 @@
-import * as panels from "../../route_config";
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 import { NavLinks } from "../nav_links";
@@ -60,27 +59,11 @@ describe("<NavLinks />", () => {
     return link;
   };
 
-  it("preloads on sustained hover or focus without navigating", () => {
-    jest.useFakeTimers();
-    const preload = jest.spyOn(panels, "preloadPanel").mockReturnValue(undefined);
-    try {
-      const p = fakeProps();
-      p.designer.panelOpen = false;
-      const link = plantsLink(render(<NavLinks {...p} />).container);
-      fireEvent.pointerOver(link);
-      fireEvent.pointerOut(link);
-      jest.advanceTimersByTime(100);
-      expect(preload).not.toHaveBeenCalled();
-      fireEvent.pointerOver(link);
-      jest.advanceTimersByTime(100);
-      expect(preload).toHaveBeenCalledWith(Path.plants());
-      fireEvent.focus(link);
-      expect(preload).toHaveBeenCalledTimes(2);
-      expect(p.dispatch).not.toHaveBeenCalled();
-    } finally {
-      preload.mockRestore();
-      jest.useRealTimers();
-    }
+  it("links to the inventory when the panel is closed", () => {
+    const p = fakeProps();
+    p.designer.panelOpen = false;
+    const link = plantsLink(render(<NavLinks {...p} />).container);
+    expect(link).toHaveAttribute("href", Path.plants());
   });
 
   it("shows titles and the active panel for the current route", () => {

@@ -6,7 +6,7 @@ import { Session } from "./session";
 import { attachToRoot } from "./util";
 import { ErrorBoundary } from "./error_boundary";
 import { Route, BrowserRouter, Routes } from "react-router";
-import { preloadPanel, ROUTE_DATA } from "./route_config";
+import { ROUTE_DATA } from "./route_config";
 import { Provider } from "react-redux";
 import { BlueprintProvider } from "@blueprintjs/core";
 import { NavigationProvider } from "./routes_helpers";
@@ -23,16 +23,6 @@ export const attachAppToDom = () => {
 
 export class RootComponent
   extends React.Component<RootComponentProps> {
-
-  preload = () => { void preloadPanel(location.pathname); };
-
-  componentDidMount() {
-    window.navigation?.addEventListener("currententrychange", this.preload);
-  }
-
-  componentWillUnmount() {
-    window.navigation?.removeEventListener("currententrychange", this.preload);
-  }
 
   UNSAFE_componentWillMount() {
     const notLoggedIn = !Session.fetchStoredToken();
