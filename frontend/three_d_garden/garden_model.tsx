@@ -3567,88 +3567,6 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     routeSelection,
     selectionLookup,
   ]);
-  // Read the committed position at click time so motion doesn't invalidate
-  // every selectable assembly's handler.
-  const selectionFrame = React.useRef<{
-    configPosition: PositionConfig;
-    currentBotLocation: BotPosition;
-    getZ: ReturnType<typeof getZFunc>;
-  }>(undefined);
-  const onSelectObject = React.useCallback((
-    selection: ThreeDObjectSelection,
-    // eslint-disable-next-line complexity
-  ) => {
-    if (locationSelectionActive() && selectionFrame.current) {
-      const object = resolveSelectedObject({
-        config,
-        ...selectionFrame.current,
-        deviceAccount: props.deviceAccount,
-        plants,
-        points: mapPoints,
-        sceneObjects: shadowSceneObjects,
-        toolSlots,
-        weeds,
-      }, selection);
-      if (object && completeMapSelection({
-        selection,
-        coordinate: object.locationCoordinate,
-      })) {
-        setLocationSelection(undefined);
-        setPopupSelection(undefined);
-        return true;
-      }
-    }
-    if (promoPopupDisabled(props.promo, selection)) {
-      setLocationSelection(undefined);
-      setPopupSelection(undefined);
-      return true;
-    }
-    if (objectSelectionMode) {
-      const uuid = uuidForSelection(selectionLookup, selection);
-      if (uuid && selectionKindAllowed(selection.kind, selectionPointType)) {
-        dispatch?.(clickMapPlant(uuid));
-        setLocationSelection(undefined);
-        setPopupSelection(undefined);
-        return true;
-      }
-      return false;
-    }
-    if (multiSelectModifier.current && openMultiSelectPanel(selection)) {
-      return true;
-    }
-    if (selection.kind == "sceneObject"
-      && props.route.editingSceneObject) {
-      setIgnoreNextPopupRouteChange(true);
-      navigate(Path.sceneObjects());
-    }
-    const activeSelection = activePopupSelectionRef.current;
-    if (activeSelection?.kind == selection.kind &&
-      activeSelection.id == selection.id) {
-      closePopup();
-      return true;
-    }
-    setLocationSelection(undefined);
-    setPopupSelection(selection);
-    return true;
-  }, [
-    closePopup,
-    config,
-    dispatch,
-    mapPoints,
-    multiSelectModifier,
-    navigate,
-    objectSelectionMode,
-    openMultiSelectPanel,
-    props.promo,
-    props.deviceAccount,
-    props.route.editingSceneObject,
-    plants,
-    selectionLookup,
-    selectionPointType,
-    shadowSceneObjects,
-    toolSlots,
-    weeds,
-  ]);
   const onSelectLocation = React.useCallback((
     selection: ThreeDLocationSelection,
   ) => {
@@ -4045,9 +3963,71 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const getZ = React.useMemo(
     () => getZFunc(soilSurface.triangles, -config.soilHeight),
     [soilSurface.triangles, config.soilHeight]);
-  React.useLayoutEffect(() => {
-    selectionFrame.current = { configPosition, currentBotLocation, getZ };
-  }, [configPosition, currentBotLocation, getZ]);
+
+  // eslint-disable-next-line complexity
+  const selectObject = (selection: ThreeDObjectSelection) => {
+    if (locationSelectionActive()) {
+      const object = resolveSelectedObject({
+        config,
+        configPosition,
+        currentBotLocation,
+        getZ,
+        deviceAccount: props.deviceAccount,
+        plants,
+        points: mapPoints,
+        sceneObjects: shadowSceneObjects,
+        toolSlots,
+        weeds,
+      }, selection);
+      if (object && completeMapSelection({
+        selection,
+        coordinate: object.locationCoordinate,
+      })) {
+        setLocationSelection(undefined);
+        setPopupSelection(undefined);
+        return true;
+      }
+    }
+    if (promoPopupDisabled(props.promo, selection)) {
+      setLocationSelection(undefined);
+      setPopupSelection(undefined);
+      return true;
+    }
+    if (objectSelectionMode) {
+      const uuid = uuidForSelection(selectionLookup, selection);
+      if (uuid && selectionKindAllowed(selection.kind, selectionPointType)) {
+        dispatch?.(clickMapPlant(uuid));
+        setLocationSelection(undefined);
+        setPopupSelection(undefined);
+        return true;
+      }
+      return false;
+    }
+    if (multiSelectModifier.current && openMultiSelectPanel(selection)) {
+      return true;
+    }
+    if (selection.kind == "sceneObject"
+      && props.route.editingSceneObject) {
+      setIgnoreNextPopupRouteChange(true);
+      navigate(Path.sceneObjects());
+    }
+    const activeSelection = activePopupSelectionRef.current;
+    if (activeSelection?.kind == selection.kind &&
+      activeSelection.id == selection.id) {
+      closePopup();
+      return true;
+    }
+    setLocationSelection(undefined);
+    setPopupSelection(selection);
+    return true;
+  };
+  // Keep the click handler stable across all layers, but use the latest
+  // committed scene and selection mode when resolving a pick.
+  const selectObjectRef = React.useRef(selectObject);
+  React.useLayoutEffect(() => { selectObjectRef.current = selectObject; });
+  const onSelectObject = React.useCallback((selection: ThreeDObjectSelection) =>
+    selectObjectRef.current(selection), []);
+
   const addingSceneObject = props.route.addingSceneObject;
   const editingSceneObject = props.route.editingSceneObject;
   const sceneObjectPlacement = useSceneObjectPlacement({

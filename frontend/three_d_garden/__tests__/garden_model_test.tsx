@@ -3316,7 +3316,7 @@ describe("<GardenModel />", () => {
     expect(mockNavigate).toHaveBeenCalledWith(Path.plants("select"));
   });
 
-  it("selects the moving tool mount at its latest coordinates", () => {
+  it("selects the moving tool mount and plants at their latest coordinates", () => {
     location.pathname = Path.mock(Path.plants(3));
     restoreActualReactState();
     const p = fakeProps();
@@ -3336,6 +3336,18 @@ describe("<GardenModel />", () => {
     const selection = { kind: "utm", id: 0 };
     actRenderer(() => { handler(selection); });
     expect(onSelect).toHaveBeenCalledWith({ selection, coordinate });
+
+    const position = { x: 470, y: 120, z: -75 };
+    const plant = fakePlant();
+    Object.assign(plant.body, position, { id: 5 });
+    actRenderer(() => wrapper.update(<GardenModel {...p} plants={[plant]} />));
+    expect(select()).toBe(handler);
+    requestMapSelection(onSelect, jest.fn());
+    const target = { kind: "plant", id: 5 };
+    actRenderer(() => { handler(target); });
+    expect(onSelect).toHaveBeenLastCalledWith({
+      selection: target, coordinate: position,
+    });
   });
 
   it("deselects active objects and grid locations on second click", () => {
