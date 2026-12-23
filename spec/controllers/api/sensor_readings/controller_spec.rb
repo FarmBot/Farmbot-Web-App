@@ -122,14 +122,16 @@ describe Api::SensorReadingsController do
     it "deletes just the selected readings and syncs each removal" do
       sign_in user
       a, b, other = FactoryBot.create_list(:sensor_reading, 3, device: user.device)
-      allow(AutoSyncJob).to receive(:perform_later)
+      Transport.current.connection.clear!
       delete :destroy_selected, body: { ids: [a.id, b.id, a.id] }.to_json
 
       expect(response.status).to eq(200)
       expect(user.device.sensor_readings.pluck(:id)).to eq([other.id])
-      [a, b].each do |selected|
-        expect(AutoSyncJob).to have_received(:perform_later)
-          .with(anything, user.device.id, selected.chan_name, anything).once
+      messages = Transport.current.connection.calls.fetch(:publish)
+      expect(messages.size).to eq(2)
+      messages.zip([a, b]).each do |(payload, options), selected|
+        expect(options[:routing_key]).to eq("bot.device_#{user.device_id}.#{selected.chan_name}")
+        expect(JSON.parse(payload).fetch("body")).to be_nil
       end
     end
 

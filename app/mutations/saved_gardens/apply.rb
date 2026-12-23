@@ -12,27 +12,25 @@ module SavedGardens
     end
 
     def execute
-      clean_out_plants if destructive
-      convert_templates_to_plants
+      AutoSyncBatchJob.transaction do
+        clean_out_plants if destructive
+        convert_templates_to_plants
+      end
       ""
     end
 
     private
 
     def convert_templates_to_plants
-      Plant
-        .create!(garden
-          .plant_templates
-          .map do |template|
-            { device_id: device.id,
-              name: template.name,
-              openfarm_slug: template.openfarm_slug,
-              plant_stage: "planned",
-              radius: template.radius,
-              x: template.x,
-              y: template.y,
-              z: template.z }
-          end)
+      rows = garden.plant_templates.map do |template|
+        attrs = template.slice(:name, :openfarm_slug, :radius, :x, :y, :z)
+        attrs[:plant_stage] = "planned"
+        Plant.new(attrs.merge(device: device)).validate!
+        attrs.merge(device_id: device.id)
+      end
+      Plant.insert_all!(rows, returning: Plant.column_names).each do |row|
+        Plant.instantiate(row).broadcast!
+      end
     end
 
     def clean_out_plants

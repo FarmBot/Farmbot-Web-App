@@ -51,13 +51,17 @@ describe Api::TelemetriesController do
       expect(json.length).to eq(300)
     end
 
-    it "deletes ALL telemetry" do
+    it "deletes and syncs only the signed-in device's telemetry" do
       sign_in user
-      before = user.device.telemetries.count
+      other = FactoryBot.create(:telemetry)
+      Transport.current.connection.clear!
       delete :destroy, params: { id: "all" }
       expect(response.status).to eq(200)
-      expect(user.device.reload.telemetries.count).to be < before
-      expect(user.device.telemetries.count).to eq(0)
+      expect(user.device.telemetries).to be_empty
+      expect(Telemetry.exists?(other.id)).to be(true)
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.map { |_, options| options[:routing_key] })
+        .to match_array(telemetry.map { |t| "bot.device_#{user.device_id}.#{t.chan_name}" })
     end
 
     it "deletes specific telemetry" do

@@ -29,7 +29,7 @@ module Api
       end
 
       # The retention job may have trimmed some IDs since the panel opened.
-      SensorReading.transaction { readings.where(id: ids).lock.each(&:destroy!) }
+      SensorReading.where(id: ids).delete_all_and_sync(current_device)
       render json: ""
     end
 

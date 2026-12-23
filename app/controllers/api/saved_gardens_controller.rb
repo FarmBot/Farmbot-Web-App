@@ -15,7 +15,11 @@ module Api
     end
 
     def destroy
-      render json: garden.destroy! && ""
+      AutoSyncBatchJob.transaction do
+        garden.plant_templates.delete_all_and_sync(current_device)
+        garden.destroy!
+      end
+      render json: ""
     end
 
     def snapshot

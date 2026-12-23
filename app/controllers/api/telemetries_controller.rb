@@ -12,10 +12,11 @@ module Api
 
     def destroy
       if params[:id] == "all"
-        render json: (current_device.telemetries.destroy_all && "")
+        Telemetry.delete_all_and_sync(current_device)
       else
-        render json: (current_device.telemetries.find(params.expect(:id)).destroy! && "")
+        current_device.telemetries.find(params.expect(:id)).destroy!
       end
+      render json: ""
     end
 
     private

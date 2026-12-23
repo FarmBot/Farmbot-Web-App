@@ -53,6 +53,22 @@ describe Api::SavedGardensController do
   end
 
   describe "#destroy" do
+    it "publishes removals for each template and its garden with the request label" do
+      sign_in user
+      garden = saved_gardens.first
+      templates = FactoryBot.create_list(:plant_template, 2, device: user.device, saved_garden: garden)
+      request.headers["X-Farmbot-Rpc-Id"] = "clear-bed"
+      Transport.current.connection.clear!
+      delete :destroy, params: { id: garden.id }
+      expect(PlantTemplate.where(saved_garden_id: garden.id)).to be_empty
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.map { |_, options| options[:routing_key] }).to eq(
+        (templates + [garden]).map { |item| "bot.device_#{user.device_id}.#{item.chan_name}" })
+      calls.each do |payload, _|
+        expect(JSON.parse(payload)).to eq("args" => { "label" => "clear-bed" }, "body" => nil)
+      end
+    end
+
     it "destroys saved_gardens" do
       sign_in user
       garden = saved_gardens.first
@@ -68,6 +84,8 @@ describe Api::SavedGardensController do
       sign_in user
       plant = FactoryBot.create(:plant, device: user.device)
       FactoryBot.create(:plant)
+      request.headers["X-Farmbot-Rpc-Id"] = "snapshot"
+      Transport.current.connection.clear!
       post :snapshot, body: { name: "Bed", include_templates: true }.to_json
       expect(response.status).to eq(200)
       garden = user.device.saved_gardens.find_by!(name: "Bed")
@@ -76,6 +94,10 @@ describe Api::SavedGardensController do
         include(id: garden.plant_templates.sole.id, saved_garden_id: garden.id,
                 name: plant.name, x: plant.x, y: plant.y)
       )
+      template = garden.plant_templates.sole
+      payload, options = Transport.current.connection.calls.fetch(:publish).last
+      expect(options[:routing_key]).to eq("bot.device_#{user.device_id}.#{template.chan_name}")
+      expect(JSON.parse(payload)).to eq(JSON.parse(template.broadcast_payload("snapshot")))
     end
 
     it "creates a saved garden from an existing garden" do
@@ -95,6 +117,31 @@ describe Api::SavedGardensController do
   end
 
   describe "#apply" do
+    it "rolls back replacement when a template cannot produce a valid plant" do
+      garden = saved_gardens.first
+      plant = FactoryBot.create(:plant, device: user.device)
+      FactoryBot.create(:plant_template, device: user.device, saved_garden: garden,
+                                         x: Point::MAX_AXIS_SIZE)
+      expect do
+        SavedGardens::Apply.run!(garden: garden, device: user.device, destructive: true)
+      end.to raise_error(ActiveRecord::RecordInvalid)
+      expect(user.device.plants.ids).to eq([plant.id])
+    end
+
+    it "syncs the persisted plant with its assigned id, defaults and request label" do
+      sign_in user
+      garden = saved_gardens.first
+      FactoryBot.create(:plant_template, device: user.device, saved_garden: garden, x: 10.6)
+      request.headers["X-Farmbot-Rpc-Id"] = "plant-bed"
+      Transport.current.connection.clear!
+      patch :apply, params: { id: garden.id }
+      plant = user.device.plants.sole
+      expect(plant).to have_attributes(x: 10.6, plant_stage: "planned")
+      payload, options = Transport.current.connection.calls.fetch(:publish).sole
+      expect(options[:routing_key]).to eq("bot.device_#{user.device_id}.sync.Point.#{plant.id}")
+      expect(JSON.parse(payload)).to eq(JSON.parse(plant.broadcast_payload("plant-bed")))
+    end
+
     it "converts plant templates to real plants" do
       SavedGarden.destroy_all
       Plant.destroy_all

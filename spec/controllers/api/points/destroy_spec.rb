@@ -75,6 +75,10 @@ describe Api::PointsController do
         [body["id"], body["point_ids"]]
       end
       expect(updates).to match_array(groups.map { |g| [g.id, [tool_slot.id]] })
+      removals = calls.filter_map do |payload, options|
+        options.fetch(:routing_key) if JSON.parse(payload).fetch("body").nil?
+      end
+      expect(removals).to match_array([point, plant].map { |p| "bot.device_#{device.id}.sync.Point.#{p.id}" })
     end
 
     it 'performs batch deletion' do

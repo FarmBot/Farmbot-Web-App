@@ -35,40 +35,27 @@ module Points
     end
 
     def execute
-      Point.transaction do
-        PointGroupItem.transaction do
-          clean_up_groups
-          points.preload(:point_group_items).destroy_all
-        end
+      AutoSyncBatchJob.transaction do
+        removed = points.order(:id).lock.to_a
+        ids = removed.map(&:id)
+        clean_up_groups(ids)
+        device.points.where(id: ids).delete_all
+        Point.sync_removals(device, ids)
+        removed
       end
     end
 
     private
 
-    def point_groups
-      @point_groups ||=
-        PointGroup.find(point_group_items.pluck(:point_group_id).uniq)
-    end
-
-    def point_group_items
-      @point_group_items ||=
-        PointGroupItem.where(point_id: points.select(:id))
-    end
-
-    def clean_up_groups
-      # Cache relations *before* deleting PGIs.
-      pgs = point_groups
-      point_group_items.delete_all
-      pgs.map do |x|
-        # WOW, THIS IS COMPLICATED.
-        # Why are you calling `SecureRandom.uuid`, Rick?
-        # """
-        # If you don't give the auto_sync message
-        # a fresh session_id, the frontend will
-        # think it is an "echo" and cancel it out.
-        # """ - Rick
-        x.update!(updated_at: Time.now)
-        x.broadcast!(SecureRandom.uuid)
+    def clean_up_groups(ids)
+      items = PointGroupItem.where(point_id: ids)
+      group_ids = items.distinct.pluck(:point_group_id)
+      items.delete_all
+      groups = device.point_groups.where(id: group_ids)
+      groups.update_all(updated_at: Time.current)
+      groups.preload(:point_group_items).find_each do |group|
+        # Use a fresh label so the original client accepts updated membership.
+        group.broadcast!(SecureRandom.uuid)
       end
     end
 
@@ -139,6 +126,8 @@ module Points
           .includes(:primitive)
           .where(arg_name_id: ArgName.find_or_create_by!(value: "pointer_id").id)
           .where(primitive_id: primitives.select(:id))
+        return [] if pairs.empty?
+
         owners = Fragment
           .includes(:owner)
           .where(id: pairs.map(&:fragment_id).uniq)
