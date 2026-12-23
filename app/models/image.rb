@@ -56,7 +56,9 @@ class Image < ApplicationRecord
 
     attachments.where(id: pairs.map(&:first)).delete_all
     ActiveRecord.after_all_transactions_commit do
-      ActiveStorage::Blob.where(id: pairs.map(&:last)).find_each(&:purge_later)
+      pairs.map(&:last).uniq.each_slice(ImagePurgeJob::BATCH_SIZE) do |blob_ids|
+        ImagePurgeJob.perform_later(blob_ids)
+      end
     end
   end
 
