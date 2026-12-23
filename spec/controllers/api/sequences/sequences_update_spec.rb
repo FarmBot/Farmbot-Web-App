@@ -101,6 +101,7 @@ describe Api::SequencesController do
         } },
         { kind: "take_photo", args: {} },
       ]
+      sequence.update!(updated_at: 1.day.ago)
       input = { name: sequence.name, args: Sequence::DEFAULT_ARGS, body: body }
       Transport.current.connection.clear!
       patch :update, params: { id: sequence.id }, body: input.to_json, format: :json
@@ -108,7 +109,8 @@ describe Api::SequencesController do
       expect(json.fetch(:body)).to eq(body)
       calls = Transport.current.connection.calls.fetch(:publish)
       expect(calls.length).to eq(1)
-      expect(JSON.parse(calls.first.first, symbolize_names: true).dig(:body, :body)).to eq(body)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+      expect(Time.parse(json.fetch(:updated_at))).to be > sequence.updated_at
       get :show, params: { id: sequence.id }
       expect(json.fetch(:body)).to eq(body)
       expect(Sequence.parameterized?(sequence.id)).to be(false)

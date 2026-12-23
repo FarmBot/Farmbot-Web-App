@@ -71,6 +71,12 @@ class Sequence < ApplicationRecord
     return destroyed? ? nil : Sequences::Show.run!(sequence: self)
   end
 
+  def sync_and_serialize
+    payload = body_as_json
+    broadcast! { payload }
+    payload
+  end
+
   def fancy_name
     name
   end
