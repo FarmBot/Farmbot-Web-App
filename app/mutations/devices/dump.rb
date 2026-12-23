@@ -15,18 +15,31 @@ module Devices
                   { sequence_version: :sequence_publication }],
     }
 
+    FLAT_ROWS = {
+      logs: FlatCollection.new(LogSerializer),
+      sensor_readings: FlatCollection.new(SensorReadingSerializer),
+      telemetries: FlatCollection.new(TelemetrySerializer),
+    }
+
     required { model :device, class: Device }
 
     def execute
       RESOURCES.each do |name|
-        records = device.public_send(name)
-        records = records.preload(*PRELOAD[name]) if PRELOAD.key?(name)
-        output[name] = name == :images ? ImageSerializer.collection(records.to_a) : records.map(&:body_as_json)
+        output[name] = serialize(name, device.public_send(name))
       end
       output
     end
 
     private
+
+    def serialize(name, records)
+      return ImageSerializer.collection(records.to_a) if name == :images
+      return PlantTemplate.collection(records).as_json if name == :plant_templates
+      return FLAT_ROWS[name].serialize(records) if FLAT_ROWS.key?(name)
+
+      records = records.preload(*PRELOAD[name]) if PRELOAD.key?(name)
+      records.map(&:body_as_json)
+    end
 
     def output
       @output ||= {

@@ -15,6 +15,18 @@ describe Devices::Dump do
     expect(dump[:points].as_json).to match_array(points.map { |p| p.reload.force_serialization.as_json })
   end
 
+  it "includes complete histories even when the normal device list is limited" do
+    device = FactoryBot.create(:device, max_log_count: 1)
+    logs = FactoryBot.create_list(:log, 2, device: device)
+    reading = FactoryBot.create(:sensor_reading, device: device, read_at: nil)
+    telemetry = FactoryBot.create(:telemetry, device: device)
+    FactoryBot.create(:log)
+    dump = Devices::Dump.run!(device: device).as_json
+    expect(dump.fetch("logs")).to match_array(logs.map { |log| log.reload.body_as_json.as_json })
+    expect(dump.fetch("sensor_readings")).to eq([reading.reload.body_as_json.as_json])
+    expect(dump.fetch("telemetries")).to eq([telemetry.reload.body_as_json.as_json])
+  end
+
   # Resources that I can't easily instantiate via FactoryBot
   SPECIAL     = [:points, :sequences, :device]
   ADDITIONAL  = [:plants, :tool_slots, :generic_pointers]
