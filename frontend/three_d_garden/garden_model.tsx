@@ -4521,6 +4521,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           config={config}
           getConfigValue={addPlantProps?.getConfigValue}
           configPosition={props.configPosition}
+          botPositionStore={farmbotVisible ? botPositionStore : undefined}
           selection={visualSelection}
           panelSelection={panelVisualSelection}
           panelCameraStore={props.panelCameraStore}

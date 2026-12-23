@@ -17,6 +17,7 @@ import { fakeTimeSettings } from "../../../__test_support__/fake_time_settings";
 import { fakeDesignerState } from
   "../../../__test_support__/fake_designer_state";
 import { INITIAL, INITIAL_POSITION } from "../../config";
+import { createBotPositionSnapshotStore } from "../../bot/position_spring";
 import {
   ThreeDLocationSelection, ThreeDObjectSelection,
 } from "../../selection_types";
@@ -670,6 +671,52 @@ describe("selection resolve", () => {
 });
 
 describe("selection overlay and popups", () => {
+  it.each<[ThreeDObjectSelection["kind"], string, number[]]>([
+    ["utm", "v1.9", [12, 23, -34]],
+    ["gantryBeam", "v1.9", [12, 0, 0]],
+    ["electronics", "v1.9", [12, 0, 0]],
+    ["camera", "v1.8", [12, 23, -34]],
+    ["camera", "v1.9", [12, 23, 0]],
+    ["slot", "v1.9", [12, 0, 0]],
+  ])("tracks the rendered %s position on %s", (kind, kitVersion, offset) => {
+    const p = { ...layerProps(), ...resolveProps() };
+    p.config.kitVersion = kitVersion;
+    p.configPosition = { x: 100, y: 200, z: -50 };
+    const store = createBotPositionSnapshotStore({ x: 112, y: 223, z: -84 });
+    const selection = { kind, id: kind == "slot" ? 6 : 0 };
+    const popup = () => <ObjectPopup {...p}
+      botPositionStore={store}
+      object={resolveSelectedObject(p, selection)!}
+      visible={true} />;
+    const { container, rerender, unmount } = render(popup());
+    const anchor = container.querySelector<
+      Element & { position: { set: jest.Mock } }
+    >("[name=bot-popup-anchor]")!;
+    const set = anchor.position.set;
+    expect(set).toHaveBeenLastCalledWith(...offset);
+    store.publish({ x: 124, y: 246, z: -118 });
+    expect(set).toHaveBeenLastCalledWith(...offset.map(value => value * 2));
+    p.configPosition = { x: 112, y: 223, z: -84 };
+    rerender(popup());
+    expect(set).toHaveBeenLastCalledWith(...offset);
+    unmount();
+    const read = jest.spyOn(store, "getSnapshot");
+    store.publish(INITIAL_POSITION);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("keeps stationary slots fixed while the bot moves", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    const store = createBotPositionSnapshotStore(p.configPosition);
+    const subscribe = jest.spyOn(store, "subscribe");
+    const { container } = render(<ObjectPopup {...p}
+      botPositionStore={store}
+      object={resolveSelectedObject(p, { kind: "slot", id: 5 })!}
+      visible={true} />);
+    expect(container).toHaveTextContent("Empty slot");
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
   it("scales scene object popup clearance with camera distance", () => {
     const object = sceneObjectObject();
     const top = object.worldPosition[2] + object.sceneObject.body.z_size / 2;
