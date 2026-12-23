@@ -96,6 +96,65 @@ describe Api::PointsController do
     expect_point_sync(rows, [0, 3])
   end
 
+  it "returns the saved values for mixed point types with distinct sync labels" do
+    sign_in user
+    rows = [
+      { label: "plant", body: plant.merge(meta: { color: "red" }, depth: 4) },
+      { label: "weed", body: plant.merge(pointer_type: "Weed", x: 1.25) },
+      { label: "mark", body: plant.merge(pointer_type: "GenericPointer", z: 0.5) },
+      { label: "slot", body: plant.merge(pointer_type: "ToolSlot", pullout_direction: 2) },
+    ]
+    Transport.current.connection.clear!
+    post :batch, body: rows.to_json, format: :json
+
+    expect(response.status).to eq(200)
+    expect(json.pluck(:pointer_type)).to eq(%w[Plant Weed GenericPointer ToolSlot])
+    expect(json[1][:plant_stage]).to eq("active")
+    expect_point_sync(rows, [0, 1, 2, 3])
+    json.each do |row|
+      saved = user.device.points.find(row.fetch(:id))
+      expect(JSON.parse(saved.force_serialization.to_json, symbolize_names: true)).to eq(row)
+    end
+  end
+
+  it "saves all points when sync is paused for one kind" do
+    sign_in user
+    allow(Plant).to receive(:auto_sync_paused).and_return(true)
+    rows = [
+      { label: "plant", body: plant },
+      { label: "weed", body: plant.merge(pointer_type: "Weed") },
+    ]
+    Transport.current.connection.clear!
+    post :batch, body: rows.to_json, format: :json
+    expect(user.device.points.ids).to match_array(json.pluck(:id))
+    expect_point_sync(rows, [1])
+  end
+
+  it "leaves unchanged edits alone and syncs removals for discarded points" do
+    sign_in user
+    first, second, third = Array.new(3) { user.device.points.create!(plant.merge(meta: {})) }
+    second.discard!
+    third.discard!
+    rows = [
+      { label: "same", body: { id: first.id, name: first.name } },
+      { label: "old", body: { id: second.id, x: 42 } },
+      { label: "gone", body: { id: third.id, name: third.name } },
+    ]
+    Transport.current.connection.clear!
+    expect do
+      patch :batch, body: rows.to_json, format: :json
+    end.not_to change { [first.reload.updated_at, third.reload.updated_at] }
+
+    expect(json.pluck(:id)).to eq([first.id, second.id, third.id])
+    expect(second.reload.x).to eq(42)
+    calls = Transport.current.connection.calls.fetch(:publish)
+    expect(calls.size).to eq(2)
+    calls.zip(rows.drop(1)).each do |(payload, options), row|
+      expect(options[:routing_key]).to eq("bot.device_#{user.device_id}.sync.Point.#{row[:body][:id]}")
+      expect(JSON.parse(payload, symbolize_names: true)).to eq(args: { label: row[:label] }, body: nil)
+    end
+  end
+
   it "reports out-of-range fields without losing valid edits" do
     sign_in user
     points = Array.new(3) { user.device.points.create!(plant) }

@@ -63,14 +63,6 @@ module Points
       integer :mount_stage, in: ToolSlot::MOUNT_STAGES
     end
 
-    # Shared only within a device-locked batch, never taken from request data.
-    Batch = Struct.new(:point_count, :purge_checked, :warned)
-
-    def initialize(*args)
-      @batch, @curve_checks = yield if block_given?
-      super
-    end
-
     def validate
       return unless safe_pointer_kind? # Security critical always goes first.
 
@@ -82,7 +74,7 @@ module Points
     def execute
       inputs[:plant_stage] ||= "active" if pointer_type == "Weed"
       normalize_plant_date
-      point = klass_.create!(inputs)
+      point = save_point(klass_.new(inputs))
       @batch.point_count += 1 if @batch
       point
     end

@@ -59,14 +59,14 @@ module Api
 
     def save_rows(rows)
       current_device.with_lock do
-        curve_checks = {}
+        batch = Points::Batch.new(rows)
         if request.patch?
           ids = rows.map { |row| row[:body][:id] }
           existing = points.where(id: ids).order(:id).lock.index_by(&:id)
         else
-          batch = Points::Create::Batch.new(current_device.points.count)
+          batch.point_count = current_device.points.count
         end
-        rows.map do |row|
+        results = rows.map do |row|
           Transport.current.set_current_request_id(row[:label])
           body = row[:body]
           if body.key?(:meta) && !body[:meta].is_a?(Hash)
@@ -77,11 +77,12 @@ module Api
             point = existing[body[:id]]
             next { error: { id: "Point not found." } } unless point
 
-            save_row(Points::Update.new(body, { point: point }, device_params) { curve_checks })
+            save_row(Points::Update.new(body, { point: point }, device_params) { batch })
           else
-            save_row(Points::Create.new(body, device_params) { [batch, curve_checks] })
+            save_row(Points::Create.new(body, device_params) { batch })
           end
         end
+        batch.finish(results)
       end
     end
 
@@ -90,7 +91,7 @@ module Api
       result = Point.transaction(requires_new: mutation.tool_id.present?) { mutation.run }
       return { error: result.errors.message } unless result.success?
 
-      result.result.force_serialization
+      result.result
     rescue ActiveRecord::RecordNotUnique
       raise if mutation.tool_id.blank?
 

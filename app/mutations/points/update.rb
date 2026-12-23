@@ -30,11 +30,6 @@ module Points
       integer :mount_stage, in: ToolSlot::MOUNT_STAGES
     end
 
-    def initialize(*args)
-      @curve_checks = yield if block_given?
-      super
-    end
-
     def validate
       validate_tool_id
       prevent_removal_of_in_use_tools
@@ -42,7 +37,8 @@ module Points
     end
 
     def execute
-      Point.transaction { point.update!(update_params) && point }
+      point.assign_attributes(update_params)
+      save_point(point)
     end
 
     private
