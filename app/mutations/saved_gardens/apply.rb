@@ -4,25 +4,34 @@ module SavedGardens
     required do
       model :device, class: Device
       model :garden, class: SavedGarden
-      boolean :destructive # Not yet implemented. RC 4/20/18
-    end
-
-    def validate
-      plant_safety_check if destructive
+      boolean :destructive
     end
 
     def execute
       AutoSyncBatchJob.transaction do
+        # Serialize replacements and point creation before reading the current garden.
+        device.lock!
+        garden.lock!
+        if destructive && in_use_plants.any?
+          next add_error(:whoops, :whoops, plant_error_message)
+        end
+
+        limit = Points::Create::POINT_HARD_LIMIT
+        rows = PlantTemplate.plant_attributes(garden.plant_templates.limit(limit + 1))
+        retained = destructive ? device.points.where.not(pointer_type: "Plant") : device.points
+        if retained.count + rows.size > limit
+          next add_error(:point_limit, :point_limit, Points::Create::TOO_MANY)
+        end
+
         clean_out_plants if destructive
-        convert_templates_to_plants
+        convert_templates_to_plants(rows)
       end
       ""
     end
 
     private
 
-    def convert_templates_to_plants
-      rows = PlantTemplate.plant_attributes(garden.plant_templates)
+    def convert_templates_to_plants(rows)
       rows.each do |attrs|
         attrs[:plant_stage] = "planned"
         Plant.new(attrs.merge(device: device)).validate!
@@ -35,12 +44,6 @@ module SavedGardens
 
     def clean_out_plants
       Points::Destroy.run!(device: device, point_ids: device.plants.pluck(:id))
-    end
-
-    def plant_safety_check
-      add_error :whoops,
-                :whoops,
-                plant_error_message if in_use_plants.any?
     end
 
     def plant_error_message

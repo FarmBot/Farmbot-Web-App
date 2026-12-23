@@ -129,6 +129,68 @@ describe Api::SavedGardensController do
   end
 
   describe "#apply" do
+    it "keeps the current plants if the selected garden has been deleted" do
+      garden = saved_gardens.first
+      plant = FactoryBot.create(:plant, device: user.device)
+      SavedGarden.find(garden.id).destroy!
+      expect do
+        SavedGardens::Apply.run!(device: user.device, garden: garden, destructive: true)
+      end.to raise_error(ActiveRecord::RecordNotFound)
+      expect(user.device.plants.ids).to eq([plant.id])
+    end
+
+    it "leaves one complete garden after simultaneous replacements" do
+      garden = saved_gardens.first
+      device = user.device
+      FactoryBot.create(:plant, device: device)
+      FactoryBot.create(:plant_template, device: device, saved_garden: garden, name: "Basil")
+      start = Concurrent::CyclicBarrier.new(2)
+      requests = 2.times.map do
+        Thread.new do
+          Device.connection_pool.with_connection do
+            current = Device.find(device.id)
+            saved = current.saved_gardens.find(garden.id)
+            raise "Concurrent requests timed out" unless start.wait(5)
+
+            SavedGardens::Apply.run!(device: current, garden: saved, destructive: true)
+          end
+        end
+      end
+      requests.each(&:value)
+      expect(device.plants.pluck(:name)).to eq(["Basil"])
+    end
+
+    it "counts all retained points and only replaces plants when the garden fits" do
+      sign_in user
+      stub_const("Points::Create::POINT_HARD_LIMIT", 2)
+      garden = saved_gardens.first
+      marker = FactoryBot.create(:generic_pointer, device: user.device)
+      plant = FactoryBot.create(:plant, device: user.device)
+      FactoryBot.create(:plant_template, device: user.device, saved_garden: garden, name: "Basil")
+
+      patch :apply, params: { id: garden.id }
+      expect(response.status).to eq(422)
+      expect(json[:point_limit]).to eq(Points::Create::TOO_MANY)
+      expect(user.device.points.ids).to match_array([marker.id, plant.id])
+
+      post :apply, params: { id: garden.id }
+      expect(response.status).to eq(200)
+      expect(user.device.plants.pluck(:name)).to eq(["Basil"])
+      expect(user.device.points.ids).to include(marker.id)
+    end
+
+    it "keeps the current plants when a replacement exceeds the point limit" do
+      sign_in user
+      stub_const("Points::Create::POINT_HARD_LIMIT", 1)
+      garden = saved_gardens.first
+      plant = FactoryBot.create(:plant, device: user.device)
+      FactoryBot.create_list(:plant_template, 2, device: user.device, saved_garden: garden)
+      post :apply, params: { id: garden.id }
+      expect(response.status).to eq(422)
+      expect(json[:point_limit]).to eq(Points::Create::TOO_MANY)
+      expect(user.device.plants.ids).to eq([plant.id])
+    end
+
     it "rolls back replacement when a template cannot produce a valid plant" do
       garden = saved_gardens.first
       plant = FactoryBot.create(:plant, device: user.device)
