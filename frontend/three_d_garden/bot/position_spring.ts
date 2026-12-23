@@ -1,5 +1,5 @@
 import React from "react";
-import { useFrame } from "@react-three/fiber";
+import { addEffect, useFrame } from "@react-three/fiber";
 import { PositionConfig } from "../config";
 import { normalizeMovementSpeed } from "../../demo/lua_runner/movement_speed";
 import { perfCount } from "../../performance/perf";
@@ -213,7 +213,24 @@ export const useBotPositionSpring = (
     targetZ,
   ]);
 
+  // Use the browser's frame timestamp. The renderer's clock also includes
+  // variable delays from other work before the frame callback runs.
+  const frameTime = React.useRef<number | undefined>(undefined);
+  const lastFrame = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => {
+    let previous: number | undefined;
+    return addEffect(time => {
+      if (previous == undefined || time > previous) { frameTime.current = time; }
+      previous = time;
+    });
+  }, []);
+
   useFrame((_state, deltaSeconds) => {
+    const now = frameTime.current;
+    const previous = lastFrame.current;
+    // Consume each timestamp once. A missing tick breaks the interval.
+    frameTime.current = undefined;
+    lastFrame.current = now;
     if (!enabledRef.current ||
       positionAtRest(motion.current, targetRef.current)) {
       return;
@@ -221,7 +238,9 @@ export const useBotPositionSpring = (
     const next = stepMechanicalPosition(
       motion.current,
       targetRef.current,
-      deltaSeconds,
+      now != undefined && previous != undefined
+        ? (now - previous) / 1000
+        : deltaSeconds,
       getSpeed?.(),
     );
     motion.current = next;
