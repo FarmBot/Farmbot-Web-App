@@ -1,10 +1,6 @@
 import React from "react";
 import { matchRoutes } from "react-router";
 
-jest.doMock("browser-speech", () => ({
-  talk: jest.fn(),
-}));
-
 const { ancestorOrigins } = window.location;
 const mockedLocation = {
   assign: jest.fn(),

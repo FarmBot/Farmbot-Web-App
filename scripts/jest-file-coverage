@@ -57,7 +57,6 @@ fs.writeFileSync(setupFile, [
   "import { TextDecoder, TextEncoder } from 'util';",
   "Object.assign(globalThis, { TextDecoder, TextEncoder });",
   "globalThis.mockNavigate = jest.fn();",
-  "jest.mock('browser-speech', () => ({ talk: jest.fn() }));",
   `jest.mock(${JSON.stringify(path.join(rootDir, "frontend/ui/popover.tsx"))},`,
   "  () => {",
   `    const actual = jest.requireActual(${JSON.stringify(
