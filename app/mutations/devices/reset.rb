@@ -19,7 +19,7 @@ module Devices
     private
 
     def run_it
-      ActiveRecord::Base.transaction do
+      device.with_resource_cleanup do
         device.update!(name: "FarmBot",
                        mounted_tool_id: nil,
                        setup_completed_at: nil,

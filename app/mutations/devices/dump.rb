@@ -7,12 +7,21 @@ module Devices
                  :users, :webcam_feeds, :wizard_step_results, :ai_feedbacks,
                  :scene_objects]
 
+    PRELOAD = {
+      farm_events: [:fragment],
+      regimens: [:fragment, :regimen_items],
+      point_groups: [:point_group_items],
+      sequences: [:primary_nodes, :edge_nodes, :sequence_publication,
+                  { sequence_version: :sequence_publication }],
+    }
+
     required { model :device, class: Device }
 
     def execute
       RESOURCES.each do |name|
-        model = device.send(name)
-        output[name] = model.try(:map, &:body_as_json) || x.body_as_json
+        records = device.public_send(name)
+        records = records.preload(*PRELOAD[name]) if PRELOAD.key?(name)
+        output[name] = name == :images ? ImageSerializer.collection(records.to_a) : records.map(&:body_as_json)
       end
       output
     end
@@ -30,7 +39,7 @@ module Devices
         fbos_config: device.fbos_config,
         firmware_config: device.firmware_config,
         web_app_config: device.web_app_config,
-        points: device.points.map(&:force_serialization),
+        points: PointSerializer.collection(device.points),
       }
     end
   end

@@ -51,6 +51,26 @@ describe Device do
     expect(user_results).to be_nil
   end
 
+  it "cleans up loaded associations and syncs each removal to the owning device" do
+    point = FactoryBot.create(:plant, device: device)
+    group = PointGroups::Create.run!(device: device, name: "Bed", point_ids: [point.id])
+    reading = FactoryBot.create(:sensor_reading, device: device)
+    other = FactoryBot.create(:sensor_reading)
+    device.points.load
+    device.sensor_readings.load
+    Transport.current.connection.clear!
+    user.destroy!
+
+    expect(PointGroupItem.exists?(point_group_id: group.id)).to be(false)
+    expect(Point.exists?(point.id)).to be(false)
+    expect(SensorReading.exists?(reading.id)).to be(false)
+    expect(SensorReading.exists?(other.id)).to be(true)
+    keys = Transport.current.connection.calls.fetch(:publish).map { |_, options| options[:routing_key] }
+    [point, reading].each do |record|
+      expect(keys.count("bot.device_#{device.id}.#{record.chan_name}")).to eq(1)
+    end
+  end
+
   it "calculates TZ offset in hours" do
     device.timezone = nil
     expect(device.tz_offset_hrs).to be 0

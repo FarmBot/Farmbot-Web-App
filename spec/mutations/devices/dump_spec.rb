@@ -1,5 +1,20 @@
 require "spec_helper"
 describe Devices::Dump do
+  it "exports attached image URLs and all point kinds for the requested device" do
+    device = FactoryBot.create(:device)
+    image = Image.create!(device: device)
+    image.attachment.attach(io: StringIO.new("photo"), filename: "photo.txt")
+    points = %i[plant weed generic_pointer tool_slot].map do |kind|
+      FactoryBot.create(kind, device: device)
+    end
+    points.first.discard!
+    FactoryBot.create(:image)
+    FactoryBot.create(:plant)
+    dump = Devices::Dump.run!(device: device)
+    expect(dump[:images].as_json).to eq([image.reload.body_as_json].as_json)
+    expect(dump[:points].as_json).to match_array(points.map { |p| p.reload.force_serialization.as_json })
+  end
+
   # Resources that I can't easily instantiate via FactoryBot
   SPECIAL     = [:points, :sequences, :device]
   ADDITIONAL  = [:plants, :tool_slots, :generic_pointers]

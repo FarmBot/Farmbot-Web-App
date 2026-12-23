@@ -49,10 +49,11 @@ module Api
 
     def destroy
       if params[:id] == "all"
-        render json: (current_device.logs.destroy_all && "")
+        current_device.logs.delete_all
       else
-        render json: (current_device.logs.find(params.expect(:id)).destroy! && "")
+        current_device.logs.find(params.expect(:id)).destroy!
       end
+      render json: ""
     end
 
     private

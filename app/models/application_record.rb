@@ -60,13 +60,15 @@ class ApplicationRecord < ActiveRecord::Base
     self.broadcast! if broadcast?
   end
 
-  # For device-owned rows with no remaining destroy callbacks or dependents.
+  # For device-owned rows whose only destroy callback is sync. Remove any
+  # dependents in the block while their parents are locked.
   # Lock the exact set before deleting so concurrent inserts and stale IDs
   # never produce spurious removal messages.
   def self.delete_all_and_sync(device)
     AutoSyncBatchJob.transaction do
       scope = where(device: device)
       ids = scope.reorder(:id).lock.ids
+      yield ids if block_given?
       scope.where(id: ids).delete_all
       sync_removals(device, ids)
     end

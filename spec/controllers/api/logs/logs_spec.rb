@@ -145,13 +145,13 @@ describe Api::LogsController do
       expect(json.length).to eq(50)
     end
 
-    it "deletes ALL logs" do
+    it "clears only the signed-in device's logs" do
       sign_in user
-      before = user.device.logs.count
+      other = FactoryBot.create(:log)
       delete :destroy, params: { id: "all" }
       expect(response.status).to eq(200)
-      expect(user.device.reload.logs.count).to be < before
-      expect(user.device.logs.count).to eq(0)
+      expect(user.device.logs.reload).to be_empty
+      expect(Log.exists?(other.id)).to be(true)
     end
 
     it "deletes specific log" do
