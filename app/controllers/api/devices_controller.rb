@@ -31,7 +31,7 @@ module Api
         WizardStepResult: device.wizard_step_results,
       }
       render json: resources.transform_values { |resource|
-        ActiveModelSerializers::SerializableResource.new(resource).as_json
+        resource.respond_to?(:to_ary) ? resource.map(&:force_serialization) : resource.force_serialization
       }
     end
 
