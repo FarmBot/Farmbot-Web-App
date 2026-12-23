@@ -47,6 +47,19 @@ class Image < ApplicationRecord
 
   has_one_attached :attachment
 
+  # The caller locks and deletes the images. Keep Active Storage's after-commit
+  # purges, including its protection for blobs shared with another attachment.
+  def self.detach_files(ids)
+    attachments = ActiveStorage::Attachment.where(record_type: name, record_id: ids, name: "attachment")
+    pairs = attachments.order(:id).lock.pluck(:id, :blob_id)
+    return if pairs.empty?
+
+    attachments.where(id: pairs.map(&:first)).delete_all
+    ActiveRecord.after_all_transactions_commit do
+      ActiveStorage::Blob.where(id: pairs.map(&:last)).find_each(&:purge_later)
+    end
+  end
+
   def bucket
     ENV["GCS_BUCKET"]
   end
@@ -74,8 +87,8 @@ class Image < ApplicationRecord
   #   Don't retry failed deletions. Users can always click the "delete"
   #   button again if need be.
   def self.maybe_destroy(id)
-    image = find_by(id: id)
-    image.destroy! if image
+    # Lock the image before its attachment, as in device cleanup.
+    transaction { lock.find_by(id: id)&.destroy! }
   end
 
   def legacy_image?

@@ -56,6 +56,8 @@ describe Device do
     group = PointGroups::Create.run!(device: device, name: "Bed", point_ids: [point.id])
     reading = FactoryBot.create(:sensor_reading, device: device)
     other = FactoryBot.create(:sensor_reading)
+    image = device.images.create!
+    env = FactoryBot.create(:farmware_env, device: device)
     device.points.load
     device.sensor_readings.load
     Transport.current.connection.clear!
@@ -65,9 +67,11 @@ describe Device do
     expect(Point.exists?(point.id)).to be(false)
     expect(SensorReading.exists?(reading.id)).to be(false)
     expect(SensorReading.exists?(other.id)).to be(true)
-    keys = Transport.current.connection.calls.fetch(:publish).map { |_, options| options[:routing_key] }
-    [point, reading].each do |record|
-      expect(keys.count("bot.device_#{device.id}.#{record.chan_name}")).to eq(1)
+    calls = Transport.current.connection.calls.fetch(:publish)
+    [point, reading, image, env].each do |record|
+      key = "bot.device_#{device.id}.#{record.chan_name}"
+      payload = calls.select { |_, options| options[:routing_key] == key }.sole.first
+      expect(JSON.parse(payload).fetch("body")).to be_nil
     end
   end
 

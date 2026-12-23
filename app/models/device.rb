@@ -66,10 +66,9 @@ class Device < ApplicationRecord
       points.delete_all_and_sync(self) do |ids|
         PointGroupItem.where(point_id: ids).delete_all
       end
-      [plant_templates, sensor_readings, telemetries].each { |rows| rows.delete_all_and_sync(self) }
+      [plant_templates, sensor_readings, telemetries, farmware_envs].each { |rows| rows.delete_all_and_sync(self) }
       logs.delete_all
-      # Keep Active Storage's after-commit blob cleanup.
-      images.with_attached_attachment.destroy_all
+      images.delete_all_and_sync(self) { |ids| Image.detach_files(ids) }
       yield
     end
   end

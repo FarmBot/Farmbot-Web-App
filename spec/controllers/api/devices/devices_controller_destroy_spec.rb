@@ -54,6 +54,19 @@ describe Api::DevicesController do
       expect(json.fetch(:password)).to eq("Password is required")
     end
 
+    it "preserves files that are attached to another account" do
+      sign_in user
+      image = user.device.images.create!
+      image.attachment.attach(io: StringIO.new("shared"), filename: "shared.txt")
+      other = FactoryBot.create(:device).images.create!
+      other.attachment.attach(image.attachment.blob)
+
+      run_jobs_now { post :reset, body: { password: password }.to_json }
+      expect(response.status).to eq(200)
+      expect(other.reload.attachment.download).to eq("shared")
+      expect(Image.exists?(image.id)).to be(false)
+    end
+
     it "removes images and their attachments during reset" do
       sign_in user
       image = Image.create!(device: user.device)
