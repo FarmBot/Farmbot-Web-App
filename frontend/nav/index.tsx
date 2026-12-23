@@ -4,7 +4,7 @@ import { NavBarProps, NavBarState } from "./interfaces";
 import { EStopButton } from "./e_stop_btn";
 import { Popover } from "../ui";
 import { updatePageInfo, validFbosConfig, validFwConfig } from "../util";
-import { equalExceptLocation, validBotLocationData } from "../util/location";
+import { equalExceptBotProgress, validBotLocationData } from "../util/location";
 import { NavLinks } from "./nav_links";
 import { demoAccountLog, TickerList } from "./ticker_list";
 import { MobileMenu } from "./mobile_menu";
@@ -26,7 +26,8 @@ import {
 } from "../farm_designer/map/layers/farmbot/bot_position_label";
 import { jobNameLookup, JobsAndLogs, sortJobs } from "../devices/jobs";
 import { round, uniq } from "lodash";
-import { ControlsPanel } from "../controls/controls";
+import { ControlsPanel, ControlsPanelProps } from "../controls/controls";
+import { getImageJobs } from "../photos/state_to_props";
 import { Actions } from "../constants";
 import { PopupsState, Everything, TimeSettings } from "../interfaces";
 import { Panel, setPanelOpen, TAB_ICON } from "../farm_designer/panel_header";
@@ -106,13 +107,15 @@ const cachedPeripherals =
 const cachedSequences =
   createCachedSelector((index: ResourceIndex) => selectAllSequences(index));
 
-const cachedBotWithoutConnectivity = (() => {
+const cachedNavBot = (() => {
   let lastBot: BotState | undefined = undefined;
   let lastResult: BotState | undefined = undefined;
   // eslint-disable-next-line complexity
   return (bot: BotState): BotState => {
     if (lastBot
       && lastResult
+      && bot.connectivity.uptime["bot.mqtt"]?.state
+      === lastBot.connectivity.uptime["bot.mqtt"]?.state
       && bot.statusStash === lastBot.statusStash
       && bot.stepSize === lastBot.stepSize
       && bot.osUpdateVersion === lastBot.osUpdateVersion
@@ -151,10 +154,19 @@ const sameNavResources = (next: Everything, prev: Everything) => {
     shallowEqual({ ...next, resources: before }, prev);
 };
 
-// With controls closed, only the readout needs live coordinates.
+// The jobs table needs all jobs. Move controls only show photo uploads.
+const samePanelJobs = (next: Everything, prev: Everything) => {
+  const { popups } = next.app;
+  const jobs = next.bot.hardware.jobs;
+  const previous = prev.bot.hardware.jobs;
+  return jobs === previous || (!popups.jobs && (!popups.controls ||
+    shallowEqual(getImageJobs(jobs), getImageJobs(previous))));
+};
+
+// The live readouts and controls subscribe to coordinates and progress directly.
 export const navStateEqual = (next: Everything, prev: Everything) =>
   next === prev || sameNavResources(next, prev) ||
-  (!next.app.popups.controls && equalExceptLocation(next, prev));
+  (equalExceptBotProgress(next, prev) && samePanelJobs(next, prev));
 
 const navOptions = { areStatesEqual: navStateEqual };
 
@@ -286,7 +298,7 @@ export function mapStateToProps(props: Everything): NavBarProps {
   const alerts = cachedAlerts(resources);
   return {
     logs: cachedLogs(index),
-    bot: cachedBotWithoutConnectivity(props.bot),
+    bot: cachedNavBot(props.bot),
     user: cachedUser(index),
     dispatch: props.dispatch,
     timeSettings: cachedTimeSettings(index),
@@ -315,14 +327,47 @@ export function mapStateToProps(props: Everything): NavBarProps {
 }
 
 const LiveCoordinates = () => {
-  const { hardware } = useSelector((state: Everything) => state.bot);
+  const location = useSelector((s: Everything) => s.bot.hardware.location_data);
+  const busy = useSelector((s: Everything) =>
+    s.bot.hardware.informational_settings.busy);
   const movement = useSelector((state: Everything) => state.app.movement);
-  const current = validBotLocationData(hardware.location_data).position;
+  const current = validBotLocationData(location).position;
   const remaining = movementPercentRemaining(current, movement);
   return <>
     <p>{botPositionLabel(current, { rounded: true })}</p>
-    {!!remaining && hardware.informational_settings.busy &&
+    {!!remaining && busy &&
       <div className={"movement-progress"} style={{ width: `${remaining}%` }} />}
+  </>;
+};
+
+const LiveControls = (props: ControlsPanelProps) => {
+  const location_data = useSelector((s: Everything) => s.bot.hardware.location_data);
+  const bot = {
+    ...props.bot, hardware: { ...props.bot.hardware, location_data },
+  };
+  return <ControlsPanel {...props} bot={bot} />;
+};
+
+const LiveJobProgress = () => {
+  const jobs = useSelector((state: Everything) => state.bot.hardware.jobs);
+  const sortedJobs = sortJobs(jobs).active;
+  const jobActive = sortedJobs.length > 0;
+  const job = jobActive ? sortedJobs[0] : undefined;
+  const isPercent = job?.unit == "percent";
+  const percent = isPercent ? round(job.percent, 1) : "";
+  const activeText = !isMobile() ? jobNameLookup(job) : "";
+  const inactiveText = !isMobile() ? t("Idle") : t("jobs");
+  const jobProgress = isPercent ? `${percent}%` : "";
+  return <>
+    <i className={"fa fa-history"} />
+    {!isMobile() &&
+      <div className={"nav-job-info"}>
+        <p className={"title"}>{jobActive ? activeText : inactiveText}</p>
+        {jobActive &&
+          <p className={"jobs-button-progress-text"}>{jobProgress}</p>}
+      </div>}
+    {jobActive && <div className={"jobs-button-progress-bar"}
+      style={{ width: jobProgress }} />}
   </>;
 };
 
@@ -404,7 +449,7 @@ export class RawNavBar extends React.Component<NavBarProps, NavBarState> {
             alt={t("controls icon")} />
           <LiveCoordinates />
         </button>}
-        content={<ControlsPanel
+        content={<LiveControls
           dispatch={this.props.dispatch}
           appState={this.props.appState}
           bot={this.props.bot}
@@ -448,14 +493,6 @@ export class RawNavBar extends React.Component<NavBarProps, NavBarState> {
   };
 
   JobsButton = () => {
-    const sortedJobs = sortJobs(this.props.bot.hardware.jobs).active;
-    const jobActive = sortedJobs.length > 0;
-    const job = jobActive ? sortedJobs[0] : undefined;
-    const isPercent = job?.unit == "percent";
-    const percent = isPercent ? round(job.percent, 1) : "";
-    const activeText = !isMobile() ? jobNameLookup(job) : "";
-    const inactiveText = !isMobile() ? t("Idle") : t("jobs");
-    const jobProgress = isPercent ? `${percent}%` : "";
     const isOpen = this.props.appState.popups.jobs;
     return <div className={"nav-popup-button-wrapper"}>
       <Popover position={Position.BOTTOM_RIGHT}
@@ -467,15 +504,7 @@ export class RawNavBar extends React.Component<NavBarProps, NavBarState> {
           className={`jobs-button ${isOpen ? "hover" : ""}`}
           onClick={this.togglePopup("jobs")}
           aria-expanded={isOpen}>
-          <i className={"fa fa-history"} />
-          {!isMobile() &&
-            <div className={"nav-job-info"}>
-              <p className={"title"}>{jobActive ? activeText : inactiveText}</p>
-              {jobActive &&
-                <p className={"jobs-button-progress-text"}>{jobProgress}</p>}
-            </div>}
-          {jobActive && <div className={"jobs-button-progress-bar"}
-            style={{ width: jobProgress }} />}
+          <LiveJobProgress />
         </button>}
         content={<JobsAndLogs
           dispatch={this.props.dispatch}

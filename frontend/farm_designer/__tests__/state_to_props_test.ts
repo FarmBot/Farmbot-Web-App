@@ -3,6 +3,7 @@ import {
   getWeedInventory, botSize,
 } from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
+import { fakePercentJob } from "../../__test_support__/fake_bot_data";
 import {
   buildResourceIndex, fakeDevice,
 } from "../../__test_support__/resource_index_builder";
@@ -47,6 +48,9 @@ describe("designerStateEqual()", () => {
       },
     };
     expect(designerStateEqual(state, state)).toBe(true);
+    expect(designerStateEqual(moved, state)).toBe(true);
+    moved.bot.demoQueueLength = 10;
+    moved.bot.hardware.jobs = { update: fakePercentJob() };
     expect(designerStateEqual(moved, state)).toBe(true);
     expect(designerStateEqual({ ...moved, resources: fakeState().resources },
       state)).toBe(false);

@@ -25,7 +25,7 @@ import {
   selectAllSceneObjects,
 } from "../resources/selectors";
 import { validFwConfig, validFbosConfig } from "../util";
-import { equalExceptLocation, validBotLocationData } from "../util/location";
+import { equalExceptBotProgress, validBotLocationData } from "../util/location";
 import {
   getWebAppConfigValue,
   GetWebAppConfigValue,
@@ -141,9 +141,9 @@ export const getPointInventory = (index: RestResources["index"]) => ({
   genericPoints: selectGenericPoints(index),
 });
 
-// In 3D the scene subscribes to live coordinates itself.
+// The 3D scene subscribes to coordinates directly and ignores job progress.
 export function designerStateEqual(next: Everything, prev: Everything) {
-  return next === prev || (equalExceptLocation(next, prev) &&
+  return next === prev || (equalExceptBotProgress(next, prev) &&
     !!selectGetConfigValue(next.resources.index)(BooleanSetting.three_d_garden));
 }
 

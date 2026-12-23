@@ -42,6 +42,7 @@ import {
   commandPaletteShortcut, COMMAND_PALETTE_OPEN_EVENT,
 } from "../../command_palette";
 import { BooleanSetting } from "../../session_keys";
+import { botReducer } from "../../devices/reducer";
 
 let isMobileSpy: jest.SpyInstance;
 let isDesktopSpy: jest.SpyInstance;
@@ -161,10 +162,91 @@ describe("<NavBar />", () => {
       .toEqual("(25, 0, 0)");
     expect(container.querySelector<HTMLElement>(".movement-progress")
       ?.style.width).toEqual("25%");
-    const app = {
-      ...initial.app, popups: { ...initial.app.popups, controls: true },
+  });
+
+  it("updates the open controls and plot with live positions", () => {
+    const initial = mockStoreForProps(fakeProps()).getState();
+    initial.app.popups.controls = true;
+    initial.app.controls.move = true;
+    const config = fakeWebAppConfig();
+    config.body.show_motor_plot = true;
+    initial.resources = buildResourceIndex([config, fakeDevice()]);
+    const { hardware } = initial.bot;
+    hardware.informational_settings.busy = true;
+    initial.app.movement = {
+      start: { x: 0, y: 0, z: 0 }, distance: { x: 100, y: 0, z: 0 },
     };
-    expect(navStateEqual({ ...moved, app }, { ...initial, app })).toBe(false);
+    const store = createStore<typeof initial, UnknownAction>(
+      (state = initial, action) => action.type == Actions.DEMO_SET_POSITION
+        ? {
+          ...state, bot: botReducer(state.bot, {
+            type: Actions.DEMO_SET_POSITION, payload: action.payload,
+          }),
+        }
+        : state);
+    sessionStorage.clear();
+    renderWithContext(<Provider store={store}><ConnectedNavBar /></Provider>);
+    const trace = () => document.querySelector(".controls-content #x-axis path");
+    expect(trace()).toHaveAttribute("d", "");
+    act(() => {
+      store.dispatch({
+        type: Actions.DEMO_SET_POSITION, payload: { x: 25, y: 0, z: 0 },
+      });
+    });
+    expect(navStateEqual(store.getState(), initial)).toBe(true);
+    expect(trace()).toHaveAttribute("d", "M 120,-6.25 L 120,-6.25 ");
+    expect(document.querySelector<HTMLElement>(
+      ".controls-content .movement-progress")?.style.width).toEqual("25%");
+    sessionStorage.clear();
+  });
+
+  it("updates open jog controls as the bot goes offline and online", () => {
+    const initial = mockStoreForProps(fakeProps()).getState();
+    initial.app.popups.controls = true;
+    initial.app.controls.move = true;
+    initial.bot.hardware.informational_settings.sync_status = "synced";
+    initial.bot.hardware.informational_settings.busy = false;
+    const { connectivity } = initial.bot;
+    connectivity.uptime["bot.mqtt"] = { state: "up", at: 1 };
+    const offline = cloneDeep(connectivity);
+    offline.uptime["bot.mqtt"] = { state: "down", at: 2 };
+    const store = createStore((_state = initial, action: UnknownAction) =>
+      action.type == "offline"
+        ? { ...initial, bot: { ...initial.bot, connectivity: offline } }
+        : initial);
+    renderWithContext(<Provider store={store}><ConnectedNavBar /></Provider>);
+    const home = () => document.querySelector(".controls-content .move-home-btn");
+    expect(home()).not.toHaveClass("pseudo-disabled");
+    act(() => { store.dispatch({ type: "offline" }); });
+    expect(home()).toHaveClass("pseudo-disabled");
+    act(() => { store.dispatch({ type: "online" }); });
+    expect(home()).not.toHaveClass("pseudo-disabled");
+  });
+
+  it("keeps job progress live and forwards uploads to open controls", () => {
+    const initial = mockStoreForProps(fakeProps()).getState();
+    initial.app.popups.controls = true;
+    const progress = (title: string, type: "image" | "ota") => ({
+      ...initial,
+      bot: {
+        ...initial.bot, demoQueueLength: 7,
+        hardware: {
+          ...initial.bot.hardware,
+          jobs: { [title]: fakePercentJob({ type, percent: 65 }) },
+        },
+      },
+    });
+    const working = progress("Update", "ota");
+    expect(navStateEqual(working, initial)).toBe(true);
+    const store = createStore((state = initial, action: UnknownAction) =>
+      action.type == "progress" ? working : state);
+    const { container } = renderWithContext(
+      <Provider store={store}><ConnectedNavBar /></Provider>);
+    act(() => { store.dispatch({ type: "progress" }); });
+    expect(container.querySelector(".jobs-button")).toHaveTextContent("65%");
+    expect(navStateEqual(progress("/photo.jpg", "image"), working)).toBe(false);
+    const app = { ...initial.app, popups: { ...initial.app.popups, jobs: true } };
+    expect(navStateEqual({ ...working, app }, { ...initial, app })).toBe(false);
   });
 
   it("tracks panel links, grid cancellation and time travel during hover", () => {
