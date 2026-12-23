@@ -12,7 +12,13 @@ class FlatCollection
   def serialize(scope)
     scope.pluck(*@row.members).map do |values|
       row = @row.new(*values)
-      @serializer_for.call(row).new(row).attributes
+      serializer = @serializer_for.call(row).new(row)
+      # Avoid allocating an intermediate key/value array per field per row.
+      attributes = {}
+      serializer.class._attributes_data.each do |key, field|
+        attributes[key] = field.value(serializer) unless field.excluded?(serializer)
+      end
+      attributes
     end
   end
 end
