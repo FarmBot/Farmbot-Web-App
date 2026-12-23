@@ -4,6 +4,36 @@ import { Actions } from "../../constants";
 import { fakeState } from "../../__test_support__/fake_state";
 import { resourceReducer } from "../../resources/reducer";
 import { getMiddleware } from "../middlewares";
+import type { Thunk } from "../interfaces";
+
+describe("thunk middleware", () => {
+  const setup = () => {
+    const state = fakeState();
+    const reducer = (current = state, action: Action) =>
+      action.type == "UPDATE" ? { ...current, updated: true } : current;
+    return createStore(reducer, getMiddleware("production"));
+  };
+
+  it("dispatches plain actions and reads the resulting state", () => {
+    const store = setup();
+    const update: Thunk = (dispatch, getState) => {
+      dispatch({ type: "UPDATE" });
+      return getState();
+    };
+    const result = store.dispatch(update);
+    expect(result).toBe(store.getState());
+    expect(result).toMatchObject({ updated: true });
+  });
+
+  it("returns the promise from a nested thunk", async () => {
+    const store = setup();
+    const pending = Promise.resolve("done");
+    const outer: Thunk = dispatch => dispatch(() => pending);
+    const result = store.dispatch(outer);
+    expect(result).toBe(pending);
+    await expect(result).resolves.toEqual("done");
+  });
+});
 
 describe("development mutation checks", () => {
   const tick = { type: Actions.DEMO_SET_POSITION };

@@ -44,7 +44,6 @@
         "react-router": "8.5.4",
         "redux": "5.0.1",
         "redux-immutable-state-invariant": "2.1.0",
-        "redux-thunk": "3.1.0",
         "rollbar": "4.2.1",
         "suncalc": "2.1.4",
         "three": "0.187.0",
@@ -1050,8 +1049,6 @@
     "redux": ["redux@5.0.1", "", {}, "sha512-M9/ELqF6fy8FwmkpnF0S3YKOqMyoWJ4+CS5Efg2ct3oY9daQvd/Pc71FpGZsVsbl3Cpb+IIcjBDUnnyBdQbq4w=="],
 
     "redux-immutable-state-invariant": ["redux-immutable-state-invariant@2.1.0", "", { "dependencies": { "invariant": "^2.1.0", "json-stringify-safe": "^5.0.1" } }, "sha512-3czbDKs35FwiBRsx/3KabUk5zSOoTXC+cgVofGkpBNv3jQcqIe5JrHcF5AmVt7B/4hyJ8MijBIpCJ8cife6yJg=="],
-
-    "redux-thunk": ["redux-thunk@3.1.0", "", { "peerDependencies": { "redux": "^5.0.0" } }, "sha512-NW2r5T6ksUKXCabzhL9z+h206HQw/NJkcLm1GPImRQ8IzfXwRGqjVhKJGauHirT0DAuyy6hjdnMZaRoAcy0Klw=="],
 
     "request-ip": ["request-ip@3.3.0", "", {}, "sha512-cA6Xh6e0fDBBBwH77SLJaJPBmD3nWVAcF9/XAcsrIHdjhFzFiB5aNQFytdjCGPezU3ROwrR11IddKAM08vohxA=="],
 

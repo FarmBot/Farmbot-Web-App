@@ -79,7 +79,6 @@
     "react-router": "8.5.4",
     "redux": "5.0.1",
     "redux-immutable-state-invariant": "2.1.0",
-    "redux-thunk": "3.1.0",
     "rollbar": "4.2.1",
     "suncalc": "2.1.4",
     "three": "0.187.0",

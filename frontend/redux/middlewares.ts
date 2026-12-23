@@ -1,4 +1,3 @@
-import { thunk } from "redux-thunk";
 import {
   Middleware, applyMiddleware, compose, isAction, StoreEnhancer,
 } from "redux";
@@ -11,6 +10,11 @@ import { versionChangeMiddleware } from "./version_tracker_middleware";
 import { refilterLogsMiddleware } from "./refilter_logs_middleware";
 
 export interface MiddlewareConfig { fn: Middleware; env: EnvName; }
+
+const thunk: Middleware = ({ dispatch, getState }) => next => action =>
+  typeof action == "function"
+    ? action(dispatch, getState, undefined)
+    : next(action);
 
 // These frequent UI and demo actions leave the resource index untouched.
 // Keep checking other state and check the index on the next ordinary action.
