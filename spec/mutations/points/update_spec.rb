@@ -41,12 +41,13 @@ describe Points::Update do
     attributes.each { |key, value| expect(result.send(key)).to eq(value) }
   end
 
-  it "prevents remove of tool from actively used tool slots" do
+  it "keeps a tool in its slot while a sequence uses it" do
     s = Points::Scenario.new
     result = Points::Update.run(device: s.device,
                                 point: s.tool_slot,
                                 tool_id: nil)
     expect(result.success?).to be(false)
     expect(result.errors.message_list).to include(Tool::IN_USE % s.sequence[:name])
+    expect(s.tool_slot.reload.tool_id).to eq(s.tool.id)
   end
 end

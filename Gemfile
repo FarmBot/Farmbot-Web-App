@@ -28,9 +28,7 @@ gem "thwait"
 gem "lograge" # Used to filter repetitive RabbitMQ logs.
 gem "drb"
 gem "benchmark"
-gem "ostruct"
 gem "bigdecimal"
-gem "mutex_m"
 gem "tsort"
 gem "irb"
 
@@ -44,7 +42,6 @@ group :development, :test do
   gem "pry-rails"
   gem "pry"
   gem "rspec-rails"
-  gem "rspec"
   gem "rspec_junit_formatter"
   gem "simplecov"
   gem "simplecov-cobertura"
