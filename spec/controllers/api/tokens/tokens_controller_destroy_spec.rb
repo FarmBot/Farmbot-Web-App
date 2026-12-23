@@ -5,7 +5,6 @@ describe Api::TokensController do
 
   describe "#destroy" do
     let(:user) { FactoryBot.create(:user, password: "password") }
-    let(:device) { FactoryBot.create(:device) }
     let(:auth_token) do
       SessionToken.issue_to(user,
                             iat: Time.now.to_i,
@@ -13,9 +12,9 @@ describe Api::TokensController do
     end
 
     it "destroys a token" do
-      user.device = device
       request.headers["Authorization"] = "bearer #{auth_token.encoded}"
-      delete :destroy
+      issuance = user.device.token_issuances.find_by!(jti: auth_token.unencoded.fetch(:jti))
+      expect { delete :destroy }.to change { TokenIssuance.exists?(issuance.id) }.to(false)
       expect(response.status).to eq(204)
     end
 
