@@ -36,7 +36,9 @@ module Api
     private
 
     def clean_old
-      current_device.delay.trim_excess_sensor_readings if current_device.excess_sensor_readings.exists?
+      return unless current_device.sensor_readings.offset(Device::DEFAULT_MAX_SENSOR_READINGS).exists?
+
+      current_device.delay.trim_excess_sensor_readings
     end
 
     def readings

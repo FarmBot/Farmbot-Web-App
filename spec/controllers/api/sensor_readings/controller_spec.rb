@@ -28,9 +28,11 @@ describe Api::SensorReadingsController do
       expect((created_at_result - read_at_result).abs).to be < 0.1
     end
 
-    it "skips cleanup for readings within the limit" do
+    it "skips cleanup at the device limit regardless of readings on other devices" do
+      stub_const("Device::DEFAULT_MAX_SENSOR_READINGS", 1)
       sign_in user
       reading
+      FactoryBot.create(:sensor_reading)
       allow(Delayed::Worker).to receive(:delay_jobs).and_return(true)
       expect { get :index }.not_to change(Delayed::Job, :count)
     end
