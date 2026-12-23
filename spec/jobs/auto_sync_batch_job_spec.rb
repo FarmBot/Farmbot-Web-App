@@ -50,6 +50,16 @@ describe AutoSyncBatchJob do
     described_class.queue_adapter = original
   end
 
+  it "delivers individual and batched payloads to their device channels" do
+    Transport.current.connection.clear!
+    AutoSyncJob.perform_now("one", 1, "sync.Point.10", now)
+    described_class.perform_now([["two", 2, "sync.Point.20", now]])
+    expect(Transport.current.connection.calls.fetch(:publish)).to eq([
+      ["one", { routing_key: "bot.device_1.sync.Point.10" }],
+      ["two", { routing_key: "bot.device_2.sync.Point.20" }],
+    ])
+  end
+
   it "retries a failed message independently and delivers the rest" do
     allow(Transport.current).to receive(:amqp_send)
     allow(Transport.current).to receive(:amqp_send).with("b", 2, "sync.Point.2").and_raise(IOError)

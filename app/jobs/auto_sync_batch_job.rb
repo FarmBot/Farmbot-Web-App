@@ -26,7 +26,7 @@ class AutoSyncBatchJob < ApplicationJob
 
   def perform(messages)
     messages.each do |message|
-      AutoSyncJob.perform_now(*message)
+      AutoSyncJob.deliver(*message)
     rescue StandardError
       # Retry only the failed message, without replaying successful changes.
       AutoSyncJob.perform_later(*message)
