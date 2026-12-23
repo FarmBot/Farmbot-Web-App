@@ -48,7 +48,7 @@ export function StepIconGroup(props: StepIconBarProps) {
   } = props;
 
   const onClone = () => {
-    dispatch(splice({ step, index, sequence }));
+    splice({ step, index, sequence, dispatch });
   };
   const onTrash = () => {
     remove({ dispatch, index, sequence, confirmStepDeletion });

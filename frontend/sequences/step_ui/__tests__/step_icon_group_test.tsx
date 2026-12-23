@@ -4,23 +4,24 @@ import {
   StepIconGroup, StepIconBarProps, StepUpDownButtonPopover,
 } from "../step_icon_group";
 import { fakeSequence } from "../../../__test_support__/fake_state/resources";
+import { fakeDevice } from "../../../__test_support__/resource_index_builder";
+import { Actions } from "../../../constants";
+import * as selectors from "../../../resources/selectors";
+import { error } from "../../../toast/toast";
 import * as stepTiles from "../../step_tiles";
 import { Path } from "../../../internal_urls";
 import { emptyState } from "../../../resources/reducer";
 import { StateToggleKey } from "../step_wrapper";
 
-let spliceSpy: jest.SpyInstance;
 let removeSpy: jest.SpyInstance;
 let moveSpy: jest.SpyInstance;
 
 beforeEach(() => {
-  spliceSpy = jest.spyOn(stepTiles, "splice").mockImplementation(jest.fn());
   removeSpy = jest.spyOn(stepTiles, "remove").mockImplementation(jest.fn());
   moveSpy = jest.spyOn(stepTiles, "move").mockImplementation(jest.fn());
 });
 
 afterEach(() => {
-  spliceSpy.mockRestore();
   removeSpy.mockRestore();
   moveSpy.mockRestore();
 });
@@ -137,15 +138,32 @@ describe("<StepIconGroup />", () => {
       .toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
   });
 
-  it("duplicates step", () => {
-    const { container } = render(<StepIconGroup {...fakeProps()} />);
-    const icon = container.querySelector(".fa-clone");
-    if (!icon) { throw new Error("Expected clone icon"); }
-    fireEvent.click(icon);
-    expect(stepTiles.splice).toHaveBeenCalledWith(expect.objectContaining({
-      index: 0,
-      step: fakeProps().step
-    }));
+  const duplicateWait = (limit: number) => {
+    jest.spyOn(selectors, "getDeviceAccountSettings")
+      .mockReturnValue(fakeDevice({ max_sequence_length: limit }));
+    const p = fakeProps();
+    p.sequence.body.body = [p.step];
+    const dispatch = jest.fn();
+    const { getByTitle } = render(<StepIconGroup {...p} dispatch={dispatch} />);
+    fireEvent.click(getByTitle("duplicate step"));
+    return { dispatch, sequence: p.sequence, step: p.step };
+  };
+
+  it("duplicates a step up to the sequence limit", () => {
+    const { dispatch, sequence, step } = duplicateWait(2);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0]).toMatchObject({
+      type: Actions.OVERWRITE_RESOURCE,
+      payload: { uuid: sequence.uuid, update: { body: [step, step] } },
+    });
+    expect(sequence.body.body).toEqual([step]);
+  });
+
+  it("warns without editing when duplicating at the sequence limit", () => {
+    const { dispatch } = duplicateWait(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(
+      "The maximum number of steps allowed in one sequence is 1."));
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("moves step", () => {

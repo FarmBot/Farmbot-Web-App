@@ -70,7 +70,7 @@ export const onDrop =
           const step = dataXferObj.value;
           switch (dataXferObj.intent) {
             case "step_splice":
-              return dispatch2(splice({ step, sequence, index }));
+              return splice({ step, sequence, index, dispatch: dispatch2 });
             case "step_move":
               const action =
                 move({ step, sequence, to: index, from: dataXferObj.draggerId });

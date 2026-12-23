@@ -21,7 +21,10 @@ import {
 import * as ui from "../../ui";
 import * as blueprintCore from "@blueprintjs/core";
 import { CollapseProps } from "@blueprintjs/core";
-import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
+import {
+  buildResourceIndex, fakeDevice,
+} from "../../__test_support__/resource_index_builder";
+import * as selectors from "../../resources/selectors";
 import { fakeSequence } from "../../__test_support__/fake_state/resources";
 import * as crud from "../../api/crud";
 import {
@@ -60,7 +63,6 @@ import { BIProps } from "../../ui/blurable_input";
 import { ToggleButtonProps } from "../../ui/toggle_button";
 import { FBSelectProps } from "../../ui/new_fb_select";
 
-let spliceSpy: jest.SpyInstance;
 let moveSpy: jest.SpyInstance;
 let renderCeleryNodeSpy: jest.SpyInstance;
 let stringifySequenceDataSpy: jest.SpyInstance;
@@ -123,7 +125,6 @@ beforeEach(() => {
       <button
         className={"color-picker-mock"}
         onClick={() => props.onChange("blue")} />);
-  spliceSpy = jest.spyOn(stepTiles, "splice").mockImplementation(jest.fn());
   moveSpy = jest.spyOn(stepTiles, "move").mockImplementation(jest.fn());
   renderCeleryNodeSpy = jest.spyOn(stepTiles, "renderCeleryNode")
     .mockImplementation(() => <div />);
@@ -174,7 +175,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  spliceSpy.mockRestore();
   moveSpy.mockRestore();
   renderCeleryNodeSpy.mockRestore();
   stringifySequenceDataSpy.mockRestore();
@@ -357,6 +357,7 @@ describe("<SequenceEditorMiddleActive />", () => {
   });
 
   it("calls DropArea callback", () => {
+    const splice = jest.spyOn(stepTiles, "splice").mockImplementation(jest.fn());
     const p = fakeProps();
     const dispatch = jest.fn();
     p.dispatch = dispatch;
@@ -369,7 +370,7 @@ describe("<SequenceEditorMiddleActive />", () => {
     fireEvent(dragArea, event);
     dispatch.mock.calls[0][0](() =>
       ({ value: 1, intent: "step_splice", draggerId: 2 }));
-    expect(stepTiles.splice).toHaveBeenCalledWith(expect.objectContaining({
+    expect(splice).toHaveBeenCalledWith(expect.objectContaining({
       step: 1,
       index: Infinity
     }));
@@ -785,15 +786,34 @@ describe("<SequenceBtnGroup />", () => {
 });
 
 describe("onDrop()", () => {
-  it("step_splice", () => {
+  const dropWait = (limit: number) => {
+    jest.spyOn(selectors, "getDeviceAccountSettings")
+      .mockReturnValue(fakeDevice({ max_sequence_length: limit }));
+    const sequence = fakeSequence({ body: [{ kind: "sync", args: {} }] });
     const dispatch = jest.fn();
-    onDrop(dispatch, fakeSequence())(0, "fakeUuid");
-    dispatch.mock.calls[0][0](() =>
-      ({ value: 1, intent: "step_splice", draggerId: 2 }));
-    expect(stepTiles.splice).toHaveBeenCalledWith(expect.objectContaining({
-      step: 1,
-      index: 0
-    }));
+    const drop = jest.fn().mockReturnValueOnce({
+      intent: "step_splice", value: { kind: "wait", args: { milliseconds: 100 } },
+    });
+    onDrop(dispatch, sequence)(0, "fakeUuid");
+    dispatch.mock.calls[0][0](drop);
+    return drop;
+  };
+
+  it("consumes the dragged step without inserting it into a full sequence", () => {
+    const drop = dropWait(1);
+    expect(drop).toHaveBeenCalledTimes(1);
+    expect(drop).toHaveBeenCalledWith(expect.any(Function));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(
+      "The maximum number of steps allowed in one sequence is 1."));
+  });
+
+  it("inserts a dropped step at the requested index", () => {
+    const drop = dropWait(2);
+    expect(drop).toHaveBeenCalledTimes(2);
+    expect(drop.mock.calls[1][0]).toMatchObject({
+      type: Actions.OVERWRITE_RESOURCE,
+      payload: { update: { body: [{ kind: "wait" }, { kind: "sync" }] } },
+    });
   });
 
   it("step_move", () => {
