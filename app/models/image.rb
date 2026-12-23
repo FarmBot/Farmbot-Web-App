@@ -47,18 +47,19 @@ class Image < ApplicationRecord
 
   has_one_attached :attachment
 
-  # The caller locks and deletes the images. Keep Active Storage's after-commit
-  # purges, including its protection for blobs shared with another attachment.
+  # Delayed Job persists these purges in the same transaction as the attachments.
   def self.detach_files(ids)
     attachments = ActiveStorage::Attachment.where(record_type: name, record_id: ids, name: "attachment")
     pairs = attachments.order(:id).lock.pluck(:id, :blob_id)
     return if pairs.empty?
 
     attachments.where(id: pairs.map(&:first)).delete_all
-    ActiveRecord.after_all_transactions_commit do
-      pairs.map(&:last).uniq.each_slice(ImagePurgeJob::BATCH_SIZE) do |blob_ids|
-        ImagePurgeJob.perform_later(blob_ids)
-      end
+    # A retry may outlive the blob row, so persist its storage details with the job.
+    files = ActiveStorage::Blob.where(id: pairs.map(&:last))
+                               .pluck(:id, :key, :service_name, :content_type)
+    files.each_slice(ImagePurgeJob::BATCH_SIZE) do |batch|
+      # Encode once per batch to avoid serializing every field through Delayed Job.
+      ImagePurgeJob.perform_later!(JSON.generate(batch))
     end
   end
 

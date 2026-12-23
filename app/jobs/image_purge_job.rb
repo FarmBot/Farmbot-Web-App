@@ -3,16 +3,30 @@ class ImagePurgeJob < ApplicationJob
   BATCH_SIZE = 10
   queue_as { ActiveStorage.queues[:purge] }
 
-  def perform(blob_ids)
+  # Inline jobs delete files immediately, so defer them until rollback is impossible.
+  def self.enqueue_after_transaction_commit
+    queue_adapter.is_a?(ActiveJob::QueueAdapters::InlineAdapter)
+  end
+
+  def perform(files)
+    # Jobs already in the queue may contain a plain array of IDs.
+    files = JSON.parse(files) if files.is_a?(String)
+    ids = files.map { |id,| id }
+    blobs = ActiveStorage::Blob.where(id: ids).index_by(&:id)
     failure = nil
-    ActiveStorage::Blob.where(id: blob_ids).find_each do |blob|
-      ActiveStorage::PurgeJob.perform_now(blob)
+    files.each do |id, key, service, content_type|
+      blob = blobs[id]
+      if blob
+        ActiveStorage::PurgeJob.perform_now(blob)
+      elsif key
+        RetryImageDeleteJob.perform_now(key, service, content_type)
+      end
     rescue StandardError => error
-      if blob.destroyed?
+      if blob&.destroyed?
         # Active Storage removes the row before contacting the file service.
-        RetryImageDeleteJob.perform_later(blob.key, blob.service_name, blob.content_type)
+        RetryImageDeleteJob.perform_later!(blob.key, blob.service_name, blob.content_type)
       else
-        # Finish the other purges. A retry skips blobs already removed.
+        # Finish the other purges before retrying the batch.
         failure ||= error
       end
     end

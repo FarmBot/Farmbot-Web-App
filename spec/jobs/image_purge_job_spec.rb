@@ -55,10 +55,44 @@ describe ImagePurgeJob do
     (files + [files.first]).each { |file| device.images.create!.attachment.attach(file) }
     stub_const("ImagePurgeJob::BATCH_SIZE", 2)
     groups = []
-    allow(described_class).to receive(:perform_later) { |ids| groups << ids }
+    allow(described_class).to receive(:perform_later) { |batch| groups << JSON.parse(batch) }
 
     device.with_resource_cleanup {}
     expect(groups.map(&:length)).to eq([2, 1])
-    expect(groups.flatten).to match_array(files.map(&:id))
+    expect(groups.flatten(1)).to match_array(files.map { |f| [f.id, f.key, f.service_name, f.content_type] })
+  end
+
+  it "can finish a purge when storage and the retry queue both fail" do
+    file = blob
+    batch = JSON.generate([[file.id, file.key, file.service_name, file.content_type]])
+    allow(file.service).to receive(:delete).and_raise(IOError)
+    allow(RetryImageDeleteJob).to receive(:perform_later).and_return(false)
+    expect { described_class.perform_now(batch) }.to raise_error(ActiveJob::EnqueueError)
+    expect(ActiveStorage::Blob.exists?(file.id)).to be(false)
+    expect(file.service.exist?(file.key)).to be(true)
+
+    allow(file.service).to receive(:delete).and_call_original
+    described_class.perform_now(batch)
+    expect(file.service.exist?(file.key)).to be(false)
+  end
+
+  it "keeps every photo and rolls back queued purges when a later batch fails" do
+    original = described_class.queue_adapter
+    described_class.queue_adapter = :delayed_job
+    device = FactoryBot.create(:device)
+    images = Array.new(2) { device.images.create!.tap { |image| image.attachment.attach(blob) } }
+    stub_const("ImagePurgeJob::BATCH_SIZE", 1)
+    before = Delayed::Job.count
+    allow(described_class.queue_adapter).to receive(:enqueue).and_wrap_original do |enqueue, job|
+      raise ActiveJob::EnqueueError, "queue unavailable" if Delayed::Job.count > before
+
+      enqueue.call(job)
+    end
+
+    expect { device.with_resource_cleanup {} }.to raise_error(ActiveJob::EnqueueError)
+    expect(Delayed::Job.count).to eq(before)
+    expect(images.map { |image| image.reload.attachment.download }).to eq(["garden", "garden"])
+  ensure
+    described_class.queue_adapter = original
   end
 end
