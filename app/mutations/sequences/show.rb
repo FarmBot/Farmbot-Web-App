@@ -90,12 +90,7 @@ module Sequences
     end
 
     def sequence_version
-      # Cache the association if it's already loaded
-      return @sequence_version if defined?(@sequence_version)
-
-      @sequence_version = sequence.association(:sequence_version).loaded? ?
-        sequence.sequence_version :
-        SequenceVersion.find_by(id: sequence_version_id)
+      sequence.sequence_version
     end
 
     def use_upstream_version?

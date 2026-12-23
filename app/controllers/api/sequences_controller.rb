@@ -32,7 +32,7 @@ module Api
     def update
       mutate Sequences::Update.run(sequence_params,
                                    device: current_device,
-                                   sequence: sequence_for_write)
+                                   sequence: sequence)
     end
 
     def destroy
@@ -47,9 +47,14 @@ module Api
     # Share your sequence with other people
     # POST /sequences/:id/publish
     def publish
-      mutate Sequences::Publish.run(copyright: params[:copyright],
-                                    sequence: sequence,
-                                    device: current_device)
+      # Validate and publish the same revision, even during concurrent edits.
+      result = Sequence.transaction do
+        target = current_device.sequences.lock.find(params.expect(:id))
+        Sequences::Publish.run(copyright: params[:copyright],
+                               sequence: target,
+                               device: current_device)
+      end
+      mutate result
     end
 
     # Unlist your sequence.
@@ -69,7 +74,7 @@ module Api
     # post /sequences/:id/upgrade/:sequence_version_id
     def upgrade
       mutate Sequences::Upgrade.run(sequence_version: sequence_version,
-                                    sequence: sequence_for_write,
+                                    sequence: sequence,
                                     device: current_device)
     end
 
@@ -79,17 +84,13 @@ module Api
       @sequence_version ||= SequenceVersion.find(params.expect(:sequence_version_id))
     end
 
-    def sequence_for_write
-      current_device.sequences.find(params.expect(:id))
-    end
-
     def sequence_params
       @sequence_params ||= raw_json[:sequence] || raw_json || {}
     end
 
     # Retrieve a single sequence record directly associated with the current device
     def sequence
-      @sequence ||= Sequence.with_usage_reports.find_by!(id: params.expect(:id), device: current_device)
+      @sequence ||= current_device.sequences.find(params.expect(:id))
     end
   end
 end
