@@ -5,6 +5,8 @@ import { Actions } from "../../constants";
 import { fetchSyncData, SyncResponse } from "../actions";
 import { TaggedResource } from "farmbot";
 import { Session } from "../../session";
+import { saveDemoMachine } from "../../demo/machine_state";
+import { fakeDevice } from "../../__test_support__/resource_index_builder";
 
 const bootstrap = {
   User: [{ id: 7 }], Device: { id: 4 }, FirmwareConfig: { id: 3 },
@@ -16,6 +18,33 @@ describe("fetchSyncData", () => {
   beforeEach(() => {
     API.setBaseUrl("http://localhost");
   });
+
+  it("loads the demo position and mounted tool before the garden is ready",
+    async () => {
+      const position = { x: 0, y: 147.5, z: -125 };
+      const device = fakeDevice().body;
+      localStorage.setItem("session", "{}");
+      saveDemoMachine({ ...device, mounted_tool_id: 42 }, position);
+      const data = {
+        ...bootstrap, Device: device, Tool: [{ id: 42 }],
+        User: [{ id: 7, email: "demo@farmbot.guest" }],
+      };
+      jest.spyOn(axios, "get").mockImplementation(url =>
+        Promise.resolve({ data: url == API.current.bootstrapPath ? data : [] }));
+      const dispatch = jest.fn();
+      await fetchSyncData(dispatch);
+      expect(dispatch).toHaveBeenCalledWith({
+        type: Actions.DEMO_SET_POSITION, payload: position,
+      });
+      expect(dispatch).toHaveBeenCalledWith({
+        type: Actions.RESOURCE_READY,
+        payload: {
+          kind: "Device", body: [expect.objectContaining({
+            body: expect.objectContaining({ mounted_tool_id: 42 }),
+          })],
+        },
+      });
+    });
 
   it("clears the session and reports a failed download", async () => {
     const error = new Error("offline");

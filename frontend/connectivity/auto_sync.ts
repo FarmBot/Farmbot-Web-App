@@ -1,5 +1,6 @@
 import { GetState } from "../redux/interfaces";
-import { maybeDetermineUuid } from "../resources/selectors";
+import { maybeDetermineUuid, maybeFetchUser } from "../resources/selectors";
+import { isDemoUser } from "../demo/machine_state";
 import { TaggedResource, SpecialStatus } from "farmbot";
 import { overwrite, init } from "../api/crud";
 import { Actions } from "../constants";
@@ -91,11 +92,18 @@ export function handleCreateOrUpdate(dispatch: Function,
     return true;
   }
 
+  // MQTT can replay the bootstrap device after a demo restores its tool.
+  if (existing?.kind == "Device" && data.kind == "Device"
+    && updatedAt(data.body) <= updatedAt(existing.body)
+    && isDemoUser(maybeFetchUser(index)?.body.email)) {
+    return true;
+  }
+
   const action = hasCopy ? handleUpdate(data, hasCopy) : handleCreate(data);
   return dispatch(action);
 }
 
-// Unknown or equal timestamps retain arrival order.
+// Unknown timestamps retain arrival order.
 const updatedAt = (body?: TaggedResource["body"]) =>
   body && "updated_at" in body && body.updated_at
     ? Date.parse(body.updated_at)

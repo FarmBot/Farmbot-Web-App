@@ -18,6 +18,10 @@ import { maybeSetTimezone } from "../devices/timezones/guess_timezone";
 import { BooleanSetting } from "../session_keys";
 import { ReadOnlyIcon } from "../read_only_mode";
 import { forceOnline, isBotOnlineFromState } from "../devices/must_be_online";
+import { isDemoUser, saveDemoMachine } from "../demo/machine_state";
+import {
+  demoMovementActive, getDemoMovementPosition,
+} from "../demo/lua_runner/movement";
 import { setupProgressString } from "../wizard/data";
 import { lastSeenNumber } from "../settings/fbos_settings/last_seen_row";
 import { Path } from "../internal_urls";
@@ -326,12 +330,35 @@ export function mapStateToProps(props: Everything): NavBarProps {
   };
 }
 
-const LiveCoordinates = () => {
+const LiveCoordinates = ({ demoDevice }: {
+  demoDevice?: NavBarProps["device"]["body"];
+}) => {
   const location = useSelector((s: Everything) => s.bot.hardware.location_data);
   const busy = useSelector((s: Everything) =>
     s.bot.hardware.informational_settings.busy);
   const movement = useSelector((state: Everything) => state.app.movement);
   const current = validBotLocationData(location).position;
+  const { x, y, z } = current;
+  const id = demoDevice?.id;
+  const mounted_tool_id = demoDevice?.mounted_tool_id;
+  React.useEffect(() => {
+    if (id && !busy) { saveDemoMachine({ id, mounted_tool_id }, { x, y, z }); }
+  }, [id, mounted_tool_id, busy, x, y, z]);
+  React.useEffect(() => {
+    if (!id) { return; }
+    // A refresh mid-move should use the latest rendered frame.
+    const saveMovement = () => {
+      const position = demoMovementActive() && getDemoMovementPosition();
+      if (position) { saveDemoMachine({ id, mounted_tool_id }, position); }
+    };
+    const onVisibilityChange = () => document.hidden && saveMovement();
+    window.addEventListener("pagehide", saveMovement);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", saveMovement);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [id, mounted_tool_id]);
   const remaining = movementPercentRemaining(current, movement);
   return <>
     <p>{botPositionLabel(current, { rounded: true })}</p>
@@ -447,7 +474,9 @@ export class RawNavBar extends React.Component<NavBarProps, NavBarState> {
           <img
             src={TAB_ICON[Panel.Controls]}
             alt={t("controls icon")} />
-          <LiveCoordinates />
+          <LiveCoordinates demoDevice={isDemoUser(this.props.user?.body.email)
+            ? this.props.device.body
+            : undefined} />
         </button>}
         content={<LiveControls
           dispatch={this.props.dispatch}

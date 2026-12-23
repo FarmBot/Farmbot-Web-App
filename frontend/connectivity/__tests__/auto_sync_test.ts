@@ -17,8 +17,11 @@ import { Actions } from "../../constants";
 import { fakeState } from "../../__test_support__/fake_state";
 import {
   fakePlant, fakePlantTemplate, fakeSavedGarden, fakeSensorReading, fakeSequence,
+  fakeUser,
 } from "../../__test_support__/fake_state/resources";
-import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
+import {
+  buildResourceIndex, fakeDevice,
+} from "../../__test_support__/resource_index_builder";
 import { GetState } from "../../redux/interfaces";
 import { SyncPayload, UpdateMqttData, Reason } from "../interfaces";
 import {
@@ -89,6 +92,37 @@ describe("handleCreateOrUpdate", () => {
 
     expect(handleCreateOrUpdate(dispatch, () => state, data)).toBe(true);
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a demo's restored tool until a newer device update arrives", () => {
+    const device = fakeDevice({
+      id: 42, mounted_tool_id: 12, updated_at: "2026-01-01T01:02:03Z",
+    });
+    const user = fakeUser();
+    user.body.email = "demo@farmbot.guest";
+    const state = fakeState();
+    state.resources = buildResourceIndex([device, user]);
+    const dispatch = jest.fn();
+    const sync = autoSync(dispatch, () => state);
+    const send = (updated_at?: string) =>
+      sync("bot/device_42/sync/Device/42", toBinary({
+        args: { label: "device" },
+        body: { ...device.body, mounted_tool_id: 23, updated_at },
+      }));
+
+    send(device.body.updated_at);
+    send("2026-01-01T01:02:02Z");
+    expect(dispatch).not.toHaveBeenCalled();
+    send("2026-01-01T01:02:04Z");
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      type: Actions.OVERWRITE_RESOURCE,
+      payload: expect.objectContaining({
+        update: expect.objectContaining({ mounted_tool_id: 23 }),
+      }),
+    }));
+    state.resources = buildResourceIndex([device, fakeUser()]);
+    send(device.body.updated_at);
+    expect(dispatch).toHaveBeenCalledTimes(2);
   });
 
   it.each([SpecialStatus.DIRTY, SpecialStatus.SAVING])(

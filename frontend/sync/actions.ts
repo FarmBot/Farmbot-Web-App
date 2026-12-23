@@ -4,6 +4,7 @@ import { Actions } from "../constants";
 import { TaggedResource as TR, SpecialStatus } from "farmbot";
 import { Session } from "../session";
 import { arrayWrap, generateUuid } from "../resources/util";
+import { MachineResources, restoreDemoMachine } from "../demo/machine_state";
 
 export interface SyncBodyContents<T extends TR> {
   kind: T["kind"];
@@ -42,12 +43,17 @@ const initialKinds = [
 ] as const;
 
 type ResourceData = TR["body"] | TR["body"][];
-type Bootstrap = Record<typeof initialKinds[number], ResourceData> &
+type Bootstrap = MachineResources &
+  Record<typeof initialKinds[number], ResourceData> &
   Partial<Record<TR["kind"], ResourceData>>;
 
 export async function fetchSyncData(dispatch: Function) {
   try {
     const { data } = await axios.get<Bootstrap>(API.current.bootstrapPath);
+    const position = restoreDemoMachine(data);
+    if (position) {
+      dispatch({ type: Actions.DEMO_SET_POSITION, payload: position });
+    }
     initialKinds.forEach(kind =>
       dispatch(resourceReady(kind, newTaggedResource(kind, data[kind]))));
 
