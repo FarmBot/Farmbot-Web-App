@@ -7,7 +7,13 @@ class PlantTemplate < ApplicationRecord
   Row = Struct.new(:id, :saved_garden_id, :device_id, :radius, :x, :y, :z,
                    :name, :openfarm_slug, :created_at, :updated_at)
 
-  def self.collection(scope)
-    scope.pluck(*Row.members).map { |values| Row.new(*values).to_h }
+  PlantFields = Struct.new(:name, :openfarm_slug, :radius, :x, :y, :z)
+
+  def self.plant_attributes(scope)
+    collection(scope, PlantFields)
+  end
+
+  def self.collection(scope, fields = Row)
+    scope.pluck(*fields.members).map { |values| fields.new(*values).to_h }
   end
 end

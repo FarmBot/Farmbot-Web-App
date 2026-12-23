@@ -80,6 +80,18 @@ describe Api::SavedGardensController do
   end
 
   describe "#snapshot" do
+    it "transfers the plant identity, dimensions and location to a planned plant" do
+      sign_in user
+      fields = { name: "Red cabbage", openfarm_slug: "cabbage", radius: 37,
+                 x: 123, y: 456, z: -20 }
+      FactoryBot.create(:plant, device: user.device, plant_stage: "planted", **fields)
+      post :snapshot, body: { name: "Brassicas", include_templates: true }.to_json
+      expect(json[:templates].sole).to include(fields)
+      patch :apply, params: { id: json[:garden][:id] }
+      expect(response.status).to eq(200)
+      added = user.device.plants.where(plant_stage: "planned").sole
+      expect(added).to have_attributes(fields)
+    end
     it "returns the new garden and only its templates when requested" do
       sign_in user
       plant = FactoryBot.create(:plant, device: user.device)

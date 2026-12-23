@@ -22,11 +22,11 @@ module SavedGardens
     private
 
     def convert_templates_to_plants
-      rows = garden.plant_templates.map do |template|
-        attrs = template.slice(:name, :openfarm_slug, :radius, :x, :y, :z)
+      rows = PlantTemplate.plant_attributes(garden.plant_templates)
+      rows.each do |attrs|
         attrs[:plant_stage] = "planned"
         Plant.new(attrs.merge(device: device)).validate!
-        attrs.merge(device_id: device.id)
+        attrs[:device_id] = device.id
       end
       Plant.insert_all!(rows, returning: Plant.column_names).each do |row|
         Plant.instantiate(row).broadcast!

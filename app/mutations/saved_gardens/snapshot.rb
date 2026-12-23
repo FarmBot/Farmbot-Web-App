@@ -19,9 +19,10 @@ module SavedGardens
     end
 
     def create_templates_from_plants
-      rows = device.plants.map do |plant|
-        plant.slice(:name, :openfarm_slug, :radius, :x, :y, :z)
-          .merge(device_id: device.id, saved_garden_id: @garden.id)
+      rows = PlantTemplate.plant_attributes(device.plants)
+      rows.each do |row|
+        row[:device_id] = device.id
+        row[:saved_garden_id] = @garden.id
       end
       PlantTemplate.insert_all!(rows, returning: PlantTemplate.column_names).map do |row|
         PlantTemplate.instantiate(row).broadcast!
