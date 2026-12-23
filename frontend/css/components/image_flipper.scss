@@ -42,7 +42,7 @@
 }
 
 body:has(.app.dark) {
-  // sass-lint:disable no-ids
+  // stylelint-disable-next-line selector-max-id
   .image-flipper:not(#fullscreen-flipper) .image-flipper-image {
     &.placeholder {
       filter: invert(1);

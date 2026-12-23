@@ -4,6 +4,19 @@
   ],
   "customSyntax": "postcss-scss",
   "rules": {
+    "selector-max-id": 0,
+    "at-rule-disallowed-list": ["debug", "warn"],
+    "declaration-property-value-allowed-list": {
+      "color": [
+        "/^\\$[\\w-]+$/",
+        "/^var\\(--/",
+        "inherit",
+        "initial",
+        "transparent",
+        "none",
+        "currentColor"
+      ]
+    },
     "length-zero-no-unit": null,
     "rule-empty-line-before": null,
     "selector-attribute-quotes": null,
