@@ -8,9 +8,11 @@ describe Api::TelemetriesController do
   describe "#index" do
     it "lists last x telemetry" do
       sign_in user
-      get :index
+      allow(Delayed::Worker).to receive(:delay_jobs).and_return(true)
+      expect { get :index }.not_to change(Delayed::Job, :count)
       expect(response.status).to eq(200)
-      expect(json.first[:id]).to eq(telemetry.last.id)
+      expect(json.first).to include(id: telemetry.last.id, created_at: telemetry.last.created_at.to_i,
+                                    wifi_level_percent: telemetry.last.wifi_level_percent)
       expect(json.last[:target]).to eq(telemetry.first.target)
     end
   end
@@ -46,7 +48,8 @@ describe Api::TelemetriesController do
       Telemetry.destroy_all
       310.times { Telemetry.create!(device: user.device) }
       sign_in user
-      get :index, params: { format: :json }
+      run_jobs_now { get :index, params: { format: :json } }
+      expect(user.device.telemetries.count).to eq(300)
       expect(response.status).to eq(200)
       expect(json.length).to eq(300)
     end

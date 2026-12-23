@@ -2,7 +2,7 @@ module Api
   class SensorReadingsController < Api::AbstractController
     ROWS = FlatCollection.new(SensorReadingSerializer)
 
-    before_action :clean_old
+    after_action :clean_old
 
     def create
       mutate SensorReadings::Create.run(raw_json, device: current_device)
@@ -36,7 +36,7 @@ module Api
     private
 
     def clean_old
-      current_device.delay.trim_excess_sensor_readings
+      current_device.delay.trim_excess_sensor_readings if current_device.excess_sensor_readings.exists?
     end
 
     def readings

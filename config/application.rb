@@ -39,6 +39,15 @@ module FarmBot
     config.active_storage.variant_processor = :disabled
     config.cache_store = :redis_cache_store, { url: REDIS_URL, ssl_params: { verify_mode: OpenSSL::SSL::VERIFY_NONE }, pool: false }
     config.middleware.use Rack::Attack
+    # Compress sync collections after ETag generation, including streamed sequences.
+    config.middleware.insert_after Rack::ConditionalGet, Rack::Deflater,
+      include: ["application/json"], sync: false,
+      if: ->(env, status, _headers, _body) {
+        route = env["action_dispatch.request.path_parameters"]
+        status == 200 && %w[GET HEAD].include?(env["REQUEST_METHOD"]) &&
+          route&.dig(:controller)&.start_with?("api/") &&
+          %w[index bootstrap search].include?(route[:action])
+      }
     config.active_record.schema_format = :sql
     config.active_record.belongs_to_required_by_default = false
     config.active_record.yaml_column_permitted_classes = [

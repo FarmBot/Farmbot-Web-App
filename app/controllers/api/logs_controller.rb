@@ -2,7 +2,7 @@ module Api
   class LogsController < Api::AbstractController
     ROWS = FlatCollection.new(LogSerializer)
 
-    before_action :trim_logs
+    after_action :trim_logs
 
     SEARCH_FIELDS = {
       message: :to_s,
@@ -60,7 +60,7 @@ module Api
 
     def trim_logs
       # WARNING: This is a slow method. Perform in background.
-      current_device.delay.trim_excess_logs
+      current_device.delay.trim_excess_logs if current_device.excess_logs.exists?
     end
 
     def search_params

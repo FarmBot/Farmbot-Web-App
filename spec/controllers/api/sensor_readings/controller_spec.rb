@@ -28,6 +28,23 @@ describe Api::SensorReadingsController do
       expect((created_at_result - read_at_result).abs).to be < 0.1
     end
 
+    it "skips cleanup for readings within the limit" do
+      sign_in user
+      reading
+      allow(Delayed::Worker).to receive(:delay_jobs).and_return(true)
+      expect { get :index }.not_to change(Delayed::Job, :count)
+    end
+
+    it "trims the oldest reading when a new one exceeds the limit" do
+      stub_const("Device::DEFAULT_MAX_SENSOR_READINGS", 1)
+      sign_in user
+      FactoryBot.create(:sensor_reading, device: user.device, created_at: 1.minute.ago)
+      run_jobs_now do
+        post :create, body: { pin: 13, value: 128, x: nil, y: 1, z: 2 }.to_json, format: :json
+      end
+      expect(user.device.sensor_readings.sole.id).to eq(json.fetch(:id))
+    end
+
     it "makes a sensor reading" do
       sign_in user
       before = SensorReading.count

@@ -25,7 +25,8 @@ describe Api::LogsController do
   describe "#index" do
     it "lists last x logs" do
       sign_in user
-      get :index
+      allow(Delayed::Worker).to receive(:delay_jobs).and_return(true)
+      expect { get :index }.not_to change(Delayed::Job, :count)
       expect(response.status).to eq(200)
       expect(json.length).to eq(logs.length)
       expect(json.first[:id]).to eq(logs.first.id)
@@ -140,8 +141,10 @@ describe Api::LogsController do
       sign_in user
       user.device.update!(max_log_age_in_days: 1)
       user.device.update!(max_log_count: 100)
-      get :index, params: { format: :json }
-      expect(response.status).to eq(200)
+      other = FactoryBot.create(:log, created_at: 2.days.ago)
+      run_jobs_now { get :index, params: { format: :json } }
+      expect(user.device.logs.count).to eq(50)
+      expect(Log.exists?(other.id)).to be(true)
       expect(json.length).to eq(50)
     end
 

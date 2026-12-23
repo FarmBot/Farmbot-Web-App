@@ -110,7 +110,7 @@ class Device < ApplicationRecord
   def excess_logs
     Log
       .where
-      .not(id: limited_log_list.pluck(:id))
+      .not(id: limited_log_list.select(:id))
       .where(device_id: self.id)
   end
 
@@ -131,7 +131,7 @@ class Device < ApplicationRecord
   def excess_telemetry
     Telemetry
       .where
-      .not(id: limited_telemetry_list.pluck(:id))
+      .not(id: limited_telemetry_list.select(:id))
       .where(device_id: self.id)
   end
 
