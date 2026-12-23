@@ -4,17 +4,24 @@ import { FarmbotColorPicker, getHueBoxes } from "../farmbot_picker";
 import { FarmbotPickerProps } from "../interfaces";
 
 describe("<FarmbotColorPicker />", () => {
-  it("renders", () => {
+  it("shows the selected saturation and value ranges over the hue", () => {
     const props: FarmbotPickerProps = {
-      h: [30, 90],
-      s: [100, 255],
-      v: [100, 255],
-      invertHue: false
+      h: [30, 90], s: [51, 204], v: [51, 153],
     };
-    const { container } = render(<FarmbotColorPicker {...props} />);
-    expect(container.querySelector("#farmbot-color-picker")).toBeTruthy();
-    expect(container.querySelector("#hue")).toBeTruthy();
-    expect(container.querySelector("#saturation")).toBeTruthy();
+    const { container, rerender } = render(<FarmbotColorPicker {...props} />);
+    const hue = container.querySelector<HTMLElement>("#hue")!;
+    const saturation = container.querySelector<HTMLElement>("#saturation")!;
+    expect(hue.style.backgroundImage).toContain("linear-gradient(to right");
+    expect(saturation.style.backgroundImage).toContain("linear-gradient(to top");
+    expect(saturation.style.backgroundColor).toEqual("hsl(120, 100%, 50%)");
+    const box = saturation.querySelector("div")!;
+    expect(box.style.left).toEqual("20%");
+    expect(box.style.width).toEqual("60%");
+    expect(box.style.top).toEqual("40%");
+    expect(box.style.height).toEqual("40%");
+
+    rerender(<FarmbotColorPicker {...props} invertHue={true} />);
+    expect(saturation.style.backgroundColor).toEqual("hsl(0, 100%, 50%)");
   });
 });
 

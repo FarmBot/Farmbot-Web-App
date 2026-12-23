@@ -27,7 +27,7 @@
     "sass-fix": "bunx stylelint --fix \"frontend/css/**/*.scss\"",
     "sass-check": "bun scripts/run.js bunx sass --no-source-map --load-path=node_modules frontend/css/_index.scss:sass_index.log",
     "render-scene-object-thumbnails": "bun scripts/render_scene_object_thumbnails.ts",
-    "translation-check": "bun scripts/run.js bunx jshint --config public/app-resources/languages/.config public/app-resources/languages/*.json",
+    "translation-check": "bun scripts/run.js ruby scripts/check_translations.rb public/app-resources/languages/*.json",
     "linters": "X=0;bun run typecheck;X=$(($X+$?));bun run dev-typecheck;X=$(($X+$?));bun run eslint;X=$(($X+$?));bun run sass-lint;X=$(($X+$?));bun run sass-check;X=$(($X+$?));bun run translation-check;X=$(($X+$?));[ $X = 0 ]"
   },
   "keywords": [
@@ -51,7 +51,6 @@
     "@types/markdown-it-emoji": "3.0.1",
     "@types/promise-timeout": "1.3.3",
     "@types/react": "19.3.3",
-    "@types/react-color": "3.0.13",
     "@types/react-dom": "19.3.0",
     "@types/react-test-renderer": "19.3.1",
     "@types/three": "0.187.0",
@@ -78,7 +77,6 @@
     "promise-timeout": "1.3.0",
     "punycode": "2.3.1",
     "react": "19.3.1",
-    "react-color": "2.19.3",
     "react-dom": "19.3.1",
     "react-redux": "9.3.1",
     "react-router": "8.5.4",
@@ -113,7 +111,6 @@
     "jest-cli": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
     "jest-skipped-reporter": "0.0.5",
-    "jshint": "2.13.6",
     "madge": "8.0.0",
     "playwright": "1.65.2",
     "postcss": "8.5.34",
