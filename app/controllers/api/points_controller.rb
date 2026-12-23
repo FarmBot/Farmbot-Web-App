@@ -17,7 +17,10 @@ module Api
     end
 
     def search
-      mutate Points::Query.run(raw_json, points: points)
+      outcome = Points::Query.run(raw_json, points: points)
+      return mutate(outcome) unless outcome.success?
+
+      render json: PointSerializer.collection(outcome.result).to_json
     end
 
     def create
@@ -33,31 +36,7 @@ module Api
       end
 
       request_id = Transport.current.current_request_id
-      results = current_device.with_lock do
-        curve_checks = {}
-        if request.patch?
-          ids = rows.map { |row| row[:body][:id] }
-          existing = points.where(id: ids).order(:id).lock.index_by(&:id)
-        else
-          count = current_device.points.count
-        end
-        rows.map.with_index do |row, index|
-          Transport.current.set_current_request_id(row[:label])
-          body = row[:body]
-          if body.key?(:meta) && !body[:meta].is_a?(Hash)
-            next { error: { meta: "Expected an object." } }
-          end
-
-          if existing
-            point = existing[body[:id]]
-            next { error: { id: "Point not found." } } unless point
-
-            save_row(Points::Update.new(body, { point: point }, device_params) { curve_checks })
-          else
-            save_row(Points::Create.new(body, device_params) { [count + index, curve_checks] })
-          end
-        end
-      end
+      results = AutoSyncBatchJob.transaction { save_rows(rows) }
       render json: results
     ensure
       Transport.current.set_current_request_id(request_id) if request_id
@@ -77,6 +56,34 @@ module Api
     end
 
     private
+
+    def save_rows(rows)
+      current_device.with_lock do
+        curve_checks = {}
+        if request.patch?
+          ids = rows.map { |row| row[:body][:id] }
+          existing = points.where(id: ids).order(:id).lock.index_by(&:id)
+        else
+          batch = Points::Create::Batch.new(current_device.points.count)
+        end
+        rows.map do |row|
+          Transport.current.set_current_request_id(row[:label])
+          body = row[:body]
+          if body.key?(:meta) && !body[:meta].is_a?(Hash)
+            next { error: { meta: "Expected an object." } }
+          end
+
+          if existing
+            point = existing[body[:id]]
+            next { error: { id: "Point not found." } } unless point
+
+            save_row(Points::Update.new(body, { point: point }, device_params) { curve_checks })
+          else
+            save_row(Points::Create.new(body, device_params) { [batch, curve_checks] })
+          end
+        end
+      end
+    end
 
     def save_row(mutation)
       # A conflicting tool assignment must not roll back neighboring rows.

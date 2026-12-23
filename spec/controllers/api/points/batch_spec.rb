@@ -5,6 +5,16 @@ describe Api::PointsController do
   let(:user) { FactoryBot.create(:user) }
   let(:plant) { { pointer_type: "Plant", x: 1, y: 2, name: "Mint" } }
 
+  def expect_point_sync(rows, saved)
+    published = Transport.current.connection.calls.fetch(:publish)
+    expect(published.size).to eq(saved.size)
+    saved.zip(published).each do |index, (payload, options)|
+      point = json[index]
+      expect(options[:routing_key]).to eq("bot.device_#{user.device_id}.sync.Point.#{point[:id]}")
+      expect(JSON.parse(payload, symbolize_names: true)).to eq(args: { label: rows[index][:label] }, body: point)
+    end
+  end
+
   it "accepts a token without a user agent and preserves FBOS metadata" do
     device = user.device
     device.update!(fbos_version: "15.5.3", last_saw_api: 1.day.ago)
@@ -28,7 +38,7 @@ describe Api::PointsController do
       { label: "outside", body: plant.merge(x: Point::MAX_AXIS_SIZE) },
       { label: "three", body: plant.merge(x: 15) },
     ]
-    allow(AutoSyncJob).to receive(:perform_later).and_call_original
+    Transport.current.connection.clear!
     post :batch, body: rows.to_json, format: :json
 
     expect(response.status).to eq(200)
@@ -37,10 +47,7 @@ describe Api::PointsController do
     expect(json[2][:error]).to have_key(:x)
     expect(user.device.points.pluck(:id)).to match_array([json[0][:id], json[3][:id]])
     expect(other.points).to be_empty
-    [0, 3].each do |i|
-      expect(AutoSyncJob).to have_received(:perform_later)
-        .with(include(rows[i][:label]), user.device_id, "sync.Point.#{json[i][:id]}", anything)
-    end
+    expect_point_sync(rows, [0, 3])
   end
 
   it "checks shared curves against the device and reports errors by row" do
@@ -74,7 +81,7 @@ describe Api::PointsController do
       { label: "bad", body: { id: invalid.id, x: Point::MAX_AXIS_SIZE } },
       { label: "one", body: { id: first.id, meta: { color: "blue" } } },
     ]
-    allow(AutoSyncJob).to receive(:perform_later).and_call_original
+    Transport.current.connection.clear!
     patch :batch, body: rows.to_json, format: :json
 
     expect(response.status).to eq(200)
@@ -86,11 +93,7 @@ describe Api::PointsController do
     expect(second.reload.radius).to eq(40)
     expect(second.device_id).to eq(device.id)
     expect(first.reload.meta).to include("color" => "blue", "note" => "Keep")
-    expect(AutoSyncJob).to have_received(:perform_later).twice
-    [0, 3].each do |i|
-      expect(AutoSyncJob).to have_received(:perform_later)
-        .with(include(rows[i][:label]), device.id, "sync.Point.#{json[i][:id]}", anything)
-    end
+    expect_point_sync(rows, [0, 3])
   end
 
   it "reports out-of-range fields without losing valid edits" do
@@ -171,6 +174,37 @@ describe Api::PointsController do
     expect(json.last[:error]).to have_key(:point_limit)
     expect(user.device.points.pluck(:id)).to match_array(json[1..3].pluck(:id))
     expect(Point.exists?(discarded.id)).to be(false)
+  end
+
+  it "counts a purge and a conflicting tool assignment independently" do
+    sign_in user
+    stub_const("Points::Create::POINT_SOFT_LIMIT", 2)
+    stub_const("Points::Create::POINT_HARD_LIMIT", 3)
+    device = user.device
+    tool = FactoryBot.create(:tool, device: device)
+    FactoryBot.create(:tool_slot, device: device, tool: tool)
+    FactoryBot.create(:generic_pointer, device: device, discarded_at: 1.day.ago)
+    duplicate = plant.merge(tool_id: tool.id)
+    rows = [duplicate, plant, plant, plant].map.with_index { |body, i| { label: i.to_s, body: body } }
+
+    Transport.current.connection.clear!
+    post :batch, body: rows.to_json, format: :json
+    published = Transport.current.connection.calls.fetch(:publish)
+    expect(published.count { |_, options| options[:routing_key] == "bot.device_#{device.id}.logs" }).to eq(1)
+    expect(json.first[:error]).to have_key(:tool_id)
+    expect(json[1..2].pluck(:id)).to match_array(device.plants.ids)
+    expect(json.last[:error]).to have_key(:point_limit)
+    expect(device.points.count).to eq(3)
+  end
+
+  it "rechecks capacity after purging discarded points at the limit" do
+    sign_in user
+    stub_const("Points::Create::POINT_HARD_LIMIT", 1)
+    FactoryBot.create(:generic_pointer, device: user.device, discarded_at: 1.day.ago)
+    rows = %w[first second third fourth].map { |label| { label: label, body: plant } }
+    post :batch, body: rows.to_json, format: :json
+    expect(json[1][:id]).to eq(user.device.points.sole.id)
+    expect(json.values_at(0, 2, 3).pluck(:error)).to all(have_key(:point_limit))
   end
 
   it "rejects malformed and oversized batches before creating points" do

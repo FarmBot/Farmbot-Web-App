@@ -63,9 +63,11 @@ module Points
       integer :mount_stage, in: ToolSlot::MOUNT_STAGES
     end
 
-    # Only a device-locked batch supplies the count bound and shared curve checks.
+    # Shared only within a device-locked batch, never taken from request data.
+    Batch = Struct.new(:point_count, :purge_checked, :warned)
+
     def initialize(*args)
-      @max_count, @curve_checks = yield if block_given?
+      @batch, @curve_checks = yield if block_given?
       super
     end
 
@@ -80,7 +82,9 @@ module Points
     def execute
       inputs[:plant_stage] ||= "active" if pointer_type == "Weed"
       normalize_plant_date
-      klass_.create!(inputs)
+      point = klass_.create!(inputs)
+      @batch.point_count += 1 if @batch
+      point
     end
 
     private
@@ -98,18 +102,28 @@ module Points
     end
 
     def validate_resource_count
-      # Failed rows and purges can only lower the count within the batch.
-      return if @max_count && @max_count < POINT_SOFT_LIMIT && @max_count < POINT_HARD_LIMIT
-
-      actual = Point.where(device_id: device.id).count
+      actual = @batch&.point_count || device.points.count
       case actual
       when POINT_SOFT_LIMIT
-        device.points.discarded.delete_all
+        return if @batch&.warned
+
+        purge_discarded
+        @batch.warned = true if @batch
         device.tell(format(GETTING_CLOSE, actual: actual), ["fatal_email"])
       when POINT_HARD_LIMIT...nil
-        device.points.discarded.delete_all
+        purge_discarded
         add_error(:point_limit, :point_limit, TOO_MANY)
       end
+    end
+
+    def purge_discarded
+      return if @batch&.purge_checked
+
+      removed = device.points.discarded.delete_all
+      return unless @batch
+
+      @batch.point_count -= removed
+      @batch.purge_checked = true
     end
 
     # Security critical code!
