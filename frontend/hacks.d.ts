@@ -47,12 +47,6 @@ interface Window {
   };
 }
 
-declare namespace jest {
-  export interface Matchers<R, T> {
-    toBeSameTimeAs: jest.Expect;
-  }
-}
-
 declare var mockNavigate: jest.Mock;
 
 declare module 'fengari-web';

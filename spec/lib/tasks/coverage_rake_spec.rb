@@ -1,11 +1,40 @@
 require "spec_helper"
 require "rake"
+require "tempfile"
 
 Rake.application = Rake::Application.new
 
 load Rails.root.join("lib/tasks/coverage.rake").to_s
 
 describe "coverage.rake helpers" do
+  describe "Bun LCOV summary" do
+    it "totals functions across files and identifies missing branch data" do
+      Tempfile.create do |file|
+        file.write(<<~LCOV)
+          SF:frontend/one.ts
+          FNF:3
+          FNH:2
+          LF:5
+          LH:4
+          end_of_record
+          SF:frontend/two.ts
+          FNF:1
+          FNH:1
+          LF:2
+          LH:2
+          end_of_record
+        LCOV
+        file.close
+        stub_const("LCOV_FILE_PATH", file.path)
+
+        results = get_lcov_coverage_results
+        expect(results[:lines]).to eq(covered: 6, total: 7)
+        expect(frontend_coverage_summary(**results[:functions])).to eq("75.0% (3/4)")
+        expect(frontend_coverage_summary(**results[:branches])).to eq("N/A")
+      end
+    end
+  end
+
   describe "#coverage_baseline" do
     let(:csv) { { branch: "staging", commit: "csv-sha", percent: 99.9 } }
     let(:coveralls) do

@@ -1,5 +1,4 @@
 import "@testing-library/jest-dom";
-import "./customMatchers";
 
 type TestCanvasGetContext = (
   this: HTMLCanvasElement,

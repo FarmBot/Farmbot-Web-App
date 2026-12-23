@@ -134,7 +134,7 @@ jobs:
             ${{ env.FE_COVERAGE_CACHE_KEY }}-
 
       - name: Check frontend coverage status
-        if: ${{ always() && (hashFiles('coverage_fe/index.html') != '' || hashFiles('coverage_fe/coverage-final.json') != '' || hashFiles('coverage_fe/lcov.info') != '') }}
+        if: ${{ always() && hashFiles('coverage_fe/lcov.info') != '' }}
         env:
           GITHUB_PULL_REQUEST: ${{ github.event.pull_request.html_url || '/0' }}
         run: |

@@ -17,6 +17,7 @@
     "test-timings": "bash scripts/test_timings.sh",
     "test-iso": "bash scripts/test_isolated.sh",
     "test": "bun test",
+    "coverage-functions": "bun scripts/bun/coverage_functions.ts",
     "coverage-html": "genhtml -q coverage_fe/lcov.info --output-directory coverage_fe",
     "ruby-check": "bundle exec rubocop -c .rubocop.yml && bundle exec brakeman . --skip-files /docker_volumes/",
     "ruby-autocorrect": "bundle exec rubocop -c .rubocop.yml -A",
@@ -96,17 +97,12 @@
     "@types/readable-stream": "4.0.25",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
-    "@unrs/resolver-binding-linux-x64-gnu": "1.13.0",
     "eslint": "10.16.0",
     "eslint-plugin-no-null": "1.0.2",
     "eslint-plugin-promise": "7.3.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "happy-dom": "21.0.4",
-    "jest": "30.5.2",
     "jest-canvas-mock": "2.5.8",
-    "jest-cli": "30.5.2",
-    "jest-environment-jsdom": "30.5.2",
-    "jest-skipped-reporter": "0.0.5",
     "madge": "8.0.0",
     "playwright": "1.65.2",
     "postcss": "8.5.34",
@@ -115,7 +111,6 @@
     "sass": "1.109.0",
     "sass-lint": "1.13.1",
     "stylelint": "18.2.0",
-    "stylelint-config-standard-scss": "18.0.0",
-    "ts-jest": "29.4.15"
+    "stylelint-config-standard-scss": "18.0.0"
   }
 }
