@@ -80,6 +80,9 @@ jobs:
       - name: Run JS linters
         run: sudo docker compose run --rm web bun run linters
 
+      - name: Test lint rules and dependency graphs
+        run: sudo docker compose run --rm web bun run test-tools
+
       - name: Check bun build
         run: |
           sudo docker compose run --rm web bundle exec rake assets:precompile 2>&1 | tee assets_precompile.log
