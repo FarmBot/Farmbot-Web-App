@@ -60,6 +60,7 @@ export interface FarmbotModelProps {
   activeFocus: string;
   getZ(x: number, y: number): number;
   trailReady?: boolean;
+  positionPending?: boolean;
   toolSlots?: SlotWithTool[];
   mountedToolId?: number | undefined;
   mountedToolType?: ToolType | undefined;
@@ -266,11 +267,12 @@ const EnabledBot = (props: FarmbotModelProps) => {
     },
     onRest: demoSpringCallbacks.onRest,
   }), [applyPosition, demoSpringCallbacks]);
-  const springResetKey = getDemoMovementStopVersion();
+  // The first position report establishes the origin for subsequent moves.
+  const springResetKey = props.positionPending ? -1 : getDemoMovementStopVersion();
   const { snapshotStore, currentPosition } =
     useBotPositionSpring(
       springTarget,
-      config.animate,
+      config.animate && !props.positionPending,
       springCallbacks,
       springResetKey,
       props.positionStore,
@@ -311,7 +313,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
   }, [config.cableCarriers, config.trail, config.waterFlow, dispatch]);
   const kinematics = getBotKinematics(config, springTarget, version);
   const configPosition = snapshotStore.getSnapshot();
-  const trailReady = props.trailReady !== false;
+  const trailReady = !props.positionPending && props.trailReady !== false;
   const jogPositions = getNativeJogControlPositions(config);
   const nativeJogWorld = (axis: "x" | "y" | "z") => {
     const currentKinematics = getBotKinematics(

@@ -1,5 +1,6 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
+import { useFrame } from "@react-three/fiber";
 import { Extrude, Tube, useGLTF } from "@react-three/drei";
 import { ToolTrail } from "../components/tool_trail";
 import {
@@ -9,7 +10,7 @@ import {
   getUnmirroredBotPosition,
 } from "../bot";
 import { INITIAL, INITIAL_POSITION } from "../../config";
-import { clone } from "lodash";
+import { clone, findLast } from "lodash";
 import { mockToShapes } from "../../../__test_support__/three_d_mocks";
 import { Object3D, Texture, TextureLoader } from "three";
 import { ASSETS } from "../../constants";
@@ -196,6 +197,32 @@ describe("<Bot />", () => {
     });
     spring.mockRestore();
   });
+
+  it("starts the trail at the first reported position and animates later moves",
+    () => {
+      const p = fakeProps();
+      p.config.animate = p.config.trail = true;
+      p.configPosition = { x: 0, y: 0, z: 0 };
+      const store = positionSpring.createBotPositionSnapshotStore(p.configPosition);
+      p.positionStore = store;
+      const { container, rerender } = render(<Bot {...p} positionPending={true} />);
+      const trail = () => container.querySelector("[name=tool-trail]");
+      expect(trail()).toBeFalsy();
+
+      const first = { x: 1300, y: 460, z: -120 };
+      rerender(<Bot {...p} configPosition={first} positionPending={false} />);
+      expect(store.getSnapshot()).toEqual(first);
+      expect(trail()).toBeTruthy();
+
+      const next = { ...first, x: 2300 };
+      rerender(<Bot {...p} configPosition={next} positionPending={false} />);
+      expect(store.getSnapshot()).toEqual(first);
+      const [step] = findLast((useFrame as jest.Mock).mock.calls,
+        ([, priority]) => priority === -1);
+      act(() => step({}, 1 / 60));
+      expect(store.getSnapshot().x).toBeGreaterThan(first.x);
+      expect(store.getSnapshot().x).toBeLessThan(next.x);
+    });
 
   it("exposes movement controls only for performance benchmarks", async () => {
     localStorage.setItem("FB_PERF_BENCHMARK", "true");

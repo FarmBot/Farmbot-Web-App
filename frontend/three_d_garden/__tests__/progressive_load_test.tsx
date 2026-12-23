@@ -76,6 +76,52 @@ describe("<PopInGroup />", () => {
 });
 
 describe("<FallInGroup />", () => {
+  it.each([true, false])("restores the gantry (during entry: %s)", midEntry => {
+    let spring: {
+      onChange(result: { value: { opacity: number } }): void;
+      onRest(): void;
+    };
+    jest.spyOn(reactSpring, "useSpring").mockImplementation(props => {
+      spring = props as typeof spring;
+      return { position: [0, 0, 0], scale: 1 } as never;
+    });
+    const view = (pending: boolean) =>
+      <FallInGroup name={"bot-load-in"} fadeIn={true}
+        dimmedGroup={pending ? "bot-gantry" : undefined}>
+        <span>bot</span>
+      </FallInGroup>;
+    const { container, rerender } = render(view(false));
+    const root = new Object3D();
+    const gantry = new Object3D();
+    gantry.name = "bot-gantry";
+    const shared = new MeshBasicMaterial();
+    const rail = new Mesh(new BoxGeometry(), shared);
+    const utm = new Mesh(new BoxGeometry(), shared);
+    gantry.add(utm);
+    root.add(rail, gantry);
+    Object.assign(container.querySelector("[name=bot-load-in]")!, {
+      traverse: root.traverse.bind(root),
+      getObjectByName: root.getObjectByName.bind(root),
+    });
+
+    rerender(view(true));
+    act(() => spring.onChange({ value: { opacity: 0.6 } }));
+    expect(utm.material.opacity).toEqual(0.3);
+    expect(rail.material.opacity).toEqual(0.6);
+    if (!midEntry) {
+      act(() => spring.onRest());
+      expect(utm.material.opacity).toEqual(0.5);
+      expect(utm.material.transparent).toBe(true);
+      expect(rail.material).toBe(shared);
+    }
+    rerender(view(false));
+    expect(utm.material.opacity).toEqual(midEntry ? 0.6 : 1);
+    act(() => spring.onRest());
+    expect(utm.material).toBe(shared);
+    expect(utm.material.opacity).toEqual(1);
+    expect(utm.material.transparent).toBe(false);
+  });
+
   it("renders children inside a named load-in group", () => {
     const { container } = render(<FallInGroup name={"bot-load-in"}>
       <span>bot</span>

@@ -2332,6 +2332,23 @@ describe("<GardenModel />", () => {
       }
     });
 
+  it("waits for all three coordinates and accepts a reported home position",
+    async () => {
+      restoreActualReactState();
+      const p = fakeProps();
+      p.config.trail = true;
+      const view = (z?: number) => <GardenModel {...p}
+        currentBotLocation={{ x: 0, y: 0, z }}
+        configPosition={{ x: 0, y: 0, z: 0 }} />;
+      const { container, rerender } = render(view());
+      await waitFor(() =>
+        expect(container.querySelector("[name=bot-gantry]")).toBeTruthy());
+      expect(container.querySelector("[name=tool-trail]")).toBeFalsy();
+      rerender(view(0));
+      await waitFor(() =>
+        expect(container.querySelector("[name=tool-trail]")).toBeTruthy());
+    });
+
   it("unmounts FarmBot after hide animation exits", async () => {
     const p = fakeProps();
     const wrapper = createWrapper(p);

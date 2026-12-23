@@ -28,6 +28,7 @@ const GroupForTests = React.forwardRef<THREE.Group, ThreeElements["group"]>(
       if (group && typeof group.traverse != "function") {
         Object.assign(group, {
           traverse: jest.fn(),
+          getObjectByName: jest.fn(),
           position: { set: jest.fn() },
         });
       }

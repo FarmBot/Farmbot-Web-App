@@ -1501,6 +1501,7 @@ interface FarmbotLoadInProps {
   mountedToolType: ToolType | undefined;
   navigate?(path: string): void;
   positionStore: BotPositionSnapshotStore;
+  positionPending: boolean;
   onExitRest?(): void;
   onLoadInComplete(): void;
   reveal: boolean;
@@ -1514,6 +1515,7 @@ interface FarmbotLoadInProps {
 const FarmbotLoadIn = (props: FarmbotLoadInProps) =>
   <FallInGroup
     name={"bot-load-in"}
+    dimmedGroup={props.positionPending ? "bot-gantry" : undefined}
     reveal={props.reveal}
     onRest={props.onLoadInComplete}
     onExitRest={props.onExitRest}
@@ -1524,6 +1526,7 @@ const FarmbotLoadIn = (props: FarmbotLoadInProps) =>
     hideAfterExit={true}
     preserveDepthWrite={true}>
     <LazyBot
+      positionPending={props.positionPending}
       axisActions={props.axisActions}
       dispatch={props.dispatch}
       encoderData={props.encoderData}
@@ -1629,6 +1632,7 @@ const FarmbotLayer = (props: FarmbotLayerProps) => {
         mountedToolType={props.mountedToolType}
         navigate={props.navigate}
         positionStore={props.positionStore}
+        positionPending={props.positionPending}
         onExitRest={markFarmbotHidden}
         onLoadInComplete={markFarmbotLoaded}
         onHoverObject={props.onHoverObject}
@@ -4497,6 +4501,9 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           mountedToolType={props.mountedToolType}
           navigate={navigate}
           positionStore={botPositionStore}
+          positionPending={!!props.currentBotLocation && ![
+            currentBotLocation.x, currentBotLocation.y, currentBotLocation.z,
+          ].every(Number.isFinite)}
           reveal={farmbotReveal}
           showLoadProgress={props.showFarmbotLayerLoadProgress !== false}
           toolSlots={props.toolSlots}
