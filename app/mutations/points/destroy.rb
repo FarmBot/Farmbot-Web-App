@@ -53,9 +53,14 @@ module Points
       items.delete_all
       groups = device.point_groups.where(id: group_ids)
       groups.update_all(updated_at: Time.current)
-      groups.preload(:point_group_items).find_each do |group|
-        # Use a fresh label so the original client accepts updated membership.
-        group.broadcast!(SecureRandom.uuid)
+      groups.find_in_batches do |batch|
+        members = PointGroupSerializer.members_for(batch)
+        batch.each do |group|
+          # Use a fresh label so the original client accepts updated membership.
+          group.broadcast!(SecureRandom.uuid) do
+            PointGroupSerializer.new(group, members: members).as_json
+          end
+        end
       end
     end
 

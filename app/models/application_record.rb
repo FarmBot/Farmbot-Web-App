@@ -98,7 +98,7 @@ class ApplicationRecord < ActiveRecord::Base
   end
 
   def broadcast_payload(label)
-    { args: { label: label }, body: body_as_json }.to_json
+    { args: { label: label }, body: block_given? ? yield : body_as_json }.to_json
   end
 
   # Overridable
@@ -114,11 +114,11 @@ class ApplicationRecord < ActiveRecord::Base
     @current_device ||= (Device.current || self.try(:device))
   end
 
-  def broadcast!(label = Transport.current.current_request_id)
+  def broadcast!(label = Transport.current.current_request_id, &)
     return self if current_device && current_device.id == RequestStore.store[:provisioning_device_id]
 
     if current_device
-      AutoSyncBatchJob.push(broadcast_payload(label), current_device.id, chan_name, Time.now.utc.to_i)
+      AutoSyncBatchJob.push(broadcast_payload(label, &), current_device.id, chan_name, Time.now.utc.to_i)
     end
     self
   end

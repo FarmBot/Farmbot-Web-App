@@ -1,5 +1,16 @@
 require "spec_helper"
 describe Devices::Dump do
+  it "exports the device's point groups with their memberships" do
+    device = FactoryBot.create(:device)
+    plant = FactoryBot.create(:plant, device: device)
+    group = PointGroups::Create.run!(device: device, name: "Bed", point_ids: [plant.id])
+    FactoryBot.create(:point_group, device: FactoryBot.create(:device))
+
+    groups = described_class.run!(device: device).fetch(:point_groups)
+    expect(groups.sole.as_json).to eq(group.reload.body_as_json.as_json)
+    expect(groups.sole.as_json.fetch("point_ids")).to eq([plant.id])
+  end
+
   it "exports attached image URLs and all point kinds for the requested device" do
     device = FactoryBot.create(:device)
     image = Image.create!(device: device)
@@ -31,7 +42,6 @@ describe Devices::Dump do
   SPECIAL     = [:points, :sequences, :device]
   ADDITIONAL  = [:plants, :tool_slots, :generic_pointers]
   MODEL_NAMES = Devices::Dump::RESOURCES.without(*SPECIAL).concat(ADDITIONAL)
-  NOPE        = "Expected value[%s] to equal %s. Got %s instead"
 
   it "serializes _all_ the data", :slow do
     Rails.cache.clear
@@ -51,17 +61,10 @@ describe Devices::Dump do
       .last
     plant.discard
     results   = Devices::Dump.run!(device: device)
-    MODEL_NAMES
-      .concat(SPECIAL)
+    (MODEL_NAMES + SPECIAL)
       .without(:device, :plants, :tool_slots, :generic_pointers, :points)
-      .map do |name|
-        actual   = results[name]
-        expect(actual).to be
-        expected = device.send(name).map(&:body_as_json)
-        if(actual != expected)
-          tpl = [name, expected, actual]
-          fail(NOPE % tpl.map{|x| (x).inspect.to_s.first(25) })
-        end
+      .each do |name|
+        expect(results.fetch(name)).to match_array(device.public_send(name).map(&:body_as_json))
       end
     # Tests for a regression noted on 1 may 18:
     tool = results[:tools].find { |x| x[:id] == tools.last.id }

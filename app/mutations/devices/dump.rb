@@ -10,7 +10,6 @@ module Devices
     PRELOAD = {
       farm_events: [:fragment],
       regimens: [:fragment, :regimen_items],
-      point_groups: [:point_group_items],
     }
 
     FLAT_ROWS = {
@@ -31,6 +30,11 @@ module Devices
     private
 
     def serialize(name, records)
+      if name == :point_groups
+        members = PointGroupSerializer.members_for(records)
+        return records.map { |group| PointGroupSerializer.new(group, members: members).as_json }
+      end
+
       return Sequences::Show.each(records).to_a if name == :sequences
       return ImageSerializer.collection(records.to_a) if name == :images
       return PlantTemplate.collection(records).as_json if name == :plant_templates

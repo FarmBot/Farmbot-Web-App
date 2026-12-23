@@ -60,9 +60,8 @@ describe Api::PointsController do
 
     it 'syncs the remaining members once per affected group' do
       sign_in user
-      groups = [[point, plant], [plant]].map do |members|
-        PointGroups::Create.run!(device: device, name: "Bed",
-                                 point_ids: members.map(&:id) + [tool_slot.id])
+      groups = [[point, plant, tool_slot], [plant, tool_slot], [point]].map do |members|
+        PointGroups::Create.run!(device: device, name: "Bed", point_ids: members.map(&:id))
       end
       Transport.current.connection.clear!
       delete :destroy, params: { id: [point.id, plant.id].join(",") }
@@ -74,7 +73,11 @@ describe Api::PointsController do
         body = JSON.parse(payload).fetch("body")
         [body["id"], body["point_ids"]]
       end
-      expect(updates).to match_array(groups.map { |g| [g.id, [tool_slot.id]] })
+      expect(updates).to match_array([
+        [groups[0].id, [tool_slot.id]],
+        [groups[1].id, [tool_slot.id]],
+        [groups[2].id, []],
+      ])
       removals = calls.filter_map do |payload, options|
         options.fetch(:routing_key) if JSON.parse(payload).fetch("body").nil?
       end

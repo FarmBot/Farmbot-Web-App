@@ -5,11 +5,7 @@ module Api
     def index
       groups = paginated(your_point_groups)
       # Load just the membership IDs for the requested page.
-      members = Hash.new { |hash, id| hash[id] = [] }
-      PointGroupItem.where(point_group_id: groups.map(&:id))
-                    .pluck(:point_group_id, :point_id)
-                    .each { |group, point| members[group] << point }
-      render json: groups, members: members
+      render json: groups, members: PointGroupSerializer.members_for(groups)
     end
 
     def show
