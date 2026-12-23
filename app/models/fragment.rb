@@ -52,7 +52,7 @@
 #   3. Convert flat IR back into canonical nested form.
 class Fragment < ApplicationRecord
   # Avoid N+1s: Fragment.includes(Fragment::EVERYTHING)
-  EVERYTHING = { nodes: Node::EVERYTHING }
+  EVERYTHING = [:nodes, :arg_sets, :primitives, :primitive_pairs, :standard_pairs].freeze
   belongs_to :device
   belongs_to :owner, polymorphic: true, inverse_of: :fragment
   # Internal graph rows belong exclusively to this fragment and never sync.

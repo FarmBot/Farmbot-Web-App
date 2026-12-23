@@ -13,10 +13,6 @@ class Kind < ApplicationRecord
     Rails.cache.fetch(KEY % id, expires_in: EXPIRY) { find(id) }
   end
 
-  def self.nothing
-    Kind.cached_by_value("nothing")
-  end
-
   def self.entry_point
     Kind.cached_by_value("internal_entry_point")
   end

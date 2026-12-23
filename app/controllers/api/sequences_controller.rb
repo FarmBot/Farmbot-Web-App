@@ -10,14 +10,10 @@ module Api
       response.headers['Cache-Control'] = 'no-cache'
       response.stream.write '['
 
-      Sequence.where(device: current_device)
-              .preload(:primary_nodes, :edge_nodes, :sequence_publication,
-                       sequence_version: :sequence_publication)
-              .find_each(batch_size: 100).with_index do |sequence, index|
-        seq_json = Sequences::Show.run!(sequence: sequence).to_json
+      Sequences::Show.each(current_device.sequences).with_index do |sequence, index|
         # Append a comma for all but the first element to maintain valid JSON syntax
         response.stream.write ',' unless index.zero?
-        response.stream.write seq_json
+        response.stream.write sequence.to_json
       end
 
       response.stream.write ']'

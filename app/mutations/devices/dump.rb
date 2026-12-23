@@ -11,8 +11,6 @@ module Devices
       farm_events: [:fragment],
       regimens: [:fragment, :regimen_items],
       point_groups: [:point_group_items],
-      sequences: [:primary_nodes, :edge_nodes, :sequence_publication,
-                  { sequence_version: :sequence_publication }],
     }
 
     FLAT_ROWS = {
@@ -33,6 +31,7 @@ module Devices
     private
 
     def serialize(name, records)
+      return Sequences::Show.each(records).to_a if name == :sequences
       return ImageSerializer.collection(records.to_a) if name == :images
       return PlantTemplate.collection(records).as_json if name == :plant_templates
       return FLAT_ROWS[name].serialize(records) if FLAT_ROWS.key?(name)
