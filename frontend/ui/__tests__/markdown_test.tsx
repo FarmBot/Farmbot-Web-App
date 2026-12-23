@@ -13,6 +13,13 @@ describe("<Markdown />", () => {
     const { container } = render(<Markdown html={true}>nice</Markdown>);
     expect(container.innerHTML).toContain("nice");
   });
+
+  it.each([false, true])("renders emoji with html=%s", html => {
+    const { container } = render(
+      <Markdown html={html}>{"**:seedling:** :+1: :) 🌻"}</Markdown>);
+    expect(container.querySelector("strong")).toHaveTextContent("🌱");
+    expect(container).toHaveTextContent("🌱 👍 😃 🌻");
+  });
 });
 
 describe("link_open_for_tests()", () => {

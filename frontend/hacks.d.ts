@@ -51,6 +51,10 @@ declare var mockNavigate: jest.Mock;
 
 declare module 'fengari-web';
 
+declare module "markdown-it-emoji" {
+  export function full(md: import("markdown-it").MarkdownIt): void;
+}
+
 declare module "*.css";
 
 declare module "*.bin" {
