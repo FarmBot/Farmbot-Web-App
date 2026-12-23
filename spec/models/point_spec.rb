@@ -5,7 +5,7 @@ describe Point do
     kept = FactoryBot.create(:generic_pointer)
     recent = FactoryBot.create(:generic_pointer, discarded_at: 1.month.ago)
     expired = FactoryBot.create_list(:generic_pointer, 2, discarded_at: 3.months.ago)
-    allow(AutoSyncJob).to receive(:perform_later)
+    allow(AutoSyncJob).to receive(:perform_later).and_call_original
 
     Point.purge_expired
 

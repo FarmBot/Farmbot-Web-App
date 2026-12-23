@@ -60,10 +60,43 @@ describe AutoSyncBatchJob do
     ])
   end
 
+  it "rolls back the model change when the queue refuses a batch" do
+    device = FactoryBot.create(:device)
+    allow(described_class.queue_adapter).to receive(:enqueue)
+      .and_raise(ActiveJob::EnqueueError, "queue unavailable")
+    expect do
+      described_class.transaction { FactoryBot.create(:plant, device: device) }
+    end.to raise_error(ActiveJob::EnqueueError, "queue unavailable")
+    expect(device.plants).to be_empty
+  end
+
+  it "delivers only changes less than two minutes old across both sync paths" do
+    session = Transport.current.connection
+    session.clear!
+    allow(Time).to receive(:now).and_return(Time.utc(2026, 1, 1))
+    AutoSyncJob.perform_now("expired", 1, "sync.Point.1", now - 120)
+    described_class.perform_now([
+      ["stale", 1, "sync.Point.2", now - 3600],
+      ["fresh", 1, "sync.Point.3", now - 119],
+    ])
+    expect(session.calls.fetch(:publish)).to eq([
+      ["fresh", { routing_key: "bot.device_1.sync.Point.3" }],
+    ])
+  end
+
+  it "fails the batch when an undelivered change cannot be queued for retry" do
+    allow(Transport.current).to receive(:amqp_send).and_raise(IOError)
+    allow(AutoSyncJob).to receive(:perform_later).and_return(false)
+
+    expect do
+      described_class.perform_now([["plant", 1, "sync.Point.1", now]])
+    end.to raise_error(ActiveJob::EnqueueError, /AutoSyncJob/)
+  end
+
   it "retries a failed message independently and delivers the rest" do
     allow(Transport.current).to receive(:amqp_send)
     allow(Transport.current).to receive(:amqp_send).with("b", 2, "sync.Point.2").and_raise(IOError)
-    allow(AutoSyncJob).to receive(:perform_later)
+    allow(AutoSyncJob).to receive(:perform_later).and_return(true)
     described_class.perform_now([
       ["a", 1, "sync.Point.1", now],
       ["b", 2, "sync.Point.2", now],

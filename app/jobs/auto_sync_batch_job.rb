@@ -10,7 +10,7 @@ class AutoSyncBatchJob < ApplicationJob
     messages = RequestStore.store[:sync_batch] = []
     ApplicationRecord.transaction do
       result = yield
-      messages.each_slice(BATCH_SIZE) { |batch| perform_later(batch) }
+      messages.each_slice(BATCH_SIZE) { |batch| perform_later!(batch) }
       result
     end
   ensure
@@ -19,7 +19,7 @@ class AutoSyncBatchJob < ApplicationJob
 
   def self.push(*message)
     messages = RequestStore.store[:sync_batch]
-    return AutoSyncJob.perform_later(*message) unless messages
+    return AutoSyncJob.perform_later!(*message) unless messages
 
     messages << message
   end
@@ -28,8 +28,8 @@ class AutoSyncBatchJob < ApplicationJob
     messages.each do |message|
       AutoSyncJob.deliver(*message)
     rescue StandardError
-      # Retry only the failed message, without replaying successful changes.
-      AutoSyncJob.perform_later(*message)
+      # If the queue also fails, let the worker retry the whole batch.
+      AutoSyncJob.perform_later!(*message)
     end
   end
 end
