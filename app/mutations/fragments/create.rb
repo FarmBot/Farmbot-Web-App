@@ -53,9 +53,9 @@ module Fragments
 
       entry_node.next = nodes.fetch(1)
 
-      Node.transaction do
-        nodes.map(&:save!)
-        primitives.each_value(&:save!)
+      Node.transaction(requires_new: true) do
+        fragment.save!
+        insert_graph
         insert_pairs(PrimitivePair, primitive_pairs)
         insert_pairs(StandardPair, standard_pairs)
       end
@@ -83,6 +83,40 @@ module Fragments
                                fragment: fragment)
         end
         real_node
+      end
+    end
+
+    # Reserve IDs before inserting because the node graph can contain cycles.
+    def insert_graph
+      args = nodes.filter_map(&:arg_set)
+      assign_ids(Node, nodes)
+      assign_ids(ArgSet, args)
+      assign_ids(Primitive, primitives.values)
+      node_rows = nodes.map do |node|
+        node.validate!
+        { id: node.id, fragment_id: fragment.id, kind_id: node.kind_id,
+          parent_id: node.parent&.id, next_id: node.next&.id, body_id: node.body&.id,
+          comment: node.comment }
+      end
+      arg_rows = args.map do |arg|
+        { id: arg.id, fragment_id: fragment.id, node_id: arg.node.id }
+      end
+      primitive_rows = primitives.values.map do |primitive|
+        primitive.validate!
+        { id: primitive.id, fragment_id: fragment.id, value: primitive.value }
+      end
+      Node.insert_all!(node_rows, returning: false)
+      ArgSet.insert_all!(arg_rows, returning: false)
+      Primitive.insert_all!(primitive_rows, returning: false)
+    end
+
+    def assign_ids(model, records)
+      return if records.empty?
+
+      model.with_connection do |db|
+        sequence_name = db.quote(model.sequence_name)
+        ids = db.select_values("SELECT nextval(#{sequence_name}) FROM generate_series(1, #{records.size})")
+        records.each_with_index { |record, i| record.id = ids.fetch(i) }
       end
     end
 
