@@ -18,6 +18,7 @@ import { getColorFromBrightness, zZero } from "../helpers";
 import {
   filterImages, TaggedImagePlus,
 } from "../../farm_designer/map/layers/images/image_layer";
+import { PhotoQueue } from "../../farm_designer/map/layers/images/photo_queue";
 import { AddPlantProps } from "../bed";
 import { BooleanSetting, StringSetting } from "../../session_keys";
 import {
@@ -225,6 +226,7 @@ interface Photo {
 }
 
 interface PhotoLayer {
+  queue: PhotoQueue;
   mip: number;
   redraw: () => void;
   requests: PhotoRequests;
@@ -234,12 +236,14 @@ interface PhotoLayer {
 const PhotoLayerContext = React.createContext<PhotoLayer | undefined>(undefined);
 
 type SoilTextureProps = React.ComponentProps<typeof RenderTexture> & {
+  queue: PhotoQueue;
   urls: ReadonlySet<string>;
   requests: PhotoRequests;
   mip: number;
 };
 
-const SoilTexture = ({ urls, requests, mip, ...props }: SoilTextureProps) => {
+const SoilTexture = (input: SoilTextureProps) => {
+  const { urls, requests, mip, queue, ...props } = input;
   // A photo can finish loading after RenderTexture's initial frame.
   const [, render] = React.useReducer(count => count + 1, 0);
   // Batch arrivals so a stream of photos doesn't redraw the entire soil per file.
@@ -257,8 +261,9 @@ const SoilTexture = ({ urls, requests, mip, ...props }: SoilTextureProps) => {
     return () => canvas?.removeEventListener("webglcontextrestored", restore);
   }, [canvas, maps]);
   // Keep filtered photos ready for reuse until they leave this garden.
-  const layer = React.useMemo(() => ({ redraw, mip, maps, requests }),
-    [mip, maps, requests, redraw]);
+  const layer = React.useMemo(() => ({
+    redraw, mip, maps, requests, queue,
+  }), [mip, maps, requests, redraw, queue]);
   React.useLayoutEffect(() => {
     requests.forEach((_, url) => {
       if (!urls.has(url)) { requests.delete(url); }
@@ -322,8 +327,10 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const placement = { config, xOffset, yOffset, z };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
   const { cropImages, imgRotation, imgCenterX, imgCenterY } = props.config;
+  const [queue] = React.useState(() => new PhotoQueue());
   // Rebuild cached maps only when the sampled levels or cropping change.
   return <SoilTexture
+    queue={queue}
     key={[mip, cropImages ? imgRotation : 0, imgCenterX, imgCenterY].join()}
     urls={urls}
     requests={requests}
@@ -560,24 +567,28 @@ const usePhoto = ({ image, config }: ImageWrapperProps) => {
     const { requests, maps, mip } = layer;
     // Keep lookups local to the garden and upload as each request finishes,
     // instead of blocking a single React commit with all the uploads.
-    const request = requests.get(url) ?? photoLoader.loadAsync(url);
-    requests.set(url, request);
-    request.then(texture => {
-      if (!active) { return; }
-      const result = maps.get(url) ?? preparePhoto(gl, texture,
-        usesDemoSoilTexture(image) ? 0 : mip, config, image.highlighted);
-      if (result) {
-        maps.set(url, result);
-        refresh();
-        layer.redraw();
-      }
-    }).catch(reason => {
-      if (requests.get(url) === request) { requests.delete(url); }
-      if (active) {
-        setError(reason instanceof Error ? reason : new Error("Photo load failed"));
-      }
+    const cancel = layer.queue.add(image, () => {
+      const request = requests.get(url) ?? photoLoader.loadAsync(url);
+      requests.set(url, request);
+      request.then(texture => {
+        if (!active) { return; }
+        const result = maps.get(url) ?? preparePhoto(gl, texture,
+          usesDemoSoilTexture(image) ? 0 : mip, config, image.highlighted);
+        if (result) {
+          maps.set(url, result);
+          refresh();
+          layer.redraw();
+        }
+      }).catch(reason => {
+        if (requests.get(url) === request) { requests.delete(url); }
+        if (active) {
+          setError(reason instanceof Error
+            ? reason
+            : new Error("Photo load failed"));
+        }
+      });
     });
-    return () => { active = false; };
+    return () => { active = false; cancel(); };
   }, [layer, url, gl, image, config, photo]);
   if (error) { throw error; }
   return photo;

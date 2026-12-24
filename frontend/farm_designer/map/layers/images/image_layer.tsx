@@ -5,6 +5,7 @@ import {
 } from "../../../interfaces";
 import { TaggedImage } from "farmbot";
 import { cameraZCheck, MapImage } from "./map_image";
+import { PhotoQueue } from "./photo_queue";
 import { some } from "lodash";
 import { equals } from "../../../../util";
 import { BooleanSetting, StringSetting } from "../../../../session_keys";
@@ -72,6 +73,8 @@ export interface ImageLayerProps {
 
 export class ImageLayer extends React.Component<ImageLayerProps> {
 
+  private queue = new PhotoQueue();
+
   shouldComponentUpdate(nextProps: ImageLayerProps) {
     const configsChanged = some(IMAGE_LAYER_CONFIG_KEYS.map(key =>
       this.props.getConfigValue(key) != nextProps.getConfigValue(key)));
@@ -85,24 +88,22 @@ export class ImageLayer extends React.Component<ImageLayerProps> {
     } = this.props;
     const cropImages = !!getConfigValue(BooleanSetting.crop_images);
     const clipImageLayer = !!getConfigValue(BooleanSetting.clip_image_layer);
+    const filtered = filterImages({
+      visible, designer, images, getConfigValue,
+      calibrationZ: cameraCalibrationData.calibrationZ,
+    });
     return <g id="image-layer"
       clipPath={clipImageLayer ? "url(#map-grid-clip-path)" : undefined}>
-      {filterImages({
-        visible,
-        designer,
-        images,
-        getConfigValue,
-        calibrationZ: cameraCalibrationData.calibrationZ,
-      })
-        .map(img =>
-          <MapImage
-            image={img}
-            key={"image_" + img.body.id}
-            hoveredMapImage={designer.hoveredMapImage}
-            highlighted={img.highlighted}
-            cropImage={cropImages}
-            cameraCalibrationData={cameraCalibrationData}
-            mapTransformProps={mapTransformProps} />)}
+      {filtered.map(img =>
+        <MapImage
+          image={img}
+          key={`${img.uuid}:${img.body.attachment_url}`}
+          queue={this.queue}
+          hoveredMapImage={designer.hoveredMapImage}
+          highlighted={img.highlighted}
+          cropImage={cropImages}
+          cameraCalibrationData={cameraCalibrationData}
+          mapTransformProps={mapTransformProps} />)}
     </g>;
   }
 }

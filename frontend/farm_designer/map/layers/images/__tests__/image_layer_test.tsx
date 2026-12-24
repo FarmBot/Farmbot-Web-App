@@ -1,6 +1,6 @@
 import React from "react";
 import { filterImages, ImageLayer, ImageLayerProps } from "../image_layer";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import {
   fakeImage, fakeWebAppConfig,
 } from "../../../../../__test_support__/fake_state/resources";
@@ -152,5 +152,46 @@ describe("<ImageLayer/>", () => {
     });
 
     expect(filtered).toEqual([]);
+  });
+});
+
+describe("SVG photo loading", () => {
+  const setup = async () => {
+    const requests: HTMLImageElement[] = [];
+    jest.spyOn(window, "Image").mockImplementation(() => {
+      const source = document.createElement("img");
+      requests.push(source);
+      return source;
+    });
+    const images = [3, 2, 1].map(id => {
+      const image = fakeImage();
+      Object.assign(image.body, {
+        id, attachment_url: `/${id}.jpg`, created_at: `2025-01-0${id}`,
+      });
+      image.body.meta.x = id * 1000;
+      return image;
+    });
+    const layer = () =>
+      <svg><ImageLayer visible={true} images={images}
+        mapTransformProps={fakeMapTransformProps()}
+        cameraCalibrationData={fakeCameraCalibrationData()}
+        getConfigValue={() => undefined}
+        designer={fakeDesignerState()} /></svg>;
+    const result = render(layer());
+    await act(async () => { await Promise.resolve(); });
+    return { requests, ...result };
+  };
+
+  it("loads newest first and paints oldest first", async () => {
+    const { requests, container } = await setup();
+    const urls = () => requests.map(img => img.getAttribute("src"));
+    expect(urls()).toEqual(["/3.jpg", "/2.jpg", "/1.jpg"]);
+    act(() => requests.forEach(img => {
+      img.width = 640;
+      img.height = 480;
+      img.dispatchEvent(new Event("load"));
+    }));
+    const painted = Array.from(container.querySelectorAll("#image-layer g"));
+    expect(painted.map(el => el.id)).toEqual(["image-1", "image-2", "image-3"]);
   });
 });

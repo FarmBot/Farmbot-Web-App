@@ -161,6 +161,47 @@ describe("<ImageTexture />", () => {
     return { p, image, texture, gl };
   };
 
+  const stack = () => {
+    const { p } = setupPhoto();
+    p.images = [3, 2, 1].map(id => {
+      const image = fakeImage();
+      Object.assign(image.body, {
+        id, attachment_url: `/${id}.jpg`, created_at: `2025-01-0${id}`,
+      });
+      image.body.meta.y = id * 1000;
+      return image;
+    });
+    const ap = fakeAddPlantProps();
+    ap.getConfigValue = key => key == "show_images";
+    return (hiddenImages: number[] = [], hoveredMapImage?: number) =>
+      <ImageTexture {...p} addPlantProps={{
+        ...ap, designer: { ...ap.designer, hiddenImages, hoveredMapImage },
+      }} />;
+  };
+
+  it("prioritizes new photos across layers", async () => {
+    const layer = stack();
+    render(layer([], 3));
+    await flushPhotos();
+    expect(loader.mock.calls).toEqual([["/3.jpg"], ["/2.jpg"], ["/1.jpg"]]);
+  });
+
+  it("reveals focused photos when the selection changes", async () => {
+    const { p, image } = setupPhoto();
+    const ap = fakeAddPlantProps();
+    ap.getConfigValue = key => key == "show_images";
+    const layer = (shownImages: number[]) =>
+      <ImageTexture {...p} addPlantProps={{ ...ap, designer: {
+        ...ap.designer, hideUnShownImages: true, shownImages,
+      } }} />;
+    const { rerender } = render(layer([]));
+    await flushPhotos();
+    expect(loader).not.toHaveBeenCalled();
+    rerender(layer([image.body.id || 0]));
+    await flushPhotos();
+    expect(screen.getByText("image")).toBeInTheDocument();
+  });
+
   it("reuses sampled levels across filters and frees deleted photos", async () => {
     const { p, gl } = setupPhoto();
     p.config.cropImages = false;
@@ -202,6 +243,8 @@ describe("<ImageTexture />", () => {
   it("skips a pending upload when a photo leaves the garden", async () => {
     const { p, gl } = setupPhoto();
     const { rerender } = render(<ImageTexture {...p} />);
+    await Promise.resolve();
+    expect(loader).toHaveBeenCalledTimes(1);
     rerender(<ImageTexture {...p} images={[]} />);
     await flushPhotos();
     expect(gl.initTexture).not.toHaveBeenCalled();
