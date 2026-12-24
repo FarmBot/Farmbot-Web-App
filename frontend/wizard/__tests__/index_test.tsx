@@ -132,7 +132,10 @@ describe("<SetupWizard />", () => {
       .filter(slug => slug != WizardStepSlug.toolsTour));
     const { rerender } = render(<SetupWizard {...p} />);
     const yes = screen.getByText("yes");
-    await act(async () => { fireEvent.click(yes); });
+    await act(() => {
+      fireEvent.click(yes);
+      return Promise.resolve();
+    });
     expect(addOrUpdateWizardStepResultSpy).toHaveBeenCalledWith(
       p.wizardStepResults,
       { answer: true, outcome: undefined, slug: WizardStepSlug.toolsTour });

@@ -104,6 +104,8 @@ describe("<FBSelect />", () => {
     const instance = new FBSelect(p);
 
     expect(instance.shouldComponentUpdate(p)).toBeFalsy();
+    expect(instance.shouldComponentUpdate({ ...p, onChange: jest.fn() }))
+      .toBeFalsy();
     expect(instance.shouldComponentUpdate({ ...p, itemListFilter: jest.fn() }))
       .toBeTruthy();
   });
