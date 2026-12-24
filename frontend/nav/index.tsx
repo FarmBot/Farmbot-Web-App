@@ -1,10 +1,10 @@
 import React from "react";
-import { connect } from "react-redux";
+import { connect, shallowEqual, useSelector } from "react-redux";
 import { NavBarProps, NavBarState } from "./interfaces";
 import { EStopButton } from "./e_stop_btn";
 import { Popover } from "../ui";
 import { updatePageInfo, validFbosConfig, validFwConfig } from "../util";
-import { validBotLocationData } from "../util/location";
+import { equalExceptBotProgress, validBotLocationData } from "../util/location";
 import { NavLinks } from "./nav_links";
 import { demoAccountLog, TickerList } from "./ticker_list";
 import { MobileMenu } from "./mobile_menu";
@@ -18,6 +18,10 @@ import { maybeSetTimezone } from "../devices/timezones/guess_timezone";
 import { BooleanSetting } from "../session_keys";
 import { ReadOnlyIcon } from "../read_only_mode";
 import { forceOnline, isBotOnlineFromState } from "../devices/must_be_online";
+import { isDemoUser, saveDemoMachine } from "../demo/machine_state";
+import {
+  demoMovementActive, getDemoMovementPosition,
+} from "../demo/lua_runner/movement";
 import { setupProgressString } from "../wizard/data";
 import { lastSeenNumber } from "../settings/fbos_settings/last_seen_row";
 import { Path } from "../internal_urls";
@@ -26,7 +30,8 @@ import {
 } from "../farm_designer/map/layers/farmbot/bot_position_label";
 import { jobNameLookup, JobsAndLogs, sortJobs } from "../devices/jobs";
 import { round, uniq } from "lodash";
-import { ControlsPanel } from "../controls/controls";
+import { ControlsPanel, ControlsPanelProps } from "../controls/controls";
+import { getImageJobs } from "../photos/state_to_props";
 import { Actions } from "../constants";
 import { PopupsState, Everything, TimeSettings } from "../interfaces";
 import { Panel, setPanelOpen, TAB_ICON } from "../farm_designer/panel_header";
@@ -106,13 +111,15 @@ const cachedPeripherals =
 const cachedSequences =
   createCachedSelector((index: ResourceIndex) => selectAllSequences(index));
 
-const cachedBotWithoutConnectivity = (() => {
+const cachedNavBot = (() => {
   let lastBot: BotState | undefined = undefined;
   let lastResult: BotState | undefined = undefined;
   // eslint-disable-next-line complexity
   return (bot: BotState): BotState => {
     if (lastBot
       && lastResult
+      && bot.connectivity.uptime["bot.mqtt"]?.state
+      === lastBot.connectivity.uptime["bot.mqtt"]?.state
       && bot.statusStash === lastBot.statusStash
       && bot.stepSize === lastBot.stepSize
       && bot.osUpdateVersion === lastBot.osUpdateVersion
@@ -134,6 +141,38 @@ const cachedBotWithoutConnectivity = (() => {
     return bot;
   };
 })();
+
+// Only panel links, grid cancellation and time travel read designer state.
+// Keep inventory hovers local to the list and garden.
+const sameNavResources = (next: Everything, prev: Everything) => {
+  const { index, loaded, consumers } = next.resources;
+  const before = prev.resources;
+  const designer = consumers.farm_designer;
+  const previous = before.consumers.farm_designer;
+  return designer !== previous &&
+    index === before.index && loaded === before.loaded &&
+    designer.panelOpen === previous.panelOpen &&
+    designer.gridPlanting === previous.gridPlanting &&
+    designer.threeDTime === previous.threeDTime &&
+    shallowEqual({ ...consumers, farm_designer: previous }, before.consumers) &&
+    shallowEqual({ ...next, resources: before }, prev);
+};
+
+// The jobs table needs all jobs. Move controls only show photo uploads.
+const samePanelJobs = (next: Everything, prev: Everything) => {
+  const { popups } = next.app;
+  const jobs = next.bot.hardware.jobs;
+  const previous = prev.bot.hardware.jobs;
+  return jobs === previous || (!popups.jobs && (!popups.controls ||
+    shallowEqual(getImageJobs(jobs), getImageJobs(previous))));
+};
+
+// The live readouts and controls subscribe to coordinates and progress directly.
+export const navStateEqual = (next: Everything, prev: Everything) =>
+  next === prev || sameNavResources(next, prev) ||
+  (equalExceptBotProgress(next, prev) && samePanelJobs(next, prev));
+
+const navOptions = { areStatesEqual: navStateEqual };
 
 interface TickerListPropsFromState {
   dispatch: Function;
@@ -161,7 +200,9 @@ const mapTickerListStateToProps =
     };
   };
 
-const ConnectedTickerList = connect(mapTickerListStateToProps)(TickerList);
+const ConnectedTickerList =
+  connect(mapTickerListStateToProps, undefined, undefined, navOptions)(
+    TickerList);
 
 interface ConnectionStatusProps {
   bot: BotState;
@@ -250,7 +291,8 @@ const ConnectionStatus = (props: ConnectionStatusProps) => {
 };
 
 const ConnectedConnectionStatus =
-  connect(mapConnectionStatusStateToProps)(ConnectionStatus);
+  connect(mapConnectionStatusStateToProps, undefined, undefined, navOptions)(
+    ConnectionStatus);
 
 export function mapStateToProps(props: Everything): NavBarProps {
   const { resources } = props;
@@ -260,7 +302,7 @@ export function mapStateToProps(props: Everything): NavBarProps {
   const alerts = cachedAlerts(resources);
   return {
     logs: cachedLogs(index),
-    bot: cachedBotWithoutConnectivity(props.bot),
+    bot: cachedNavBot(props.bot),
     user: cachedUser(index),
     dispatch: props.dispatch,
     timeSettings: cachedTimeSettings(index),
@@ -288,21 +330,82 @@ export function mapStateToProps(props: Everything): NavBarProps {
   };
 }
 
-export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>> {
+const LiveCoordinates = ({ demoDevice }: {
+  demoDevice?: NavBarProps["device"]["body"];
+}) => {
+  const location = useSelector((s: Everything) => s.bot.hardware.location_data);
+  const busy = useSelector((s: Everything) =>
+    s.bot.hardware.informational_settings.busy);
+  const movement = useSelector((state: Everything) => state.app.movement);
+  const current = validBotLocationData(location).position;
+  const { x, y, z } = current;
+  const id = demoDevice?.id;
+  const mounted_tool_id = demoDevice?.mounted_tool_id;
+  React.useEffect(() => {
+    if (id && !busy) { saveDemoMachine({ id, mounted_tool_id }, { x, y, z }); }
+  }, [id, mounted_tool_id, busy, x, y, z]);
+  React.useEffect(() => {
+    if (!id) { return; }
+    // A refresh mid-move should use the latest rendered frame.
+    const saveMovement = () => {
+      const position = demoMovementActive() && getDemoMovementPosition();
+      if (position) { saveDemoMachine({ id, mounted_tool_id }, position); }
+    };
+    const onVisibilityChange = () => document.hidden && saveMovement();
+    window.addEventListener("pagehide", saveMovement);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", saveMovement);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [id, mounted_tool_id]);
+  const remaining = movementPercentRemaining(current, movement);
+  return <>
+    <p>{botPositionLabel(current, { rounded: true })}</p>
+    {!!remaining && busy &&
+      <div className={"movement-progress"} style={{ width: `${remaining}%` }} />}
+  </>;
+};
+
+const LiveControls = (props: ControlsPanelProps) => {
+  const location_data = useSelector((s: Everything) => s.bot.hardware.location_data);
+  const bot = {
+    ...props.bot, hardware: { ...props.bot.hardware, location_data },
+  };
+  return <ControlsPanel {...props} bot={bot} />;
+};
+
+const LiveJobProgress = () => {
+  const jobs = useSelector((state: Everything) => state.bot.hardware.jobs);
+  const sortedJobs = sortJobs(jobs).active;
+  const jobActive = sortedJobs.length > 0;
+  const job = jobActive ? sortedJobs[0] : undefined;
+  const isPercent = job?.unit == "percent";
+  const percent = isPercent ? round(job.percent, 1) : "";
+  const activeText = !isMobile() ? jobNameLookup(job) : "";
+  const inactiveText = !isMobile() ? t("Idle") : t("jobs");
+  const jobProgress = isPercent ? `${percent}%` : "";
+  return <>
+    <i className={"fa fa-history"} />
+    {!isMobile() &&
+      <div className={"nav-job-info"}>
+        <p className={"title"}>{jobActive ? activeText : inactiveText}</p>
+        {jobActive &&
+          <p className={"jobs-button-progress-text"}>{jobProgress}</p>}
+      </div>}
+    {jobActive && <div className={"jobs-button-progress-bar"}
+      style={{ width: jobProgress }} />}
+  </>;
+};
+
+export class RawNavBar extends React.Component<NavBarProps, NavBarState> {
   state: NavBarState = {
     mobileMenuOpen: false,
-    documentTitle: "",
   };
 
   componentDidMount = () => {
     const { device } = this.props;
     device && maybeSetTimezone(this.props.dispatch, device);
-  };
-
-  componentDidUpdate = () => {
-    if (this.state.documentTitle != document.title) {
-      this.setState({ documentTitle: document.title });
-    }
   };
 
   static contextType = NavigationContext;
@@ -318,8 +421,11 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   toggleMobileMenu = () =>
     this.setState({ mobileMenuOpen: !this.state.mobileMenuOpen });
 
-  closeMobileMenu = () =>
-    this.setState({ mobileMenuOpen: false });
+  closeMobileMenu = () => {
+    if (this.state.mobileMenuOpen) {
+      this.setState({ mobileMenuOpen: false });
+    }
+  };
 
   ReadOnlyStatus = () =>
     <ReadOnlyIcon locked={!!this.props.getConfigValue(
@@ -354,9 +460,6 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   Coordinates = () => {
     const { hardware } = this.props.bot;
     const isOpen = this.props.appState.popups.controls;
-    const current = validBotLocationData(hardware.location_data).position;
-    const movementState = this.props.appState.movement;
-    const remaining = movementPercentRemaining(current, movementState);
     return <div className={"nav-popup-button-wrapper"}>
       <Popover position={Position.BOTTOM_RIGHT}
         portalClassName={"nav-popover-portal controls-popover-portal"}
@@ -371,16 +474,11 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
           <img
             src={TAB_ICON[Panel.Controls]}
             alt={t("controls icon")} />
-          <p>
-            {botPositionLabel(validBotLocationData(hardware.location_data)
-              .position, { rounded: true })}
-          </p>
-          {remaining && !isNaN(remaining) && hardware.informational_settings.busy
-            ? <div className={"movement-progress"}
-              style={{ width: `${remaining}%` }} />
-            : <></>}
+          <LiveCoordinates demoDevice={isDemoUser(this.props.user?.body.email)
+            ? this.props.device.body
+            : undefined} />
         </button>}
-        content={<ControlsPanel
+        content={<LiveControls
           dispatch={this.props.dispatch}
           appState={this.props.appState}
           bot={this.props.bot}
@@ -424,14 +522,6 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   };
 
   JobsButton = () => {
-    const sortedJobs = sortJobs(this.props.bot.hardware.jobs).active;
-    const jobActive = sortedJobs.length > 0;
-    const job = jobActive ? sortedJobs[0] : undefined;
-    const isPercent = job?.unit == "percent";
-    const percent = isPercent ? round(job.percent, 1) : "";
-    const activeText = !isMobile() ? jobNameLookup(job) : "";
-    const inactiveText = !isMobile() ? t("Idle") : t("jobs");
-    const jobProgress = isPercent ? `${percent}%` : "";
     const isOpen = this.props.appState.popups.jobs;
     return <div className={"nav-popup-button-wrapper"}>
       <Popover position={Position.BOTTOM_RIGHT}
@@ -443,15 +533,7 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
           className={`jobs-button ${isOpen ? "hover" : ""}`}
           onClick={this.togglePopup("jobs")}
           aria-expanded={isOpen}>
-          <i className={"fa fa-history"} />
-          {!isMobile() &&
-            <div className={"nav-job-info"}>
-              <p className={"title"}>{jobActive ? activeText : inactiveText}</p>
-              {jobActive &&
-                <p className={"jobs-button-progress-text"}>{jobProgress}</p>}
-            </div>}
-          {jobActive && <div className={"jobs-button-progress-bar"}
-            style={{ width: jobProgress }} />}
+          <LiveJobProgress />
         </button>}
         content={<JobsAndLogs
           dispatch={this.props.dispatch}
@@ -552,4 +634,6 @@ export class RawNavBar extends React.Component<NavBarProps, Partial<NavBarState>
   }
 }
 
-export const NavBar = connect(mapStateToProps)(RawNavBar);
+export const NavBar =
+  connect(mapStateToProps, undefined, undefined, navOptions)(
+    RawNavBar);

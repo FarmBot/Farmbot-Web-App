@@ -3,16 +3,14 @@ import { kitVersionFromFirmware } from "../three_d_garden/bot/bot_versions";
 import { ThreeDGarden } from "../three_d_garden";
 import {
   cameraOperationDurationMs, CameraOperation, Config, INITIAL,
-  INITIAL_POSITION,
 } from "../three_d_garden/config";
 import { AxisNumberProperty, TaggedPlant } from "./map/interfaces";
-import { BotPosition, BotState, UserEnv } from "../devices/interfaces";
+import { BotState, UserEnv } from "../devices/interfaces";
 import {
   McuParams, TaggedCurve, TaggedFarmwareEnv, TaggedGenericPointer,
   TaggedImage, TaggedLog, TaggedPoint,
   TaggedPointGroup, TaggedSensor, TaggedSensorReading, TaggedTool,
   TaggedDevice, TaggedFbosConfig, TaggedSequence, TaggedWeedPointer,
-  TaggedPeripheral,
   TaggedSceneObject,
 } from "farmbot";
 import {
@@ -20,6 +18,7 @@ import {
 } from "./interfaces";
 import { GetWebAppConfigValue } from "../config_storage/actions";
 import { BooleanSetting, NumericSetting } from "../session_keys";
+import { IMAGE_LAYER_CONFIG_KEYS } from "../photos/photo_filter_settings/util";
 import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
 import { calcSunCoordinate, ThreeDGardenPlant } from "../three_d_garden/garden";
 import { findCropIcon, findCropMetadata } from "../crops/metadata";
@@ -70,18 +69,15 @@ export interface ThreeDGardenMapProps {
   timeSettings?: TimeSettings;
   botOnline?: boolean;
   arduinoBusy?: boolean;
-  currentBotLocation?: BotPosition;
   movementState?: MovementState;
   defaultAxes?: string;
   noUTM?: boolean;
   deviceAccount?: TaggedDevice;
-  bot?: BotState;
-  botPosition: BotPosition;
+  bot: BotState;
   toolSlots?: SlotWithTool[];
   mountedToolId: number | undefined;
   mountedToolType: ToolType | undefined;
   peripheralValues: PeripheralValues;
-  peripherals: TaggedPeripheral[];
   device: DeviceAccountSettings;
   allPoints: TaggedPoint[];
   groups: TaggedPointGroup[];
@@ -139,31 +135,14 @@ export const latestCameraOperation = (
 };
 
 interface ThreeDGardenMapSceneProps extends
-  Omit<ThreeDGardenMapProps, "designer"> {
+  Omit<ThreeDGardenMapProps, "designer" | "resources"> {
+  savingGrids: ResourceIndex["savingGrids"];
   designer: ThreeDDesignerState;
   panelCameraStore: PanelCameraStore;
 }
 
-const createLiveBotPosition = (initial: BotPosition) => {
-  let current = initial;
-  return {
-    value: {
-      get x() { return current.x; },
-      get y() { return current.y; },
-      get z() { return current.z; },
-    } as BotPosition,
-    update: (next: BotPosition) => { current = next; },
-  };
-};
-
 const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
   usePerfRenderCount("ThreeDGardenMap");
-  const [botPositionStore] = React.useState(
-    () => createLiveBotPosition(props.botPosition),
-  );
-  React.useLayoutEffect(() => {
-    botPositionStore.update(props.botPosition);
-  }, [botPositionStore, props.botPosition]);
   React.useEffect(() => {
     perfMark("three_d_map_mounted");
   }, []);
@@ -315,7 +294,7 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     () => latestCameraOperation(props.logs),
     [props.logs]);
   const cameraOperationDuration = cameraOperationDurationMs(
-    props.bot?.hardware.informational_settings.target,
+    props.bot.hardware.informational_settings.target,
     cameraOperation.type,
     forceOnline(),
   );
@@ -533,28 +512,26 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     sceneObjects,
   ]);
 
-  const position = React.useMemo(() => {
-    const nextPosition = { ...INITIAL_POSITION };
-    nextPosition.x = props.botPosition.x || 0;
-    nextPosition.y = props.botPosition.y || 0;
-    nextPosition.z = props.botPosition.z || 0;
-    if (mirrorY) { nextPosition.y = stableGridSize.y - nextPosition.y; }
-    if (mirrorX) { nextPosition.x = stableGridSize.x - nextPosition.x; }
-    return nextPosition;
-  }, [
-    mirrorX,
-    mirrorY,
-    props.botPosition.x,
-    props.botPosition.y,
-    props.botPosition.z,
-    stableGridSize.x,
-    stableGridSize.y,
-  ]);
-  const threeDPlants = React.useMemo(() =>
-    convertPlantResources(props.plants), [props.plants]);
+  const { savingGrids } = props;
+  const { openedSavedGarden } = props.designer;
+  const pending = React.useMemo(() =>
+    Object.values(savingGrids || {}).flat(), [savingGrids]);
+  const threeDPlants = React.useMemo(() => {
+    const additions = pending.filter((item): item is TaggedPlant =>
+      item.kind == "PlantTemplate"
+        ? item.body.saved_garden_id == openedSavedGarden
+        : !openedSavedGarden && item.body.pointer_type == "Plant");
+    return convertPlantResources(additions.length
+      ? props.plants.concat(additions)
+      : props.plants);
+  }, [props.plants, pending, openedSavedGarden]);
+  const mapPoints = React.useMemo(() => {
+    const additions = pending.filter((item): item is TaggedGenericPointer =>
+      item.kind == "Point" && item.body.pointer_type == "GenericPointer");
+    return additions.length ? props.mapPoints.concat(additions) : props.mapPoints;
+  }, [props.mapPoints, pending]);
   const addPlantProps = React.useMemo(() => ({
     gridSize: stableGridSize,
-    botPosition: botPositionStore.value,
     dispatch: props.dispatch,
     getConfigValue: props.getWebAppConfigValue,
     curves: props.curves,
@@ -565,19 +542,17 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     props.designer,
     props.dispatch,
     props.getWebAppConfigValue,
-    botPositionStore.value,
     stableGridSize,
     topDownAtStart,
   ]);
 
   return <ThreeDGarden
+    bot={props.bot}
     config={config}
-    resources={props.resources}
-    configPosition={position}
     panelCameraStore={props.panelCameraStore}
     threeDPlants={threeDPlants}
     plants={props.plants}
-    mapPoints={props.mapPoints}
+    mapPoints={mapPoints}
     weeds={props.weeds}
     toolSlots={props.toolSlots}
     tools={props.tools}
@@ -586,12 +561,10 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     timeSettings={props.timeSettings}
     botOnline={props.botOnline}
     arduinoBusy={props.arduinoBusy}
-    currentBotLocation={props.currentBotLocation}
     movementState={props.movementState}
     defaultAxes={props.defaultAxes}
     noUTM={props.noUTM}
     deviceAccount={props.deviceAccount}
-    bot={props.bot}
     firmwareSettings={props.firmwareSettings}
     encoderVisibility={encoderVisibility}
     mountedToolId={props.mountedToolId}
@@ -601,7 +574,6 @@ const ThreeDGardenMapSceneBase = (props: ThreeDGardenMapSceneProps) => {
     images={props.images}
     sensorReadings={props.sensorReadings}
     sensors={props.sensors}
-    peripherals={props.peripherals}
     peripheralValues={props.peripheralValues}
     env={props.env}
     set3DConfigValue={set3DConfigValue}
@@ -613,22 +585,94 @@ const ThreeDGardenMapScene = React.memo(ThreeDGardenMapSceneBase);
 
 ThreeDGardenMapScene.displayName = "ThreeDGardenMapScene";
 
-const threeDDesignerState = (
-  designer: DesignerState,
-): ThreeDDesignerState => {
-  const result: Partial<DesignerState> = { ...designer };
-  delete result.panelOpen;
-  return result as ThreeDDesignerState;
+const hoverNeedsPointModel = ({
+  designer, getWebAppConfigValue: getValue, mapPoints,
+}: ThreeDGardenMapProps) => {
+  if (!designer.hoveredPoint) { return false; }
+  const point = mapPoints.find(p => p.uuid == designer.hoveredPoint);
+  if (!point) { return !getValue(BooleanSetting.show_weeds); }
+  const { gridId } = point.body.meta;
+  return !getValue(BooleanSetting.show_points)
+    || (soilHeightPoint(point) && designer.soilHeightLabels === false)
+    || !!(gridId && designer.gridIds?.includes(gridId));
+};
+
+const threeDDesignerState = (props: ThreeDGardenMapProps): ThreeDDesignerState => {
+  const { panelOpen: _panelOpen, ...result } = props.designer;
+  // Scene objects also use the full hover priority to reveal hidden models.
+  if (result.hoveredSceneObject) { return result; }
+  // DesignerSelection handles row hover. Hidden layers also need the hovered
+  // resource here to reveal its model while the pointer is over its row.
+  result.hoveredToolSlot = undefined;
+  result.hoveredPlantListItem = undefined;
+  if (props.getWebAppConfigValue(BooleanSetting.show_plants)) {
+    result.hoveredPlant = { plantUUID: undefined };
+  }
+  if (!hoverNeedsPointModel(props)) { result.hoveredPoint = undefined; }
+  return result;
+};
+
+// DesignerSection reads live dimensions without rerendering the whole garden.
+const sameSceneDesigner = (
+  previous: ThreeDDesignerState,
+  next: ThreeDDesignerState,
+) => {
+  const { threeDSectionCenter, threeDSectionWidth } = next;
+  return isEqual({ ...previous, threeDSectionCenter, threeDSectionWidth }, next);
+};
+
+// The scene and its layers only use these web app preferences.
+const SCENE_SETTINGS = [
+  BooleanSetting.display_trail,
+  BooleanSetting.display_map_missed_steps,
+  BooleanSetting.disable_animations,
+  BooleanSetting.show_camera_view_area,
+  BooleanSetting.show_uncropped_camera_view_area,
+  BooleanSetting.raw_encoders,
+  BooleanSetting.scaled_encoders,
+  BooleanSetting.top_down_view,
+  BooleanSetting.show_scene_objects,
+  BooleanSetting.show_controls_overlay,
+  NumericSetting.viewpoint_heading,
+  BooleanSetting.show_plants,
+  BooleanSetting.show_farmbot,
+  BooleanSetting.show_points,
+  BooleanSetting.show_weeds,
+  BooleanSetting.show_spread,
+  BooleanSetting.show_moisture_interpolation_map,
+  BooleanSetting.show_sensor_readings,
+  BooleanSetting.show_zones,
+  BooleanSetting.enable_3d_electronics_box_top,
+  ...IMAGE_LAYER_CONFIG_KEYS,
+  NumericSetting.default_plant_depth,
+] as const;
+
+const sameSceneProp = (
+  key: keyof ThreeDGardenMapSceneProps,
+  previous: ThreeDGardenMapSceneProps,
+  next: ThreeDGardenMapSceneProps,
+) => {
+  if (key == "designer") {
+    return sameSceneDesigner(previous.designer, next.designer);
+  }
+  if (key == "getWebAppConfigValue") {
+    return SCENE_SETTINGS.every(field =>
+      previous[key](field) === next[key](field));
+  }
+  return isEqual(previous[key], next[key]);
 };
 
 const reconcileSceneProps = (
   previous: ThreeDGardenMapSceneProps,
+  previousInput: ThreeDGardenMapSceneProps,
   next: ThreeDGardenMapSceneProps,
 ) => {
   const keys = Object.keys(next) as (keyof ThreeDGardenMapSceneProps)[];
   let changed = keys.length != Object.keys(previous).length;
   const entries = keys.map(key => {
-    if (isEqual(previous[key], next[key])) {
+    // A resource refresh can supply equivalent copies. Compare each new
+    // reference once, then reuse the scene's stable value during motion.
+    if (previousInput[key] === next[key] || sameSceneProp(key, previous, next)) {
       return [key, previous[key]];
     }
     perfCount(`change.ThreeDGardenMap.${key}`);
@@ -643,10 +687,12 @@ const reconcileSceneProps = (
 const useStableSceneProps = (
   value: ThreeDGardenMapSceneProps,
 ) => {
-  const [stableValue, setStableValue] = React.useState(value);
-  const reconciled = reconcileSceneProps(stableValue, value);
-  if (reconciled != stableValue) {
-    setStableValue(reconciled);
+  const [{ stable, input }, setProps] = React.useState({
+    stable: value, input: value,
+  });
+  const reconciled = reconcileSceneProps(stable, input, value);
+  if (reconciled != stable) {
+    setProps({ stable: reconciled, input: value });
   }
   return reconciled;
 };
@@ -670,9 +716,21 @@ export const ThreeDGardenMap = (props: ThreeDGardenMapProps) => {
     designer.panelOpen,
     dispatch,
   ]);
+  const { resources, sensors, sensorReadings, ...scene } = props;
+  // The moisture surface only uses sensors with readings on the same pin.
+  const moistureSensors = React.useMemo(() => sensors.filter(sensor =>
+    sensor.body.type == "soil_moisture" &&
+    sensorReadings.some(reading => reading.body.pin === sensor.body.pin)),
+  [sensors, sensorReadings]);
   const sceneProps = useStableSceneProps({
-    ...props,
-    designer: threeDDesignerState(props.designer),
+    ...scene,
+    sensors: moistureSensors,
+    sensorReadings,
+    // Inactive lights still need their shaders warmed up.
+    peripheralValues: scene.peripheralValues.filter(p =>
+      p.value || p.type == "lighting"),
+    savingGrids: resources.savingGrids,
+    designer: threeDDesignerState(props),
     panelCameraStore,
   });
   return <ThreeDGardenMapScene {...sceneProps} />;

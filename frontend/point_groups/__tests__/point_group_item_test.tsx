@@ -64,6 +64,18 @@ describe("<PointGroupItem/>", () => {
       .toContain("/crops/icons/strawberry.avif");
   });
 
+  it("highlights the current group member and follows changes of plant", () => {
+    const props = fakeProps();
+    const { container, rerender } = render(<PointGroupItem {...props} />);
+    const icon = () => container.querySelector("img")!;
+    expect(icon().style.background).toEqual("lightgray");
+    const point = fakePlant();
+    rerender(<PointGroupItem {...props} point={point} hovered={false} />);
+    expect(icon().style.background).not.toContain("lightgray");
+    fireEvent.mouseEnter(icon());
+    expect(setHoveredPlantSpy).toHaveBeenCalledWith(point.uuid);
+  });
+
   it("displays default plant template icon", () => {
     const p = fakeProps();
     p.point = fakePlantTemplate();

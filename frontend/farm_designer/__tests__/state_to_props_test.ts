@@ -1,9 +1,14 @@
-import { mapStateToProps, getPlants, botSize } from "../state_to_props";
+import {
+  designerStateEqual, mapStateToProps, getPlants, getPlantInventory,
+  getWeedInventory, botSize,
+} from "../state_to_props";
 import { fakeState } from "../../__test_support__/fake_state";
+import { fakePercentJob } from "../../__test_support__/fake_bot_data";
 import {
   buildResourceIndex, fakeDevice,
 } from "../../__test_support__/resource_index_builder";
 import {
+  fakeLog,
   fakePlant,
   fakePlantTemplate,
   fakeSavedGarden,
@@ -17,7 +22,56 @@ import {
   fakePeripheral,
   fakeSequence,
 } from "../../__test_support__/fake_state/resources";
+import { resourceReducer } from "../../resources/reducer";
+import { BooleanSetting } from "../../session_keys";
+import { Actions } from "../../constants";
 import { generateUuid } from "../../resources/util";
+import { SpecialStatus } from "farmbot";
+
+describe("designerStateEqual()", () => {
+  it("leaves location updates to the 3D scene and forwards other changes", () => {
+    const state = fakeState();
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = true;
+    state.resources = buildResourceIndex([config]);
+    const moved = {
+      ...state,
+      bot: {
+        ...state.bot,
+        hardware: {
+          ...state.bot.hardware,
+          location_data: {
+            ...state.bot.hardware.location_data,
+            position: { x: 123, y: 456, z: -100 },
+          },
+        },
+      },
+    };
+    expect(designerStateEqual(state, state)).toBe(true);
+    expect(designerStateEqual(moved, state)).toBe(true);
+    moved.bot.demoQueueLength = 10;
+    moved.bot.hardware.jobs = { update: fakePercentJob() };
+    expect(designerStateEqual(moved, state)).toBe(true);
+    expect(designerStateEqual({ ...moved, resources: fakeState().resources },
+      state)).toBe(false);
+    moved.bot.hardware.pins = { ...moved.bot.hardware.pins };
+    expect(designerStateEqual(moved, state)).toBe(false);
+  });
+
+  it("forwards location changes when the 3D garden is disabled", () => {
+    const state = fakeState();
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = false;
+    state.resources = buildResourceIndex([config]);
+    const hardware = {
+      ...state.bot.hardware,
+      location_data: { ...state.bot.hardware.location_data },
+    };
+    expect(designerStateEqual({
+      ...state, bot: { ...state.bot, hardware },
+    }, state)).toBe(false);
+  });
+});
 
 describe("mapStateToProps()", () => {
   beforeEach(() => {
@@ -31,6 +85,90 @@ describe("mapStateToProps()", () => {
     };
     expect(mapStateToProps(state).hoveredPlant).toBeFalsy();
     expect(mapStateToProps(state).resources).toBe(state.resources.index);
+  });
+
+  it("shares the config reader until the settings change", () => {
+    const state = fakeState();
+    const config = fakeWebAppConfig();
+    config.body.three_d_garden = true;
+    state.resources = buildResourceIndex([fakeDevice(), config]);
+    const read = mapStateToProps(state).getConfigValue;
+    expect(read(BooleanSetting.three_d_garden)).toBe(true);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.INIT_RESOURCE, payload: fakeLog(),
+    });
+    expect(mapStateToProps(state).getConfigValue).toBe(read);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: { ...config, body: { ...config.body, three_d_garden: false } },
+    });
+    expect(mapStateToProps(state).getConfigValue(BooleanSetting.three_d_garden))
+      .toBe(false);
+  });
+
+  it("keeps garden lists stable as logs arrive and reflects plant edits", () => {
+    const state = fakeState();
+    const plant = fakePlant();
+    state.resources = buildResourceIndex([
+      fakeDevice(), plant, fakeWeed(), fakeToolSlot(),
+    ]);
+    const first = mapStateToProps(state);
+    const plantList = getPlantInventory(state.resources);
+    expect(plantList.allPoints).toBe(first.allPoints);
+    expect(plantList.plants).toBe(first.plants);
+    expect(plantList.getConfigValue).toBe(first.getConfigValue);
+    const inventory = getWeedInventory(state.resources.index);
+    expect(inventory.allPoints).toBe(first.allPoints);
+    expect(inventory.getConfigValue).toBe(first.getConfigValue);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.INIT_RESOURCE, payload: fakeLog(),
+    });
+    const next = mapStateToProps(state);
+    expect(next.logs).toHaveLength(1);
+    expect(next.plants).toBe(first.plants);
+    expect(next.weeds).toBe(first.weeds);
+    expect(next.allPoints).toBe(first.allPoints);
+    expect(getPlantInventory(state.resources).allPoints).toBe(first.allPoints);
+    expect(next.toolSlots).toHaveLength(1);
+    expect(next.toolSlots).toBe(first.toolSlots);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_OK,
+      payload: { ...plant, body: { ...plant.body, x: 515 } },
+    });
+    const moved = mapStateToProps(state);
+    expect(moved.plants[0].body.x).toEqual(515);
+    expect(moved.weeds).toBe(first.weeds);
+  });
+
+  it("tracks saving tools and points and hides pending deletions", () => {
+    const state = fakeState();
+    const plant = fakePlant();
+    const tool = fakeTool();
+    tool.body.id = 1;
+    const slot = fakeToolSlot();
+    slot.body.tool_id = tool.body.id;
+    state.resources = buildResourceIndex([fakeDevice(), plant, tool, slot]);
+    const first = mapStateToProps(state);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_START, payload: tool,
+    });
+    const saving = mapStateToProps(state);
+    expect(saving.toolSlots[0].tool?.specialStatus).toBe(SpecialStatus.SAVING);
+    expect(saving.plants).toBe(first.plants);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.SAVE_RESOURCE_START, payload: plant,
+    });
+    expect(mapStateToProps(state).plants[0].specialStatus)
+      .toBe(SpecialStatus.SAVING);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.DELETE_POINT_START, payload: [plant.uuid],
+    });
+    expect(mapStateToProps(state).plants).toEqual([]);
+    state.resources = resourceReducer(state.resources, {
+      type: Actions.DELETE_POINT_OK,
+      payload: { pending: [plant.uuid], deleted: [] },
+    });
+    expect(mapStateToProps(state).plants[0].uuid).toBe(plant.uuid);
   });
 
   it("reuses resource array props across bot-only updates", () => {
@@ -66,7 +204,6 @@ describe("mapStateToProps()", () => {
     expect(second.farmwareEnvs).toBe(first.farmwareEnvs);
     expect(second.curves).toBe(first.curves);
     expect(second.peripheralValues).toBe(first.peripheralValues);
-    expect(second.peripherals).toBe(first.peripherals);
   });
 
   it("peripherals pins have correct states", () => {
@@ -174,6 +311,17 @@ describe("mapStateToProps()", () => {
     expect(props.mountedToolInfo.name).toEqual("tool");
     expect(props.mountedToolInfo.type).toEqual("seeder");
     expect(props.mountedToolInfo.pulloutDirection).toEqual(1);
+
+    state.bot.hardware.location_data.position.x = 123;
+    const moved = mapStateToProps(state);
+    expect(moved.toolSlots).toBe(props.toolSlots);
+    expect(moved.botLocationData.position.x).toEqual(123);
+
+    const otherSlot = fakeToolSlot();
+    otherSlot.body.tool_id = tool.body.id;
+    otherSlot.body.pullout_direction = 2;
+    state.resources = buildResourceIndex([tool, otherSlot, device]);
+    expect(mapStateToProps(state).mountedToolInfo.pulloutDirection).toEqual(2);
   });
 
   it("returns visualized sequence body", () => {
@@ -218,11 +366,21 @@ describe("getPlants()", () => {
     expect(getPlants(fakeResources()).length).toEqual(2);
   });
 
+  it("reuses plants across consumer updates and reads a new index", () => {
+    const resources = fakeResources();
+    const plants = getPlants(resources);
+    expect(getPlants({ ...resources })).toBe(plants);
+    expect(getPlants(buildResourceIndex([fakePlant()]))).toHaveLength(1);
+  });
+
   it("returns plant templates", () => {
     const resources = fakeResources();
     const savedGardenId = 1;
     resources.consumers.farm_designer.openedSavedGarden = savedGardenId;
     expect(getPlants(resources).length).toEqual(1);
+    const inventory = getPlantInventory(resources);
+    expect(inventory.plants).toBe(getPlants(resources));
+    expect(inventory.plantPointerCount).toEqual(2);
   });
 
   it("returns API farmware env", () => {

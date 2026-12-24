@@ -179,11 +179,14 @@ export class ImageFilterMenu
     return Math.max(Math.round(this.imageAgeInfo.toOldest / 5), 1);
   }
 
-  getImageOffset = (image: TaggedImage) =>
-    this.imageAgeInfo.toOldest -
-    Math.abs(moment.utc(formatDateField(image.body.created_at,
-      this.props.timeSettings))
-      .diff(moment.utc(this.imageAgeInfo.newestDate), "days"));
+  get imageOffset() {
+    const { newestDate, toOldest } = this.imageAgeInfo;
+    const midnight = moment.utc(newestDate)
+      .utcOffset(this.props.timeSettings.utcOffset, true).valueOf();
+    const day = 24 * 60 * 60 * 1000;
+    return (image: TaggedImage) => toOldest - Math.abs(
+      Math.floor((Date.parse(image.body.created_at) - midnight) / day));
+  }
 
   render() {
     const { beginDate, beginTime, endDate, endTime } = this.state;
@@ -269,7 +272,7 @@ export class ImageFilterMenu
           onRelease={this.sliderChange}
           labelRenderer={this.renderLabel}
           items={this.props.images}
-          itemValue={this.getImageOffset} />}
+          itemValue={this.imageOffset} />}
     </div>;
   }
 }

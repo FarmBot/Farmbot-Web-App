@@ -852,6 +852,7 @@ export interface SlotDropdownRowsProps {
 
 export const SlotDropdownRows = (props: SlotDropdownRowsProps) => {
   const slots = selectAllToolSlotPointers(props.resources);
+  const toolInSlot = isActive(slots);
   const tools = selectAllTools(props.resources);
   return <div className={"slot-coordinates grid"}>
     {props.indexValues.map(index => {
@@ -864,7 +865,7 @@ export const SlotDropdownRows = (props: SlotDropdownRowsProps) => {
           hovered={false}
           dispatch={props.dispatch}
           toolSlot={slot}
-          isActive={isActive(selectAllToolSlotPointers(props.resources))}
+          isActive={toolInSlot}
           tools={tools}
           noUTM={false}
           disableNavigate={true}

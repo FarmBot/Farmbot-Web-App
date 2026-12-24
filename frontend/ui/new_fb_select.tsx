@@ -46,6 +46,9 @@ export class FBSelect extends React.Component<FBSelectProps, {}> {
       !equals(this.props, nextProps);
   }
 
+  // The props comparison skips callbacks. Read the current one on selection.
+  private onChange = (item: DropDownItem) => this.props.onChange(item);
+
   render() {
     const { extraClass } = this.props;
     return <div className={[
@@ -58,7 +61,7 @@ export class FBSelect extends React.Component<FBSelectProps, {}> {
         items={this.list}
         itemListFilter={this.props.itemListFilter}
         matchTargetWidth={this.props.matchTargetWidth}
-        onChange={this.props.onChange}
+        onChange={this.onChange}
         usePortal={this.props.usePortal}
         nullChoice={this.NULL_CHOICE}
         title={this.props.title} />

@@ -1,12 +1,14 @@
 import { GetState } from "../redux/interfaces";
-import { maybeDetermineUuid } from "../resources/selectors";
+import { maybeDetermineUuid, maybeFetchUser } from "../resources/selectors";
+import { isDemoUser } from "../demo/machine_state";
 import { TaggedResource, SpecialStatus } from "farmbot";
 import { overwrite, init } from "../api/crud";
-import { handleInbound } from "./auto_sync_handle_inbound";
+import { Actions } from "../constants";
+import { Change, handleInbound } from "./auto_sync_handle_inbound";
 import {
   SyncPayload, MqttDataResult, Reason, UpdateMqttData,
 } from "./interfaces";
-import { outstandingRequests } from "./data_consistency";
+import { appliedSnapshots, outstandingRequests } from "./data_consistency";
 import { newTaggedResource } from "../sync/actions";
 import { isEqual } from "lodash";
 
@@ -53,6 +55,11 @@ export const handleUpdate =
     return overwrite(tr, tr.body, SpecialStatus.SAVED);
   };
 
+const unchanged = (resource: TaggedResource | undefined,
+  data: UpdateMqttData<TaggedResource>) =>
+  resource && resource.specialStatus === SpecialStatus.SAVED
+  && isEqual(resource.body, data.body);
+
 export function handleCreateOrUpdate(dispatch: Function,
   getState: GetState,
   data: UpdateMqttData<TaggedResource>) {
@@ -81,8 +88,14 @@ export function handleCreateOrUpdate(dispatch: Function,
 
   // Seed broadcasts can arrive after the same records load through the API.
   const existing = hasCopy ? index.references[hasCopy] : undefined;
-  if (existing && existing.specialStatus === SpecialStatus.SAVED
-    && isEqual(existing.body, data.body)) {
+  if (unchanged(existing, data)) {
+    return true;
+  }
+
+  // MQTT can replay the bootstrap device after a demo restores its tool.
+  if (existing?.kind == "Device" && data.kind == "Device"
+    && updatedAt(data.body) <= updatedAt(existing.body)
+    && isDemoUser(maybeFetchUser(index)?.body.email)) {
     return true;
   }
 
@@ -90,9 +103,93 @@ export function handleCreateOrUpdate(dispatch: Function,
   return dispatch(action);
 }
 
-export const autoSync =
-  (dispatch: Function, getState: GetState) => {
-    return (chan: string, payload: Buffer) => {
-      handleInbound(dispatch, getState, routeMqttData(chan, payload));
-    };
+// Unknown timestamps retain arrival order.
+const updatedAt = (body?: TaggedResource["body"]) =>
+  body && "updated_at" in body && body.updated_at
+    ? Date.parse(body.updated_at)
+    : NaN;
+
+// Publish bursts from another client together. Keep the window bounded even
+// during sustained traffic, and drain it before a different kind of change.
+export const autoSync = (dispatch: Function, getState: GetState) => {
+  const pending = new Map<number, { data: Change, original?: TaggedResource }>();
+  let first: Change | undefined;
+  let timer: number;
+
+  const lookup = ({ kind, id }: Change) => {
+    const { index } = getState().resources;
+    const uuid = maybeDetermineUuid(index, kind, id);
+    return uuid ? index.references[uuid] : undefined;
   };
+
+  const flush = () => {
+    window.clearTimeout(timer);
+    const payload: TaggedResource[] = [];
+    pending.forEach(({ data, original }) => {
+      const current = lookup(data);
+      if (data.status == "DELETE") {
+        if (current && current.uuid == original?.uuid) { payload.push(current); }
+      } else if (isEqual(current, original) ||
+        (current && current.specialStatus == SpecialStatus.SAVED &&
+          updatedAt(data.body) > updatedAt(current.body))) {
+        // Protect intervening local edits, but accept a newer server version.
+        const next = asTaggedResource(data);
+        if (current) { next.uuid = current.uuid; }
+        payload.push(next);
+      }
+    });
+    pending.clear();
+    const change = first;
+    first = undefined;
+    if (!payload.length) { return; }
+    if (change?.status == "UPDATE") {
+      dispatch({ type: Actions.BATCH_INIT, payload });
+    } else if (change?.kind == "Point") {
+      const uuids = payload.map(r => r.uuid);
+      dispatch({ type: Actions.DELETE_POINT_START, payload: uuids });
+      dispatch({
+        type: Actions.DELETE_POINT_OK,
+        payload: { pending: uuids, deleted: payload.map(r => r.body.id) },
+      });
+    } else {
+      dispatch({ type: Actions.BATCH_DESTROY_RESOURCE_OK, payload });
+    }
+  };
+
+  const enqueue = (data: Change) => {
+    const original = lookup(data);
+    if (data.status == "UPDATE") {
+      const queued = pending.get(data.id)?.data;
+      const time = updatedAt(data.body);
+      if (time < updatedAt(original?.body)) { return; }
+      if (queued?.status == "UPDATE" && (time < updatedAt(queued.body)
+        || isEqual(data.body, queued.body))) { return; }
+    }
+    if (data.status == "DELETE" ? !original : unchanged(original, data)) {
+      pending.delete(data.id);
+      return;
+    }
+    if (!first) {
+      first = data;
+      timer = window.setTimeout(flush, 16);
+    }
+    pending.set(data.id, { data, original });
+  };
+
+  return (chan: string, payload: Buffer) => {
+    const data = routeMqttData(chan, payload);
+    if (data.status == "UPDATE" || data.status == "DELETE") {
+      if (first && (data.kind != first.kind || data.status != first.status)) {
+        flush();
+      }
+      if (data.status == "UPDATE" && appliedSnapshots.has(data.sessionId)
+        && (data.kind == "SavedGarden" || data.kind == "PlantTemplate")) {
+        return;
+      }
+      if (data.kind == "Point" || data.kind == "SensorReading") {
+        return handleInbound(dispatch, getState, data, enqueue);
+      }
+    }
+    handleInbound(dispatch, getState, data);
+  };
+};

@@ -1,0 +1,2 @@
+class PasswordResetRedemption < ApplicationRecord
+end

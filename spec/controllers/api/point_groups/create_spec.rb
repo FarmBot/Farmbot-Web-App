@@ -15,17 +15,29 @@ describe Api::PointGroupsController do
   it "creates a point group" do
     sign_in user
     payload = { name: "this is a group", point_ids: point_ids }
+    Transport.current.connection.clear!
     before = PointGroup.count
     post :create, body: payload.to_json, format: :json
     expect(response.status).to eq(200)
     expect(before).to be < PointGroup.count
 
     expect(json[:name]).to eq(payload[:name])
-    expect(json[:point_ids].count).to eq(3)
-    point_ids.map do |this_id|
-      expect(json[:point_ids]).to include(this_id)
-    end
+    expect(json[:point_ids]).to match_array(point_ids)
     expect(json[:sort_type]).to eq("xy_ascending")
+    calls = Transport.current.connection.calls.fetch(:publish)
+    expect(calls.length).to eq(1)
+    expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+  end
+
+  it "rejects duplicate points and points from another device" do
+    sign_in user
+    foreign = FactoryBot.create(:plant)
+    [[foreign.id], [point_ids.first, point_ids.first]].each do |ids|
+      payload = { name: "Invalid members", point_ids: ids }
+      post :create, body: payload.to_json, format: :json
+      expect(response.status).to eq(422)
+      expect(json.fetch(:points)).to include(PointGroups::Create::BAD_POINT_IDS)
+    end
   end
 
   it "alerts the user about bad point_ids" do

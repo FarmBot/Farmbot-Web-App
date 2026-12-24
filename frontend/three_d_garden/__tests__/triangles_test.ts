@@ -4,7 +4,10 @@ import {
   FilterMoisturePointsProps,
   filterSoilPoints,
   FilterSoilPointsProps,
+  getGeometry,
+  raycastSoil,
 } from "../triangles";
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { INITIAL } from "../config";
 import { clone } from "lodash";
 import {
@@ -13,6 +16,29 @@ import {
 import { tagAsSoilHeight } from "../../points/soil_height";
 
 const zs = (items: [number, number, number][]) => items.map(i => i[2]);
+
+describe("raycastSoil()", () => {
+  it("picks a sloped surface from both layers without reordering it", () => {
+    const geometry = getGeometry(
+      [0, 0, 0, 100, 0, 50, 0, 100, 0], [0, 0, 1, 0, 0, 1]);
+    const material = new MeshBasicMaterial({ side: DoubleSide });
+    const soil = new Mesh(geometry, material);
+    const grid = new Mesh(geometry, material);
+    soil.raycast = raycastSoil;
+    grid.raycast = raycastSoil;
+    const pointer = new Raycaster(
+      new Vector3(20, 10, 200), new Vector3(0, 0, -1));
+    expect(pointer.intersectObject(soil)[0].point.z).toBeCloseTo(10);
+    const tree = geometry.boundsTree;
+    expect(tree).toBeDefined();
+    pointer.ray.origin.x = 80;
+    expect(pointer.intersectObject(grid)[0].point.z).toBeCloseTo(40);
+    expect(geometry.boundsTree).toBe(tree);
+    expect(geometry.index).toBeNull();
+    pointer.ray.origin.x = 120;
+    expect(pointer.intersectObject(grid)).toEqual([]);
+  });
+});
 
 describe("computeSurface()", () => {
   it("computes surface: above bed top", () => {

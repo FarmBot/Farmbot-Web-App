@@ -8,7 +8,9 @@ import { BotPosition } from "../../devices/interfaces";
 import {
   fakeDesignerState, fakeDrawnPoint,
 } from "../../__test_support__/fake_designer_state";
-import { fakeSceneObject } from "../../__test_support__/fake_state/resources";
+import {
+  fakePlant, fakePoint, fakeSceneObject,
+} from "../../__test_support__/fake_state/resources";
 import { PointGroupSortType } from "farmbot/dist/resources/api_resources";
 import { PlantStage, PointType } from "farmbot";
 import { UUID } from "../../resources/interfaces";
@@ -59,6 +61,25 @@ describe("designer reducer", () => {
     });
     expect(newState.selectedPoints).toBeUndefined();
     expect(newState.hoveredPlant).toEqual({ plantUUID: undefined });
+  });
+
+  it("clears deleted objects and preserves the rest of the selection", () => {
+    const plant = fakePlant();
+    const point = fakePoint();
+    const state = oldState();
+    state.selectedPoints = [plant.uuid, point.uuid];
+    state.hoveredPlant = { plantUUID: plant.uuid };
+    state.hoveredPoint = plant.uuid;
+    const next = designer(state, {
+      type: Actions.DELETE_POINT_START, payload: [plant.uuid],
+    });
+    expect(next.selectedPoints).toEqual([point.uuid]);
+    expect(next.hoveredPlant.plantUUID).toBeUndefined();
+    expect(next.hoveredPoint).toBeUndefined();
+    const empty = designer(next, {
+      type: Actions.DELETE_POINT_START, payload: [point.uuid],
+    });
+    expect(empty.selectedPoints).toBeUndefined();
   });
 
   it("sets selection point type", () => {

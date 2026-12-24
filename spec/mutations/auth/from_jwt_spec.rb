@@ -2,22 +2,35 @@ require "spec_helper"
 
 describe Auth::FromJwt do
   let(:user) { FactoryBot.create(:user) }
-  let(:token) do
-    SessionToken.issue_to(user).encoded
+  let!(:token) { SessionToken.issue_to(user).encoded }
+
+  it "loads the user and device for an active token" do
+    result = described_class.run!(jwt: "Bearer #{token}")
+    expect(result).to eq(user)
+    expect(Device.current).to eq(user.device)
+    expect(RequestStore.store[:jwt][:sub]).to eq(user.id)
   end
 
-  fake = ->(sub) {
-    AbstractJwtToken.new([{ sub: sub,
-                            iat: Time.now.to_i,
-                            jti: SecureRandom.uuid,
-                            iss: $API_URL,
-                            exp: 40.days.from_now.to_i,
-                            mqtt: "//foo.bar",
-                            bot: "device_123" }]).encoded
-  }
+  it "rejects a revoked issuance" do
+    user.device.token_issuances.delete_all
+    SessionToken.issue_to(user)
+    expect(described_class.run(jwt: token)).not_to be_success
+  end
 
-  it "gets user from jwt" do
-    result = Auth::FromJwt.run!(jwt: token)
-    expect(result).to eq(user)
+  it "rejects password reset tokens without setting a session" do
+    reset = PasswordResetToken.issue_to(user)
+    expect(described_class.run(jwt: reset.encoded)).not_to be_success
+    expect(RequestStore.store[:jwt]).to be_nil
+    expect(Device.current).to be_nil
+  end
+
+  it "rejects a token whose issuance has expired" do
+    user.device.token_issuances.update_all(exp: 1.minute.ago.to_i)
+    expect(described_class.run(jwt: token)).not_to be_success
+  end
+
+  it "requires an issuance for the user's current device" do
+    user.update!(device: FactoryBot.create(:device))
+    expect(described_class.run(jwt: token)).not_to be_success
   end
 end

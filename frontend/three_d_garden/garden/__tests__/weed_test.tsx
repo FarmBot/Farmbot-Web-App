@@ -11,7 +11,7 @@ import * as mapUtil from "../../../farm_designer/map/util";
 import { Mode } from "../../../farm_designer/map/interfaces";
 import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
-import { DoubleSide, Quaternion } from "three";
+import { DoubleSide, OrthographicCamera } from "three";
 import {
   createRenderer,
   unmountRenderer,
@@ -20,7 +20,6 @@ import { MeshPhongMaterial } from "../../components";
 
 describe("<Weed />", () => {
   let getModeSpy: jest.SpyInstance;
-  let reactUseRefSpy: jest.SpyInstance | undefined;
   const mountedWrappers: ReturnType<typeof createRenderer>[] = [];
 
   beforeEach(() => {
@@ -33,8 +32,6 @@ describe("<Weed />", () => {
     mountedWrappers.splice(0).forEach(wrapper =>
       unmountRenderer(wrapper));
     getModeSpy.mockRestore();
-    reactUseRefSpy?.mockRestore();
-    reactUseRefSpy = undefined;
   });
 
   const fakeProps = (): WeedProps => ({
@@ -54,6 +51,7 @@ describe("<Weed />", () => {
     const material = wrapper.root.findByType(MeshPhongMaterial);
 
     expect(weed).toBeDefined();
+    expect(useTexture).toHaveBeenCalledWith("/crops/icons/generic-weed.avif");
     expect(material.props.side).toEqual(DoubleSide);
   });
 
@@ -149,13 +147,13 @@ describe("<Weed />", () => {
     mountedWrappers.push(wrapper);
     const meshes = wrapper.root.findAll(node =>
       (node.type as string) == "instancedMesh");
-    expect(meshes.length).toEqual(3);
+    expect(meshes.length).toEqual(9);
     expect(meshes[0].props.name).toEqual("weed-icons");
-    expect(meshes[1].props.name).toEqual("weed-radius");
-    expect(meshes[2].props.name).toEqual("weed-radius");
+    meshes.slice(1).forEach(mesh =>
+      expect(mesh.props.name).toEqual("weed-radius"));
     const radiusMaterials = meshes.slice(1).flatMap(mesh =>
       mesh.findAllByType(MeshPhongMaterial));
-    expect(radiusMaterials).toHaveLength(2);
+    expect(radiusMaterials).toHaveLength(8);
     radiusMaterials.map(material =>
       expect(material.props.side).toEqual(DoubleSide));
   });
@@ -169,8 +167,8 @@ describe("<Weed />", () => {
     const radiusMeshes = wrapper.root.findAll(node =>
       (node.type as string) == "instancedMesh" &&
       node.props.name == "weed-radius");
-    expect(radiusMeshes.length).toEqual(2);
-    expect(radiusMeshes.map(radius => radius.props.args[2])).toEqual([1, 1]);
+    expect(radiusMeshes.length).toEqual(8);
+    radiusMeshes.forEach(radius => expect(radius.props.args[2]).toEqual(1));
     const colors = radiusMeshes.flatMap(radius =>
       radius.findAll(node => node.props.color)
         .map(node => node.props.color));
@@ -203,7 +201,7 @@ describe("<Weed />", () => {
     p.weeds[1].body.meta.color = "blue";
     p.getZ = jest.fn(() => 0);
     const { container, rerender } = render(<WeedInstances {...p} />);
-    expect(container.querySelectorAll("instancedmesh").length).toBe(3);
+    expect(container.querySelectorAll("instancedmesh").length).toBe(9);
     expect(p.getZ).toHaveBeenCalledTimes(2);
 
     rerender(<WeedInstances {...p} config={{
@@ -211,7 +209,7 @@ describe("<Weed />", () => {
       heading: p.config.heading + 10,
       label: "unrelated config churn",
     }} />);
-    expect(container.querySelectorAll("instancedmesh").length).toBe(3);
+    expect(container.querySelectorAll("instancedmesh").length).toBe(9);
     expect(p.getZ).toHaveBeenCalledTimes(2);
 
     rerender(<WeedInstances {...p} config={{
@@ -315,31 +313,33 @@ describe("<Weed />", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("updates weed icon matrices on frame", () => {
-    const iconRef = {
-      current: {
-        setMatrixAt: jest.fn(),
-        instanceMatrix: { needsUpdate: false },
-      },
-    };
-    const radiusRef = {
-      current: {
-        setMatrixAt: jest.fn(),
-        setColorAt: jest.fn(),
-        instanceMatrix: { needsUpdate: false },
-      },
-    };
-    const updateStateRef = { current: {} };
-    reactUseRefSpy = jest.spyOn(React, "useRef")
-      .mockImplementationOnce(() => iconRef)
-      .mockImplementationOnce(() => updateStateRef)
-      .mockImplementationOnce(() => radiusRef)
-      .mockImplementation(value => ({ current: value }));
-    const wrapper = createRenderer(<WeedInstances {...fakeInstanceProps()} />);
+  it("positions weed icons and scales radius detail with zoom", () => {
+    const p = fakeInstanceProps();
+    p.weeds = [p.weeds[0]];
+    p.weeds[0].body.radius = 50;
+    const wrapper = createRenderer(<WeedInstances {...p} />);
     mountedWrappers.push(wrapper);
-    const frameFn = (useFrame as jest.Mock).mock.calls[0][0];
-    frameFn({ camera: { quaternion: new Quaternion() } });
-    expect(iconRef.current.setMatrixAt).toHaveBeenCalled();
-    expect(iconRef.current.instanceMatrix.needsUpdate).toEqual(true);
+    const [icon, ...radii] = wrapper.root
+      .findAll(node => (node.type as string) == "instancedMesh")
+      .map(node => node.props.ref.current);
+    const camera = new OrthographicCamera(-5000, 5000, 5000, -5000);
+    const draw = () => (useFrame as jest.Mock).mock.calls.forEach(([frame]) =>
+      frame({ camera, size: { height: 600 } }));
+    draw();
+    expect(icon.setMatrixAt).toHaveBeenCalled();
+    expect(icon.instanceMatrix.needsUpdate).toBe(true);
+    expect(icon.boundingSphere).toBeNull();
+    expect(radii.map(mesh => mesh.count)).toEqual([1, 0, 0, 0]);
+    icon.setMatrixAt.mockClear();
+    camera.rotateX(6e-7);
+    draw();
+    expect(icon.setMatrixAt).not.toHaveBeenCalled();
+    camera.rotateX(6e-7);
+    camera.zoom = 30;
+    camera.updateProjectionMatrix();
+    draw();
+    expect(icon.setMatrixAt).toHaveBeenCalled();
+    expect(radii.map(mesh => mesh.count)).toEqual([0, 0, 0, 1]);
+    expect(radii[3].setMatrixAt.mock.calls[0][1].elements[0]).toEqual(50);
   });
 });

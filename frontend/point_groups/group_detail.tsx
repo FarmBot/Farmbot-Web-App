@@ -1,5 +1,5 @@
 import React from "react";
-import { connect } from "react-redux";
+import { connect, shallowEqual } from "react-redux";
 import { Everything } from "../interfaces";
 import { TaggedPointGroup, TaggedPoint, PointType, TaggedTool } from "farmbot";
 import {
@@ -7,8 +7,8 @@ import {
   selectAllTools,
 } from "../resources/selectors";
 import { GroupDetailActive, GroupSortSelection } from "./group_detail_active";
-import { uniq } from "lodash";
-import { UUID } from "../resources/interfaces";
+import { isEqual, uniq } from "lodash";
+import { ResourceIndex, UUID } from "../resources/interfaces";
 import {
   DesignerPanel, DesignerPanelHeader, DesignerPanelContent,
 } from "../farm_designer/designer_panel";
@@ -17,7 +17,7 @@ import { t } from "../i18next_wrapper";
 import { BotSize } from "../farm_designer/map/interfaces";
 import { botSize } from "../farm_designer/state_to_props";
 import { ToolTransformProps } from "../tools/interfaces";
-import { getWebAppConfigValue } from "../config_storage/actions";
+import { getWebAppConfigValueFromResources } from "../config_storage/actions";
 import { BooleanSetting, NumericSetting } from "../session_keys";
 import { isBotOriginQuadrant } from "../farm_designer/interfaces";
 import { validPointTypes } from "../plants/select_plants";
@@ -25,7 +25,8 @@ import { Path } from "../internal_urls";
 import { destroy } from "../api/crud";
 import { ResourceTitle } from "../sequences/panel/editor";
 import { Popover } from "../ui";
-import { pointsSelectedByGroup } from "./criteria/apply";
+import { memoizeLast } from "../util/memoize_last";
+import { dayCriteriaEmpty, pointsSelectedByGroup } from "./criteria/apply";
 import { PointGroupSortType } from "farmbot/dist/resources/api_resources";
 import { findGroupFromUrl } from "./find_group_from_url";
 
@@ -43,28 +44,33 @@ export interface GroupDetailProps {
   tryGroupSortType: PointGroupSortType | undefined;
 }
 
-export function mapStateToProps(props: Everything): GroupDetailProps {
-  const {
-    hoveredPlantListItem, editGroupAreaInMap, selectionPointType,
-    tryGroupSortType,
-  } =
-    props.resources.consumers.farm_designer;
-  const getWebAppConfig = getWebAppConfigValue(() => props);
+const groupResources = memoizeLast((index: ResourceIndex) => {
+  const getWebAppConfig = getWebAppConfigValueFromResources(index);
   const xySwap = !!getWebAppConfig(BooleanSetting.xy_swap);
   const rawQuadrant = getWebAppConfig(NumericSetting.bot_origin_quadrant);
   const quadrant = isBotOriginQuadrant(rawQuadrant) ? rawQuadrant : 2;
   return {
-    allPoints: selectAllActivePoints(props.resources.index),
-    group: findGroupFromUrl(selectAllPointGroups(props.resources.index)),
+    allPoints: selectAllActivePoints(index),
+    slugs: uniq(selectAllPlantPointers(index).map(p => p.body.openfarm_slug)),
+    tools: selectAllTools(index),
+    toolTransformProps: { quadrant, xySwap },
+  };
+});
+
+export function mapStateToProps(props: Everything): GroupDetailProps {
+  const { index, consumers } = props.resources;
+  const {
+    hoveredPlantListItem, editGroupAreaInMap, selectionPointType,
+    tryGroupSortType,
+  } = consumers.farm_designer;
+  return {
+    ...groupResources(index),
+    group: findGroupFromUrl(selectAllPointGroups(index)),
     dispatch: props.dispatch,
-    slugs: uniq(selectAllPlantPointers(props.resources.index)
-      .map(p => p.body.openfarm_slug)),
     hovered: hoveredPlantListItem,
     editGroupAreaInMap,
     botSize: botSize(props),
     selectionPointType,
-    tools: selectAllTools(props.resources.index),
-    toolTransformProps: { quadrant, xySwap },
     tryGroupSortType,
   };
 }
@@ -127,5 +133,15 @@ export class RawGroupDetail extends React.Component<GroupDetailProps, {}> {
     </DesignerPanel>;
   }
 }
-export const GroupDetail = connect(mapStateToProps)(RawGroupDetail);
+export const groupDetailPropsEqual = (
+  next: GroupDetailProps, previous: GroupDetailProps,
+) =>
+  // Age-based membership can change even without a resource update.
+  !!next.group && dayCriteriaEmpty(next.group.body.criteria.day)
+  && isEqual(next.botSize, previous.botSize)
+  && shallowEqual({ ...next, botSize: previous.botSize }, previous);
+
+export const GroupDetail = connect(mapStateToProps, undefined, undefined, {
+  areStatePropsEqual: groupDetailPropsEqual,
+})(RawGroupDetail);
 export default GroupDetail;

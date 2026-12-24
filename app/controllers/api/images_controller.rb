@@ -11,7 +11,8 @@ module Api
     end
 
     def index
-      mutate Images::Fetch.run(device: current_device)
+      images = Images::Fetch.run!(device: current_device)
+      render json: ImageSerializer.collection(images).to_json
     end
 
     def show

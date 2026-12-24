@@ -2,6 +2,7 @@ import React from "react";
 import { useNavigate } from "react-router";
 import { last, trim } from "lodash";
 import { Link } from "../link";
+import { panelSlide } from "./panel_navigation";
 import { Panel, TAB_COLOR, PanelColor } from "./panel_header";
 import { t } from "../i18next_wrapper";
 import { ErrorBoundary } from "../error_boundary";
@@ -17,11 +18,45 @@ interface DesignerPanelProps {
   children?: React.ReactNode;
 }
 
+const panelHeights = new WeakMap<HTMLElement, number>();
+
+const animatePanel: React.RefCallback<HTMLDivElement> = panel => {
+  const viewport = panel?.parentElement;
+  if (!panel || !viewport?.classList.contains("farm-designer-panels")) { return; }
+  const visibleHeight = () => Math.min(panel.offsetHeight, viewport.clientHeight);
+  const from = panelHeights.get(viewport);
+  let target = viewport;
+  if (from && !panelSlide(viewport)) {
+    const to = visibleHeight();
+    if (to && from != to) {
+      // Grow the scroll viewport, but shrink the panel with its background.
+      if (from > to) { target = panel; }
+      target.style.setProperty("--panel-from", from + "px");
+      target.style.setProperty("--panel-to", to + "px");
+      target.dataset.resizing = "true";
+    }
+  }
+  return () => {
+    if (viewport.hasAttribute("inert")) {
+      panelHeights.delete(viewport);
+      viewport.style.removeProperty("--panel-start-opacity");
+    } else {
+      panelHeights.set(viewport, visibleHeight());
+      // A new route can replace the panel partway through a fade.
+      viewport.style.setProperty("--panel-start-opacity",
+        getComputedStyle(panel).opacity);
+    }
+    delete target.dataset.resizing;
+    target.style.removeProperty("--panel-from");
+    target.style.removeProperty("--panel-to");
+  };
+};
+
 export const DesignerPanel = (props: DesignerPanelProps) => {
   const color = props.panel ? TAB_COLOR[props.panel] : props.panelColor;
   const [beacon, setBeacon] = React.useState(maybeBeacon(props.panelName, "soft"));
   beacon && setTimeout(() => setBeacon(""), 1000);
-  return <div
+  return <div ref={animatePanel}
     className={[
       "panel-container",
       `${color || PanelColor.gray}-panel`,
@@ -166,14 +201,14 @@ export interface DesignerPanelContentProps {
 }
 
 export const DesignerPanelContent = (props: DesignerPanelContentProps) => {
-  const content = document.getElementsByClassName("panel-content")[0];
-  const contentScrolled = (content?.scrollTop || 0) > 0;
-  return <div className={[
-    "panel-content",
-    `${props.panelName}-panel-content`,
-    contentScrolled ? "scrolled" : "",
-    props.className || "",
-  ].join(" ")}>
+  const [contentScrolled, setScrolled] = React.useState(false);
+  return <div onScroll={e => setScrolled(e.currentTarget.scrollTop > 0)}
+    className={[
+      "panel-content",
+      `${props.panelName}-panel-content`,
+      contentScrolled ? "scrolled" : "",
+      props.className || "",
+    ].join(" ")}>
     <ErrorBoundary>
       {props.children}
     </ErrorBoundary>

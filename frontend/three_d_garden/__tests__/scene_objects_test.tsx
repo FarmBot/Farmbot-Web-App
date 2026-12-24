@@ -15,7 +15,8 @@ import {
   greenhouseWallRenderProps, placementAxisSize, SceneObjectPreview,
   sceneObjectAppearanceKey, applySceneObjectOpacity, unifiedSizeUpdate,
   rotatePointAboutZ, sceneObjectRotation,
-  sceneObjectRotationControlPoints, sceneObjectRotationFromPointer,
+  sceneObjectRotationControlAngle, sceneObjectRotationControlPoints,
+  sceneObjectRotationFromPointer,
   objectMarkerScale, sceneObjectPlacementRotation,
   sceneObjectRotationGuideVisible, scaledPlacementSize,
   snapSceneObjectRotation,
@@ -145,51 +146,27 @@ describe("scene object placement helpers", () => {
     expect(objectMarkerScale(28000)).toEqual(4);
   });
 
-  it("positions the rotation control beyond a rotated base corner", () => {
-    const config = clone(INITIAL);
-    const center = { x: 100, y: 200, z: 20 };
-    const bounds = {
-      x0: 50,
-      y0: 100,
-      z0: 20,
-      x1: 150,
-      y1: 300,
-      z1: 100,
-    };
-    const points = sceneObjectRotationControlPoints(
-      config, bounds, center, 90);
-    const oppositePoints = sceneObjectRotationControlPoints(
-      config, bounds, center, 90, 1, "x0y1");
-    const pivot = new Vector3(...sceneObjectPoint(config, center));
-    const corner = new Vector3(...sceneObjectPoint(config, {
-      x: bounds.x1,
-      y: bounds.y0,
-      z: bounds.z0,
-    }));
+  it("aligns both controls with the rotated corners of a mirrored base", () => {
+    const body = { x_size: 100, y_size: 200, rotation: 90 };
+    const config = { mirrorX: true, mirrorY: false };
+    const a = sceneObjectRotationControlAngle(config, body, "x1y0");
+    const b = sceneObjectRotationControlAngle(config, body, "x0y1");
+    expect(a).toBeCloseTo(Math.atan2(-100, 200));
+    expect(b).toBeCloseTo(Math.atan2(100, -200));
+    expect(sceneObjectRotationControlAngle(
+      { mirrorX: false, mirrorY: true }, body, "x1y0")).toBeCloseTo(b);
+  });
 
+  it("centers the rotation control on its radius", () => {
+    const points = sceneObjectRotationControlPoints(200, 1);
     expect(points).toHaveLength(17);
-    expect(new Vector3(...points[8]).distanceTo(pivot))
-      .toBeGreaterThan(corner.distanceTo(pivot));
-    expect(points.every(point => point[2] == pivot.z + 5)).toEqual(true);
-    expect(points[8][0] + oppositePoints[8][0])
-      .toBeCloseTo(pivot.x * 2);
-    expect(points[8][1] + oppositePoints[8][1])
-      .toBeCloseTo(pivot.y * 2);
+    expect(points[8]).toEqual([200, 0, 0]);
+    expect(points[0][0]).toBeCloseTo(points[16][0]);
+    expect(points[0][1]).toBeCloseTo(-points[16][1]);
   });
 
   it("limits the rotation control length", () => {
-    const config = clone(INITIAL);
-    const center = { x: 0, y: 0, z: 0 };
-    const bounds = {
-      x0: -5000,
-      y0: -5000,
-      z0: 0,
-      x1: 5000,
-      y1: 5000,
-      z1: 100,
-    };
-    const points = sceneObjectRotationControlPoints(
-      config, bounds, center, 0);
+    const points = sceneObjectRotationControlPoints(7000, 1);
     const length = points.slice(1).reduce((total, point, index) =>
       total + new Vector3(...point).distanceTo(
         new Vector3(...points[index])), 0);
@@ -800,6 +777,20 @@ describe("scene object placement helpers", () => {
     unmountRenderer(wrapper);
   });
 
+  it("keeps the move handle raycastable for flat objects", () => {
+    location.pathname = Path.mock(Path.sceneObjects(1));
+    const wrapper = createRenderer(<SceneObjects
+      config={clone(INITIAL)}
+      sceneObjects={[fakeSceneObject({ id: 1, z_size: 0 })]}
+      activeFocus={""}
+      visible={true} />);
+    const outline = wrapper.root.find(node =>
+      node.type == Box && node.props.renderOrder == 999);
+    expect(outline.props.args).toEqual([100, 100, 0]);
+    expect(outline.props.scale).toBeUndefined();
+    unmountRenderer(wrapper);
+  });
+
   it("renders a yellow bottom edge for grounded selected objects", () => {
     location.pathname = Path.mock(Path.sceneObjects(1));
     const sceneObject = fakeSceneObject({
@@ -819,7 +810,8 @@ describe("scene object placement helpers", () => {
       node.type == Box
       && node.props.name == "scene-object-bottom-edge")[0];
 
-    expect(bottomEdge.props.args).toEqual([108, 208, 0]);
+    expect(bottomEdge.props.args).toEqual([1, 1, 0]);
+    expect(bottomEdge.props.scale).toEqual([108, 208, 1]);
     expect(bottomEdge.props.position).toEqual([0, 0, -146]);
     expect(bottomEdge.findAll(node =>
       node.type == MeshBasicMaterial
@@ -1287,6 +1279,11 @@ describe("scene object placement helpers", () => {
       wrapper, "scene-object-selection-marker-1");
     act(() => {
       draggedXMaxMarker.props.onPointerMove(event);
+    });
+    const outline = wrapper.root.find(node =>
+      node.type == Box && node.props.renderOrder == 999);
+    expect(outline.props.scale).toEqual([200, 100, 100]);
+    act(() => {
       draggedXMaxMarker.props.onPointerUp(event);
     });
 
@@ -1639,6 +1636,11 @@ describe("scene object placement helpers", () => {
     const tubes = wrapper.root.findAll(node =>
       node.type == "tubeGeometry" as ElementType);
     expect(tubes).toHaveLength(2);
+    const arc = tubes[0].props.args[0];
+    expect(arc).toBe(tubes[1].props.args[0]);
+    const { x_size, y_size } = sceneObject.body;
+    expect(arc.points[8].x)
+      .toBeCloseTo(Math.hypot(x_size, y_size) / 2 + 100);
     expect(tubes[0].props.args.slice(1)).toEqual([16, 10, 8, false]);
     expect(findControlHandles(
       wrapper, "scene-object-rotation-control")).toHaveLength(2);
@@ -1694,14 +1696,18 @@ describe("scene object placement helpers", () => {
     });
     expect(radiusGuide.props.points).toHaveLength(65);
     const controlStart = tubes[0].props.args[0].points[0] as Vector3;
-    const controlRadius = controlStart.distanceTo(
-      new Vector3(pivotX, pivotY, pivotZ + 5));
+    const controlRadius = controlStart.length();
+    const control = wrapper.root.findAllByProps({
+      name: "scene-object-rotation-control-shape",
+    })[0];
+    expect(control.props.position).toEqual([pivotX, pivotY, pivotZ + 5]);
+    expect(control.props.rotation[2]).toBeCloseTo(
+      Math.atan2(-y_size, x_size) + 10 * Math.PI / 180);
     const guidePoints = radiusGuide.props.points as
       [number, number, number][];
-    guidePoints.map(point =>
-      expect(new Vector3(...point).distanceTo(
-        new Vector3(pivotX, pivotY, pivotZ + 5)))
-        .toBeCloseTo(controlRadius));
+    expect(radiusGuide.props.position).toEqual(control.props.position);
+    guidePoints.forEach(point =>
+      expect(new Vector3(...point).length()).toBeCloseTo(controlRadius));
     act(() => {
       findControlHandle(wrapper, "scene-object-rotation-control")
         .props.onPointerMove(event(rotationTarget));
@@ -1709,6 +1715,10 @@ describe("scene object placement helpers", () => {
     expect(wrapper.root.findAllByProps({
       name: "scene-object-edit-rotation-guide",
     })).toHaveLength(1);
+    expect(tubes[0].props.args[0]).toBe(arc);
+    expect(radiusGuide.props.points).toBe(guidePoints);
+    expect(control.props.rotation[2]).toBeCloseTo(
+      Math.atan2(-y_size, x_size) + Math.PI / 2);
     act(() => {
       findControlHandle(wrapper, "scene-object-rotation-control")
         .props.onPointerCancel(event(rotationTarget));

@@ -23,21 +23,13 @@ module Sequences
     end
 
     def execute
-      scope_hoist = {}
-      Sequence.auto_sync_debounce do
-        ActiveRecord::Base.transaction do
-          p = inputs
-            .without(:body, :args, "body", "args")
-            .merge(folder: device.folders.find_by(id: folder_id))
-          seq = Sequence.create!(p)
-          CeleryScript::FirstPass.run!(sequence: seq,
-                                       args: args || {},
-                                       body: body || [])
-          scope_hoist[:result] = Sequences::Show.run!(sequence: seq)
-          seq
-        end
+      Sequence.transaction do
+        attributes = inputs.except(:body, :args, :folder_id)
+        attributes[:folder] = device.folders.find_by(id: folder_id) if folder_id
+        sequence = Sequence.create!(attributes)
+        CeleryScript::FirstPass.run!(sequence: sequence, args: args || {}, body: body || [])
+        sequence.sync_and_serialize
       end
-      scope_hoist[:result]
     end
   end
 end

@@ -1,87 +1,50 @@
-const defaultMockGet = () => Promise.resolve({
-  data: {
-    "translated": {
-      "A": "B"
-    },
-    "untranslated": {
-      "C": "C"
-    },
-    "other_translations": {
-      "D": "E"
-    }
-  }
-});
-let mockGet = defaultMockGet();
-
 import axios from "axios";
+import { detectLanguage } from "../i18n";
 import { FilePath } from "../internal_urls";
-let generateUrl: typeof import("../i18n")["generateUrl"];
-let getUserLang: typeof import("../i18n")["getUserLang"];
-let generateI18nConfig: typeof import("../i18n")["generateI18nConfig"];
-let detectLanguage: typeof import("../i18n")["detectLanguage"];
-
-const LANG_CODE = "en_US";
-const HOST = "local.dev";
-const PORT = "2323";
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  mockGet = defaultMockGet();
-  ({ generateUrl, getUserLang, generateI18nConfig, detectLanguage } =
-    jest.requireActual("../i18n"));
-  jest.spyOn(axios, "get").mockImplementation((_url: string) => mockGet);
-});
-
-describe("generateUrl", () => {
-  it("Generates a URL from a language code", () => {
-    const result = generateUrl(LANG_CODE, HOST, PORT);
-    expect(result).toBe("//local.dev:2323" + FilePath.language("en"));
-  });
-});
-
-describe("generateI18nConfig", () => {
-  it("generates a config with defaults", async () => {
-    const result = await generateI18nConfig("en");
-    expect(result.lng).toBe("en");
-    result.resources
-      ? expect(result.resources.en.translation).toEqual({ A: "B", C: "C", D: "E" })
-      : expect(result.resources).toBeTruthy();
-  });
-});
-
-describe("getUserLang", () => {
-  it("gets the user's language", async () => {
-    const result = await getUserLang(LANG_CODE, HOST, PORT);
-    expect(axios.get).toHaveBeenCalled();
-    expect(axios.get).toHaveBeenCalledWith(generateUrl(LANG_CODE, HOST, PORT));
-    expect(result).toEqual("en");
-  });
-
-  it("defaults to `en`", async () => {
-    const result = await getUserLang();
-    expect(axios.get).toHaveBeenCalled();
-    expect(axios.get).toHaveBeenCalledWith(
-      generateUrl("en_us", location.host, location.port));
-    expect(result).toEqual("en");
-  });
-
-  it("defaults to `en` when failure occurs", () => {
-    mockGet = Promise.reject("Simulated failure");
-    const BAD_LANG_CODE = "ab_CD"; // Intentionally non-existent lang code.
-    return getUserLang(BAD_LANG_CODE, HOST, PORT)
-      .then((result: string) => {
-        expect(axios.get).toHaveBeenCalled();
-        expect(axios.get).toHaveBeenCalledWith(
-          generateUrl(BAD_LANG_CODE, HOST, PORT));
-        expect(result).toEqual("en");
-      });
-  });
-});
 
 describe("detectLanguage()", () => {
-  it("detects language", async () => {
-    Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-    const config = await detectLanguage("en");
-    expect(config?.lng || "en").toEqual("en");
+  it("uses the bundled English translations without a request", async () => {
+    const get = jest.spyOn(axios, "get");
+    const config = await detectLanguage("en-US");
+    expect(config.lng).toEqual("en");
+    expect(config.resources?.en.translation).toEqual({});
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("defaults to the browser language", async () => {
+    jest.spyOn(axios, "get").mockResolvedValue({ data: {} });
+    const config = await detectLanguage();
+    expect(config.lng).toEqual(navigator.language.slice(0, 2));
+  });
+
+  it("loads and merges a regional language in one request", async () => {
+    const get = jest.spyOn(axios, "get").mockResolvedValue({
+      data: {
+        translated: { Plants: "Plantes" },
+        untranslated: { Log: "Log" },
+        other_translations: { "Save.": "Enregistrer." },
+      },
+    });
+    const config = await detectLanguage("fr-CA");
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(FilePath.language("fr"));
+    expect(config).toEqual({
+      lng: "fr",
+      nsSeparator: false,
+      keySeparator: false,
+      resources: {
+        fr: { translation: {
+          Plants: "Plantes", Log: "Log", "Save.": "Enregistrer.",
+        } },
+      },
+    });
+  });
+
+  it("uses English when the translation file is unavailable", async () => {
+    const get = jest.spyOn(axios, "get").mockRejectedValue(new Error("offline"));
+    const config = await detectLanguage("de");
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(config.lng).toEqual("en");
+    expect(config.resources?.en.translation).toEqual({});
   });
 });

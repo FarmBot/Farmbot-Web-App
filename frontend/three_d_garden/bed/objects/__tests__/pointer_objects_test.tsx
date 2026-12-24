@@ -34,7 +34,6 @@ import { ThreeEvent } from "@react-three/fiber";
 import * as plantActions from "../../../plant_actions";
 import * as pointActions from "../../../../points/create_point_action";
 import * as screenSize from "../../../../screen_size";
-import { PLANT_ICON_ATLAS } from "../../../garden/plant_icon_atlas";
 import { fakePoint } from "../../../../__test_support__/fake_state/resources";
 import { SpecialStatus } from "farmbot";
 import {
@@ -74,7 +73,6 @@ afterEach(() => {
   createPointSpy.mockRestore();
   isMobileSpy.mockRestore();
   requestAnimationFrameSpy.mockRestore();
-  delete PLANT_ICON_ATLAS["/crops/icons/mint.avif"];
 });
 
 describe("<PointerObjects />", () => {
@@ -544,22 +542,13 @@ describe("<PointerObjects />", () => {
     unmountRenderer(wrapper);
   });
 
-  it("loads the atlas texture for the pointer plant preview", () => {
-    PLANT_ICON_ATLAS["/crops/icons/mint.avif"] = {
-      atlasUrl: "/crops/icons/atlas.avif",
-      textureWidth: 256,
-      textureHeight: 256,
-      x: 0,
-      y: 0,
-      width: 64,
-      height: 64,
-    };
+  it("loads the selected crop icon for the pointer preview", () => {
     location.pathname = Path.mock(Path.cropSearch("mint"));
     mockIsMobile = false;
 
     render(<PointerObjects {...fakeProps()} />);
 
-    expect(useTexture).toHaveBeenCalledWith("/crops/icons/atlas.avif");
+    expect(useTexture).toHaveBeenCalledWith("/crops/icons/mint.avif");
   });
 
   it("shows placement controls while the crop texture loads", () => {

@@ -3,6 +3,7 @@ import { SequenceBodyItem, TaggedSequence } from "farmbot";
 import { DropArea } from "../draggable/drop_area";
 import { StepDragger } from "../draggable/step_dragger";
 import { renderCeleryNode } from "./step_tiles/index";
+import { getWebAppConfig } from "../resources/getters";
 import { ResourceIndex } from "../resources/interfaces";
 import { getStepTag } from "../resources/sequence_tagging";
 import { HardwareFlags, FarmwareData, SequenceReducerState } from "./interfaces";
@@ -30,6 +31,8 @@ export interface AllStepsProps {
 export class AllSteps extends React.Component<AllStepsProps, {}> {
   render() {
     const { sequence, dispatch } = this.props;
+    // Only the SVG map needs the hovered step tag for cross-highlighting.
+    const threeD = getWebAppConfig(this.props.resources)?.body.three_d_garden;
     const items = (sequence.body.body || [])
       .map((currentStep: SequenceBodyItem, index) => {
         /** HACK: React's diff algorithm (probably?) can't keep track of steps
@@ -37,8 +40,7 @@ export class AllSteps extends React.Component<AllStepsProps, {}> {
          * To get around this, we add a `uuid` property to Steps that
          * is guaranteed to be unique no matter where the step gets moved and
          * allows React to diff the list correctly. */
-        const readThatCommentAbove = getStepTag(currentStep);
-        const tag = readThatCommentAbove;
+        const tag = getStepTag(currentStep);
         const stepProps = {
           currentStep,
           index,
@@ -52,11 +54,9 @@ export class AllSteps extends React.Component<AllStepsProps, {}> {
           expandStepOptions: this.props.expandStepOptions,
           sequencesState: this.props.sequencesState,
         };
-        const hovered = this.props.visualized && this.props.hoveredStep === tag
-          ? "hovered"
-          : "";
-        return <div className="sequence-steps grid no-gap"
-          key={readThatCommentAbove}>
+        const hovered = !threeD && this.props.visualized &&
+          this.props.hoveredStep === tag;
+        return <div className="sequence-steps grid no-gap" key={tag}>
           <DropArea callback={key => this.props.onDrop(index, key)} />
           {!this.props.readOnly &&
             <AddCommandButton dispatch={dispatch} index={index} stepCount={1}
@@ -72,11 +72,16 @@ export class AllSteps extends React.Component<AllStepsProps, {}> {
             <div
               className={[
                 "sequence-step",
-                hovered,
+                hovered ? "hovered" : "",
+                threeD && this.props.visualized ? "visualized" : "",
                 this.props.readOnly ? "read-only" : "",
               ].join(" ")}
-              onMouseEnter={dispatch(hoverSequenceStep(tag))}
-              onMouseLeave={dispatch(hoverSequenceStep(undefined))}>
+              onMouseEnter={threeD
+                ? undefined
+                : dispatch(hoverSequenceStep(tag))}
+              onMouseLeave={threeD
+                ? undefined
+                : dispatch(hoverSequenceStep(undefined))}>
               <ErrorBoundary fallback={<TileUnknown {...stepProps} />}>
                 {renderCeleryNode(stepProps)}
               </ErrorBoundary>

@@ -4,6 +4,7 @@
 
 .farm-designer-panels {
   --panel-horizontal-margin: 2rem;
+  --panel-duration: 0.3s;
 
   position: absolute;
   top: 7.5rem;
@@ -17,6 +18,7 @@
     --panel-horizontal-margin: 0rem;
 
     top: 13rem;
+    max-height: calc(100% - 13rem);
     width: 100vw;
     margin: 0;
     border-bottom-left-radius: 0px;
@@ -91,13 +93,30 @@
 }
 
 .farm-designer-panels {
+  $hidden: translateX(calc(-100% - var(--panel-horizontal-margin)));
+
   bottom: 0;
   z-index: 5;
-  animation: panel-show 0.3s ease forwards;
   pointer-events: none;
-  &.panel-closed-mobile,
-  &.panel-closed {
-    animation: panel-hide 0.3s ease forwards;
+  transform: translateX(0);
+  transition: transform var(--panel-duration) ease;
+
+  // Wait for the lazy route, then slide from the current position.
+  &:empty,
+  &[inert] {
+    transform: $hidden;
+    .panel-container {
+      opacity: 0;
+    }
+  }
+
+  @starting-style {
+    transform: $hidden;
+
+    // Fade the blurred surface itself to preserve its backdrop.
+    .panel-container {
+      opacity: var(--panel-start-opacity, 0);
+    }
   }
 
   .panel-container {
@@ -119,6 +138,45 @@
     label {
       font-size: 1.3rem;
     }
+  }
+}
+
+@keyframes panel-resize {
+  from {
+    height: var(--panel-from);
+  }
+  to {
+    height: var(--panel-to);
+  }
+}
+
+@keyframes panel-shrink {
+  from {
+    min-height: var(--panel-from);
+  }
+  to {
+    min-height: var(--panel-to);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @media screen and (max-width: $mobile_max_width) {
+    .farm-designer-panels {
+      transition-property: transform, max-height;
+      &.panel-closed-mobile {
+        transition-duration: var(--panel-duration), 0s;
+        transition-delay: 0s, var(--panel-duration);
+      }
+      &:empty {
+        max-height: none;
+      }
+    }
+  }
+  .farm-designer-panels[data-resizing] {
+    animation: panel-resize var(--panel-duration) ease;
+  }
+  .farm-designer-panels .panel-container[data-resizing] {
+    animation: panel-shrink var(--panel-duration) ease;
   }
 }
 
@@ -503,6 +561,16 @@
   }
 }
 
+.weed-item-icon::before {
+  content: "";
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  background: radial-gradient(closest-side, currentcolor 90%, transparent);
+  forced-color-adjust: none;
+  opacity: 0.125;
+}
+
 .weed-item-icon,
 .group-item-icon {
   display: inline-block;
@@ -759,6 +827,12 @@
       }
     }
   }
+}
+
+.inventory-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 1fr;
 }
 
 .sensors-panel,

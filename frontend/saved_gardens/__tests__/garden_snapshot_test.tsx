@@ -31,6 +31,7 @@ afterEach(() => {
 });
 describe("<GardenSnapshot />", () => {
   const fakeProps = (): GardenSnapshotFormProps => ({
+    savingGrid: false,
     currentSavedGarden: undefined,
     plantTemplates: [],
     dispatch: jest.fn(),

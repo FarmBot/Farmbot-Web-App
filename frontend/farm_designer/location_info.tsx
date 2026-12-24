@@ -25,7 +25,7 @@ import {
   chooseLocationAction, MoveToForm, unChooseLocationAction, validGoButtonAxes,
 } from "./move_to";
 import { Actions } from "../constants";
-import { NavigateFunction, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { distance } from "../point_groups/other_sort_methods";
 import { isUndefined, round, sortBy, sum } from "lodash";
 import { PlantInventoryItem } from "../plants/plant_inventory_item";
@@ -44,10 +44,9 @@ import { Collapse } from "@blueprintjs/core";
 import { ImageFlipper } from "../photos/images/image_flipper";
 import { PhotoFooter } from "../photos/images/photos";
 import { Path } from "../internal_urls";
-import { NavigationContext } from "../routes_helpers";
 import { DrawnPointPayl } from "./interfaces";
 import { getFbosConfig } from "../resources/getters";
-import { selectMostRecentPoints } from "./recent_points";
+import { roundToTens, selectMostRecentPoints } from "./recent_points";
 
 export const mapStateToProps = (props: Everything): LocationInfoProps => ({
   chosenLocation: props.resources.consumers.farm_designer.chosenLocation,
@@ -101,10 +100,6 @@ export class RawLocationInfo extends React.Component<LocationInfoProps, {}> {
       ? { x: this.props.chosenLocation.x, y: this.props.chosenLocation.y }
       : undefined;
   }
-
-  static contextType = NavigationContext;
-  context!: React.ContextType<typeof NavigationContext>;
-  navigate: NavigateFunction = url => { this.context?.(url as string); };
 
   componentDidMount() {
     unselectPlant(this.props.dispatch)();
@@ -215,29 +210,33 @@ interface ItemData<T> {
   items: T[];
 }
 
-function groupItemsByLocation<T extends Item>(
+/** Keep every item tied for nearest after rounding locations to 10 mm. */
+function nearestLocations<T extends Item>(
   items: T[],
   chosenXY: Record<"x" | "y", number> | undefined,
 ) {
-  const byLocation: Record<string, ItemData<T>> = {};
-  items.map(item => {
-    const itemLocation = getLocation(item);
-    if (isUndefined(itemLocation.x) || isUndefined(itemLocation.y)) { return; }
-    const roundedXY = {
-      x: round(itemLocation.x, -1),
-      y: round(itemLocation.y, -1),
-    };
-    if (Object.keys(byLocation).includes(JSON.stringify(roundedXY))) {
-      byLocation[JSON.stringify(roundedXY)].items.push(item);
-    } else {
-      byLocation[JSON.stringify(roundedXY)] = {
-        xy: roundedXY,
-        distance: chosenXY ? distance(chosenXY, roundedXY) : undefined,
-        items: [item],
-      };
+  if (!chosenXY) { return []; }
+  const groups = new Map<string, ItemData<T>>();
+  let nearest = Infinity;
+  for (const item of items) {
+    const { x, y } = getLocation(item);
+    if (x == undefined || y == undefined) { continue; }
+    const xy = { x: roundToTens(x), y: roundToTens(y) };
+    const d = distance(chosenXY, xy);
+    if (d < nearest) {
+      nearest = d;
+      groups.clear();
     }
-  });
-  return byLocation;
+    if (d != nearest) { continue; }
+    const key = JSON.stringify(xy);
+    const group = groups.get(key);
+    if (group) {
+      group.items.push(item);
+    } else {
+      groups.set(key, { xy, distance: d, items: [item] });
+    }
+  }
+  return [...groups.values()];
 }
 
 interface ItemListWrapperProps {
@@ -260,21 +259,16 @@ interface ItemListWrapperProps {
 
 function ItemListWrapper(props: ItemListWrapperProps) {
   const { chosenXY } = props;
-  const items = sortBy(groupItemsByLocation(props.items, chosenXY), "distance");
+  const items = nearestLocations(props.items, chosenXY);
   const [expanded, setExpanded] = React.useState(false);
   if (items.length < 1) {
     return <label className={"no-items"}>
       {`${props.title} (0)`}
     </label>;
   }
-  const hide = (distance: number | undefined) => isUndefined(distance) ||
-    (!isUndefined(items[0].distance) && distance > items[0].distance);
-  const title = `${props.title} (${sum(items.filter(data =>
-    !hide(data.distance)).map(item => item.items.length))})`;
+  const count = sum(items.map(item => item.items.length));
+  const title = `${props.title} (${count})`;
   const firstItem = items[0].items[0];
-  const options = fetchInterpolationOptions(props.farmwareEnvs);
-  const interpolationPoints =
-    selectMostRecentPoints(props.items as TaggedGenericPointer[]);
   return <div className={"location-items-wrapper"}>
     <ExpandableHeader title={title} expanded={expanded}
       onClick={() => setExpanded(!expanded)} />
@@ -287,13 +281,12 @@ function ItemListWrapper(props: ItemListWrapperProps) {
             <p className={"title"}>
               {t("Interpolated Soil Z at")} ({chosenXY.x}, {chosenXY.y}):
             </p>
-            <p>{interpolatedZ(chosenXY, interpolationPoints, options)}mm</p>
+            <p>{interpolatedZ(chosenXY,
+              selectMostRecentPoints(props.items as TaggedGenericPointer[]),
+              fetchInterpolationOptions(props.farmwareEnvs))}mm</p>
           </div>}
         {items.map(data => {
           const key = JSON.stringify(data.xy);
-          if (hide(data.distance)) {
-            return <div key={key} className={"no-items"} />;
-          }
           switch (firstItem.kind) {
             case "Point":
               return (firstItem as TaggedPoint).body.pointer_type == "Plant"
@@ -477,7 +470,7 @@ const LocationActions = (props: LocationActionsProps) => {
       && !isUndefined(props.chosenLocation.y) &&
       <p>{round(distance(
         { x: props.currentBotLocation.x, y: props.currentBotLocation.y },
-        { x: props.chosenLocation.y, y: props.chosenLocation.y },
+        { x: props.chosenLocation.x, y: props.chosenLocation.y },
       ))}mm {t("from")} {t("FarmBot's current position")}
         &nbsp;({props.currentBotLocation.x}
         &nbsp;{props.currentBotLocation.y}

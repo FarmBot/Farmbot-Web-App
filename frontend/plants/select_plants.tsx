@@ -2,8 +2,9 @@ import React from "react";
 import { NavigateFunction, useNavigate } from "react-router";
 import { connect } from "react-redux";
 import { Everything, TimeSettings } from "../interfaces";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { PlantInventoryItem } from "./plant_inventory_item";
-import { destroy } from "../api/crud";
+import { deleteSelectedPoints } from "../api/delete_points";
 import {
   unselectPlant, selectPoint, setHoveredPlant,
 } from "../farm_designer/map/actions";
@@ -42,12 +43,12 @@ import {
 import { PointInventoryItem } from "../points/point_inventory_item";
 import { ToolSlotInventoryItem } from "../tools";
 import {
-  getWebAppConfigValue, GetWebAppConfigValue,
+  getWebAppConfigValueFromResources, GetWebAppConfigValue,
 } from "../config_storage/actions";
 import { BooleanSetting, NumericSetting } from "../session_keys";
 import { isBotOriginQuadrant } from "../farm_designer/interfaces";
 import { isActive } from "../tools/edit_tool";
-import { noop, uniq } from "lodash";
+import { uniq } from "lodash";
 import { POINTER_TYPES } from "../point_groups/criteria/interfaces";
 import { WeedInventoryItem } from "../weeds/weed_inventory_item";
 import { pointsSelectedByGroup } from "../point_groups/criteria";
@@ -102,7 +103,7 @@ export const POINTER_TYPE_LIST = () => [
 ];
 
 export const mapStateToProps = (props: Everything): SelectPlantsProps => {
-  const getWebAppConfig = getWebAppConfigValue(() => props);
+  const getWebAppConfig = getWebAppConfigValueFromResources(props.resources.index);
   const xySwap = !!getWebAppConfig(BooleanSetting.xy_swap);
   const rawQuadrant = getWebAppConfig(NumericSetting.bot_origin_quadrant);
   const quadrant = isBotOriginQuadrant(rawQuadrant) ? rawQuadrant : 2;
@@ -179,10 +180,8 @@ export class RawSelectPlants
     if (plantUUIDs && plantUUIDs.length > 0 &&
       confirm(t("Are you sure you want to delete {{length}} plants?",
         { length: plantUUIDs.length }))) {
-      plantUUIDs.map(uuid => {
-        this.props.dispatch(destroy(uuid, true))
-          .then(noop, noop);
-      });
+      this.props.dispatch(selectPoint(undefined));
+      this.props.dispatch(deleteSelectedPoints(plantUUIDs));
       this.navigate(Path.plants());
     }
   };
@@ -222,9 +221,8 @@ export class RawSelectPlants
   };
 
   ActionButtons = () => {
-    const unsavedPoints = betterCompact(this.selected.map(uuid =>
-      this.props.allPoints.filter(p => p.uuid == uuid)[0])
-      .filter(p => p?.specialStatus == SpecialStatus.DIRTY));
+    const unsavedPoints = selectedByUuid(this.props.allPoints, this.selected)
+      .filter(point => point.specialStatus == SpecialStatus.DIRTY);
     const bulkUpdateProps = {
       pointerType: this.selectionPointType,
       allPoints: this.props.allPoints,
@@ -334,13 +332,59 @@ export class RawSelectPlants
     });
   }
 
-  get selectedPointData() {
+  get selectionSections() {
     const { plants, allPoints, selectionPointType } = this.props;
-    return getSelectedPoints({
-      plants, allPoints, selectionPointType,
-      selected: this.selected,
-    });
+    if (!this.selected.length) { return []; }
+    const points = getFilteredPoints({ plants, allPoints, selectionPointType });
+    // Adjacent rows of the same type share a height. Keep selection order.
+    const sections: { type: PointType, items: typeof points }[] = [];
+    for (const point of selectedByUuid(points, this.selected)) {
+      const type = point.kind == "PlantTemplate" ? "Plant" : point.body.pointer_type;
+      const previous = sections[sections.length - 1];
+      if (previous?.type == type) {
+        previous.items.push(point);
+      } else {
+        sections.push({ type, items: [point] });
+      }
+    }
+    return sections;
   }
+
+  renderItem = (p: TaggedPoint | TaggedPlant) => {
+    if (p.kind == "PlantTemplate" || p.body.pointer_type == "Plant") {
+      return <PlantInventoryItem
+        key={p.uuid}
+        plant={p as TaggedPlant}
+        hovered={false}
+        dispatch={this.props.dispatch} />;
+    } else {
+      switch (p.body.pointer_type) {
+        case "GenericPointer":
+          return <PointInventoryItem
+            key={p.uuid}
+            tpp={p as TaggedGenericPointer}
+            hovered={false}
+            dispatch={this.props.dispatch} />;
+        case "Weed":
+          return <WeedInventoryItem
+            key={p.uuid}
+            tpp={p as TaggedWeedPointer}
+            hovered={false}
+            dispatch={this.props.dispatch} />;
+        case "ToolSlot":
+          return <ToolSlotInventoryItem
+            key={p.uuid}
+            hovered={false}
+            dispatch={this.props.dispatch}
+            toolSlot={p as TaggedToolSlotPointer}
+            isActive={this.props.isActive}
+            tools={this.props.tools}
+            noUTM={this.props.noUTM}
+            toolTransformProps={this.props.toolTransformProps}
+            hideDropdown={true} />;
+      }
+    }
+  };
 
   get allPointUuids() {
     return this.filteredPoints.map(p => p.uuid);
@@ -378,47 +422,29 @@ export class RawSelectPlants
       <this.ActionButtons />
 
       <DesignerPanelContent panelName={"plant-selection"}>
-        {this.selectedPointData.map(p => {
-          if (p.kind == "PlantTemplate" || p.body.pointer_type == "Plant") {
-            return <PlantInventoryItem
-              key={p.uuid}
-              plant={p as TaggedPlant}
-              hovered={false}
-              dispatch={dispatch} />;
-          } else {
-            switch (p.body.pointer_type) {
-              case "GenericPointer":
-                return <PointInventoryItem
-                  key={p.uuid}
-                  tpp={p as TaggedGenericPointer}
-                  hovered={false}
-                  dispatch={this.props.dispatch} />;
-              case "Weed":
-                return <WeedInventoryItem
-                  key={p.uuid}
-                  tpp={p as TaggedWeedPointer}
-                  hovered={false}
-                  dispatch={this.props.dispatch} />;
-              case "ToolSlot":
-                return <ToolSlotInventoryItem
-                  key={p.uuid}
-                  hovered={false}
-                  dispatch={this.props.dispatch}
-                  toolSlot={p as TaggedToolSlotPointer}
-                  isActive={this.props.isActive}
-                  tools={this.props.tools}
-                  noUTM={this.props.noUTM}
-                  toolTransformProps={this.props.toolTransformProps}
-                  hideDropdown={true} />;
-            }
-          }
-        })}
+        {this.selectionSections.map(({ type, items }, i) =>
+          type == "ToolSlot" || items.length == 1
+            ? items.map(this.renderItem)
+            : <InventoryList key={i} items={items} renderItem={this.renderItem} />)}
       </DesignerPanelContent>
     </DesignerPanel>;
   }
 }
 
-export const SelectPlants = connect(mapStateToProps)(RawSelectPlants);
+export const selectionStateEqual = (next: Everything, previous: Everything) => {
+  const a = next.resources.consumers.farm_designer;
+  const b = previous.resources.consumers.farm_designer;
+  return next.resources.index === previous.resources.index
+    && next.dispatch === previous.dispatch
+    && a.selectedPoints === b.selectedPoints
+    && a.selectionPointType === b.selectionPointType
+    && a.openedSavedGarden === b.openedSavedGarden
+    && a.bulkPlantSlug === b.bulkPlantSlug;
+};
+
+export const SelectPlants = connect(mapStateToProps, undefined, undefined, {
+  areStatesEqual: selectionStateEqual,
+})(RawSelectPlants);
 export default SelectPlants;
 
 export interface GetFilteredPointsProps {
@@ -443,14 +469,13 @@ export const getFilteredPoints = (props: GetFilteredPointsProps) => {
   return uniq(plantsAndOtherPoints.concat(plants).concat(otherPoints));
 };
 
-interface GetSelectedPointsProps extends GetFilteredPointsProps {
-  selected: UUID[];
-}
-
-const getSelectedPoints = (props: GetSelectedPointsProps) =>
-  props.selected
-    .map(uuid => getFilteredPoints(props).filter(p => p.uuid == uuid)[0])
-    .filter(p => p);
+const selectedByUuid = <T extends TaggedPlant | TaggedPoint>(
+  points: T[], selected: UUID[],
+) => {
+  if (!selected.length) { return []; }
+  const byUuid = new Map(points.map(point => [point.uuid, point]));
+  return betterCompact(selected.map(uuid => byUuid.get(uuid)));
+};
 
 enum PointerType {
   Plant = "Plant",

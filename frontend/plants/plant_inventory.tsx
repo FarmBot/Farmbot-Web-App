@@ -1,9 +1,10 @@
 import React from "react";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { connect } from "react-redux";
 import { PlantInventoryItem } from "./plant_inventory_item";
 import { Everything, PlantsPanelState } from "../interfaces";
 import { Panel } from "../farm_designer/panel_header";
-import { getPlants } from "../farm_designer/state_to_props";
+import { getPlantInventory } from "../farm_designer/state_to_props";
 import { TaggedPlant } from "../farm_designer/map/interfaces";
 import {
   EmptyStateWrapper, EmptyStateGraphic,
@@ -16,10 +17,7 @@ import {
 import { t } from "../i18next_wrapper";
 import { SearchField } from "../ui/search_field";
 import {
-  selectAllActivePoints,
-  selectAllPlantPointers,
-  selectAllPlantTemplates,
-  selectAllPointGroups, selectAllSavedGardens,
+  selectAllPlantTemplates, selectAllSavedGardens,
 } from "../resources/selectors";
 import {
   TaggedSavedGarden, TaggedPointGroup, TaggedPoint, TaggedPlantTemplate,
@@ -30,14 +28,12 @@ import { pointGroupSubset, uncategorizedGroupSubset } from "./select_plants";
 import { Collapse, Position } from "@blueprintjs/core";
 import { createGroup } from "../point_groups/actions";
 import { DEFAULT_CRITERIA } from "../point_groups/criteria/interfaces";
-import { deletePoints } from "../api/delete_points";
+import { deleteAllIds } from "../api/delete_points_handler";
 import { Path } from "../internal_urls";
 import { WebAppNumberSetting } from "../settings/farm_designer_settings";
 import { NumericSetting, BooleanSetting } from "../session_keys";
 import { Help, Popover, Row } from "../ui";
-import {
-  GetWebAppConfigValue, getWebAppConfigValue,
-} from "../config_storage/actions";
+import { GetWebAppConfigValue } from "../config_storage/actions";
 import { NavigationContext } from "../routes_helpers";
 import { NavigateFunction } from "react-router";
 
@@ -62,17 +58,13 @@ interface PlantInventoryState {
 export function mapStateToProps(props: Everything): PlantInventoryProps {
   const { hoveredPlantListItem } = props.resources.consumers.farm_designer;
   return {
-    plants: getPlants(props.resources),
+    ...getPlantInventory(props.resources),
     dispatch: props.dispatch,
     hoveredPlantListItem,
-    groups: selectAllPointGroups(props.resources.index),
     savedGardens: selectAllSavedGardens(props.resources.index),
-    allPoints: selectAllActivePoints(props.resources.index),
     plantTemplates: selectAllPlantTemplates(props.resources.index),
-    plantPointerCount: selectAllPlantPointers(props.resources.index).length,
     openedSavedGarden: props.resources.consumers.farm_designer.openedSavedGarden,
     plantsPanelState: props.app.plantsPanelState,
-    getConfigValue: getWebAppConfigValue(() => props),
   };
 }
 
@@ -113,15 +105,14 @@ export class RawPlants
   render() {
     const { dispatch, plantsPanelState, plants } = this.props;
     const showPlants = !!this.props.getConfigValue(BooleanSetting.show_plants);
+    const search = this.state.searchTerm.toLowerCase();
     const filteredPlants = plants
-      .filter(p => p.body.name.toLowerCase()
-        .includes(this.state.searchTerm.toLowerCase()));
+      .filter(p => p.body.name.toLowerCase().includes(search));
     const plantGroups = pointGroupSubset(this.props.groups, "Plant");
     const filteredGroups = plantGroups
-      .filter(p => p.body.name.toLowerCase()
-        .includes(this.state.searchTerm.toLowerCase()));
+      .filter(p => p.body.name.toLowerCase().includes(search));
     const uncategorizedGroups = uncategorizedGroupSubset(this.props.groups);
-    const noSearchResults = this.state.searchTerm && filteredPlants.length == 0;
+    const noSearchResults = search && !filteredPlants.length;
     return <DesignerPanel panelName={"plant-inventory"} panel={Panel.Plants}>
       <DesignerPanelTop panel={Panel.Plants} withButton={true}>
         <SearchField nameKey={"plants"}
@@ -218,13 +209,7 @@ export class RawPlants
             !this.props.openedSavedGarden && plantsPanelState.plants &&
             <button className={"fb-button red delete"}
               title={t("delete all plants in garden")}
-              onClick={e => {
-                e.stopPropagation();
-                confirm(t("Delete all {{ count }} plants in your main garden?",
-                  { count: plants.length })) &&
-                  dispatch(deletePoints("plants",
-                    { pointer_type: "Plant" }));
-              }}>
+              onClick={deleteAllIds(dispatch, "plants", plants)}>
               {t("delete all")}
             </button>}>
           <EmptyStateWrapper
@@ -238,12 +223,12 @@ export class RawPlants
             text={noSearchResults ? undefined : Content.NO_PLANTS}
             textElement={noSearchResults ? this.noResult : undefined}
             colorScheme={"plants"}>
-            {filteredPlants.map(p =>
-              <PlantInventoryItem
+            <InventoryList items={filteredPlants}
+              renderItem={p => <PlantInventoryItem
                 key={p.uuid}
                 plant={p}
                 hovered={this.props.hoveredPlantListItem === p.uuid}
-                dispatch={dispatch} />)}
+                dispatch={dispatch} />} />
           </EmptyStateWrapper>
         </PanelSection>
       </DesignerPanelContent>
@@ -251,7 +236,18 @@ export class RawPlants
   }
 }
 
-export const Plants = connect(mapStateToProps)(RawPlants);
+export const plantInventoryStateEqual = (next: Everything, previous: Everything) =>
+  next.resources.index === previous.resources.index
+  && next.resources.consumers.farm_designer.hoveredPlantListItem ===
+    previous.resources.consumers.farm_designer.hoveredPlantListItem
+  && next.resources.consumers.farm_designer.openedSavedGarden ===
+    previous.resources.consumers.farm_designer.openedSavedGarden
+  && next.app.plantsPanelState === previous.app.plantsPanelState
+  && next.dispatch === previous.dispatch;
+
+export const Plants = connect(mapStateToProps, undefined, undefined, {
+  areStatesEqual: plantInventoryStateEqual,
+})(RawPlants);
 export default Plants;
 
 export interface PanelSectionProps {

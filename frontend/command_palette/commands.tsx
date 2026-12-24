@@ -1,4 +1,6 @@
 import React from "react";
+import { memoizeLast } from "../util/memoize_last";
+import { navigateToMap } from "../farm_designer/panel_navigation";
 import { isNumber, startCase } from "lodash";
 import { NavigateFunction } from "react-router";
 import {
@@ -264,7 +266,7 @@ const panelCommands = (props: BuildCommandProps): Command[] => {
     const open = () => {
       if (isMap) {
         props.dispatch(setPanelOpen(false));
-        props.navigate(Path.designer());
+        navigateToMap(props.navigate);
       } else {
         openPanel(props, panel);
       }
@@ -795,7 +797,7 @@ const selectionCommand = (props: BuildCommandProps): Command => {
       && Path.getSlug(Path.plants()) == "select";
     if (selectionPanelOpen) {
       props.dispatch(setPanelOpen(false));
-      props.navigate(Path.designer());
+      navigateToMap(props.navigate);
     }
   };
   const actions: CommandAction[] = [
@@ -2382,7 +2384,7 @@ const sequenceCommands = (props: BuildCommandProps): Command[] => {
         execute: () => {
           props.dispatch(visualizeInMap(sequence.uuid));
           props.dispatch(setPanelOpen(false));
-          props.navigate(Path.designer());
+          navigateToMap(props.navigate);
         },
       },
       {
@@ -2441,7 +2443,7 @@ const gardenCommand = (props: BuildCommandProps): Command => {
       id: "snapshot",
       ...localized("Snapshot current"),
       aliases: ["save current garden", "capture garden", "snapshot garden"],
-      execute: () => snapshotGarden(props.navigate),
+      execute: () => props.dispatch(snapshotGarden(props.navigate)),
     },
     {
       id: "create",
@@ -2492,19 +2494,25 @@ const createCurve = (type: CurveType, navigate: NavigateFunction) =>
       .catch(() => { });
   };
 
-const addCommands = (props: BuildCommandProps): Command[] => {
+const currentXY = (state: Everything) => {
+  const { x, y } = validBotLocationData(state.bot.hardware.location_data).position;
+  return isNumber(x) && isNumber(y) ? { x: round(x), y: round(y) } : undefined;
+};
+
+const addCommands = (
+  props: BuildCommandProps, hasPosition: boolean,
+): Command[] => {
   const index = props.state.resources.index;
   const designer = props.state.resources.consumers.farm_designer;
   const getConfigValue = getWebAppConfigValueFromResources(index);
   const threeDGrid =
     !!getConfigValue(BooleanSetting.three_d_garden);
-  const botPosition = validBotLocationData(
-    props.state.bot.hardware.location_data).position;
-  const botXY = isNumber(botPosition.x) && isNumber(botPosition.y)
-    ? { x: round(botPosition.x), y: round(botPosition.y) }
-    : undefined;
   const locationUnavailable = t("FarmBot position unknown.");
+  const addHere = localized("Add at current location");
+  const addGrid = localized("Add grid");
+  const addNew = localized("Add new");
   const decodeHtmlEntities = (value: string) => {
+    if (!value.includes("&")) { return value; }
     const textarea = document.createElement("textarea");
     textarea.innerHTML = value;
     return textarea.value;
@@ -2527,13 +2535,13 @@ const addCommands = (props: BuildCommandProps): Command[] => {
     const actions: CommandAction[] = [
       {
         id: "add-new",
-        ...localized("Add new"),
+        ...addNew,
         aliases: ["new plant", "create plant"],
         execute: () => openCrop(slug),
       },
       {
         id: "add-grid",
-        ...localized("Add grid"),
+        ...addGrid,
         aliases: [
           `${crop.name} grid`,
           `grid of ${crop.name}`,
@@ -2565,23 +2573,27 @@ const addCommands = (props: BuildCommandProps): Command[] => {
       },
       {
         id: "add-current",
-        ...localized("Add at current location"),
+        ...addHere,
         aliases: [
           `plant ${crop.name} here`,
           `${crop.name} at FarmBot`,
           `${crop.name} at current position`,
         ],
-        unavailable: botXY ? undefined : locationUnavailable,
-        execute: () => botXY && createPlant({
-          cropName: crop.name,
-          slug,
-          gardenCoords: botXY,
-          gridSize: undefined,
-          dispatch: props.dispatch,
-          openedSavedGarden: designer.openedSavedGarden,
-          depth: parseInt("" +
-            getConfigValue(NumericSetting.default_plant_depth)),
-          designer,
+        unavailable: hasPosition ? undefined : locationUnavailable,
+        execute: () => props.dispatch((dispatch: Function, getState: GetState) => {
+          const gardenCoords = currentXY(getState());
+          if (!gardenCoords) { return false; }
+          return createPlant({
+            cropName: crop.name,
+            slug,
+            gardenCoords,
+            gridSize: undefined,
+            dispatch,
+            openedSavedGarden: designer.openedSavedGarden,
+            depth: parseInt("" +
+              getConfigValue(NumericSetting.default_plant_depth)),
+            designer,
+          });
         }),
       },
     ];
@@ -2664,69 +2676,75 @@ const sensorCommands = (props: BuildCommandProps): Command[] => {
   });
 };
 
-const locatedResourceCommand = (
-  props: BuildCommandProps,
-  data: ResourceCommandData,
-): Command => {
-  const { location } = data;
-  const name = location
-    ? `${data.name} (${location.x}, ${location.y}, ${location.z})`
-    : data.name;
-  const movementUnavailable = commandUnavailable(props)
-    || (!location ? t("No location is assigned to this resource.") : undefined);
-  const currentZ = validBotLocationData(
-    props.state.bot.hardware.location_data).position.z || 0;
-  const go = (includeZ: boolean) => {
-    if (!location) { return; }
-    return moveAbsolute({
-      x: location.x,
-      y: location.y,
-      z: includeZ ? location.z : currentZ,
-    });
-  };
-  const open = openResource(props, data.path);
-  const actions: CommandAction[] = [
-    {
-      id: "go-xy",
-      ...localized("Go (XY)"),
-      aliases: ["move", "go to", "XY"],
-      unavailable: movementUnavailable,
-      execute: () => go(false),
-    },
-    {
-      id: "go-xyz",
-      ...localized("Go (XYZ)"),
-      aliases: ["move", "go to", "XYZ"],
-      unavailable: movementUnavailable,
-      execute: () => go(true),
-    },
-    {
-      id: "open",
-      ...localized("Open"),
-      aliases: ["edit", "view", "navigate"],
-      execute: open,
-    },
-    {
-      id: "delete",
-      ...localized("Delete"),
-      aliases: ["remove", "destroy"],
-      unavailable: data.deleteUnavailable,
-      execute: () => props.dispatch(crud.destroy(data.uuid)),
-    },
-  ];
-  return {
-    id: data.id,
-    ...localized(name),
-    aliases: [data.kind, data.name, ...(data.aliases || [])],
-    group: "resources",
-    imageIcon: data.imageIcon || TAB_ICON[data.panel],
-    themeAwareImageIcon: !data.imageIcon,
-    actions,
-    execute: actions[0].execute,
+const locatedResourceCommand = (props: BuildCommandProps, unavailable?: string) => {
+  const goXY = localized("Go (XY)");
+  const goXYZ = localized("Go (XYZ)");
+  const openLabel = localized("Open");
+  const deleteLabel = localized("Delete");
+  return (data: ResourceCommandData): Command => {
+    const { location } = data;
+    const name = location
+      ? `${data.name} (${location.x}, ${location.y}, ${location.z})`
+      : data.name;
+    const movementUnavailable = unavailable
+      || (!location ? t("No location is assigned to this resource.") : undefined);
+    const go = (includeZ: boolean) => {
+      if (!location) { return; }
+      if (includeZ) { return moveAbsolute(location); }
+      return props.dispatch((_: Function, getState: GetState) => {
+        const { position } = validBotLocationData(
+          getState().bot.hardware.location_data);
+        return moveAbsolute({ ...location, z: position.z || 0 });
+      });
+    };
+    const open = openResource(props, data.path);
+    const actions: CommandAction[] = [
+      {
+        id: "go-xy",
+        ...goXY,
+        aliases: ["move", "go to", "XY"],
+        unavailable: movementUnavailable,
+        execute: () => go(false),
+      },
+      {
+        id: "go-xyz",
+        ...goXYZ,
+        aliases: ["move", "go to", "XYZ"],
+        unavailable: movementUnavailable,
+        execute: () => go(true),
+      },
+      {
+        id: "open",
+        ...openLabel,
+        aliases: ["edit", "view", "navigate"],
+        execute: open,
+      },
+      {
+        id: "delete",
+        ...deleteLabel,
+        aliases: ["remove", "destroy"],
+        unavailable: data.deleteUnavailable,
+        execute: () => props.dispatch(crud.destroy(data.uuid)),
+      },
+    ];
+    return {
+      id: data.id,
+      // Coordinates and user-defined resource names are literal data.
+      name,
+      englishName: name,
+      aliases: [data.kind, data.name, ...(data.aliases || [])],
+      group: "resources",
+      imageIcon: data.imageIcon || TAB_ICON[data.panel],
+      themeAwareImageIcon: !data.imageIcon,
+      actions,
+      execute: actions[0].execute,
+    };
   };
 };
 
-const locatedResourceCommands = (props: BuildCommandProps): Command[] => {
+const locatedResourceCommands = (
+  props: BuildCommandProps, unavailable?: string,
+): Command[] => {
   const index = props.state.resources.index;
   const tools = selectAllTools(index);
   const slots = selectAllToolSlotPointers(index);
@@ -2806,7 +2824,7 @@ const locatedResourceCommands = (props: BuildCommandProps): Command[] => {
       deleteUnavailable,
     });
   });
-  return resources.map(data => locatedResourceCommand(props, data));
+  return resources.map(locatedResourceCommand(props, unavailable));
 };
 
 interface NavigationResourceCommandData {
@@ -3023,7 +3041,33 @@ const lowerSettingsPriority = (command: Command): Command =>
     ? { ...command, priority: (command.priority || 0) - 1 }
     : command;
 
-export const buildCommands = (props: BuildCommandProps): Command[] => [
+// Reuse the two large resource lists across searches and visits. Only their
+// underlying resources, targets and availability invalidate them.
+export const createResourceSelectors = () => ({
+  locations: memoizeLast(locatedResourceCommands, ([a, status], [b, previous]) => {
+    const next = a.state.resources.index;
+    const prev = b.state.resources.index;
+    return a.dispatch === b.dispatch && a.navigate === b.navigate
+      && status === previous && next.deletingPoints === prev.deletingPoints
+      && next.byKind.Point === prev.byKind.Point
+      && next.byKind.Tool === prev.byKind.Tool
+      && next.byKind.Device === prev.byKind.Device;
+  }),
+  crops: memoizeLast(addCommands, ([a, available], [b, previous]) => {
+    const next = a.state.resources;
+    const prev = b.state.resources;
+    return a.dispatch === b.dispatch && a.navigate === b.navigate
+      && available === previous
+      && next.consumers.farm_designer === prev.consumers.farm_designer
+      && next.index.byKind.Crop === prev.index.byKind.Crop
+      && next.index.byKind.WebAppConfig === prev.index.byKind.WebAppConfig;
+  }),
+});
+
+export const buildCommands = (
+  props: BuildCommandProps,
+  selectors = createResourceSelectors(),
+): Command[] => [
   ...panelCommands(props),
   shopCommand(),
   followFarmBotCommand(),
@@ -3056,12 +3100,12 @@ export const buildCommands = (props: BuildCommandProps): Command[] => [
   powerCommand(props),
   ...directDeviceCommands(props),
   ...moveToCommands(props),
-  ...locatedResourceCommands(props),
+  ...selectors.locations(props, commandUnavailable(props)),
   ...sensorCommands(props),
   ...peripheralCommands(props),
   ...sequenceCommands(props),
   ...regimenCommands(props),
   gardenCommand(props),
-  ...addCommands(props),
+  ...selectors.crops(props, !!currentXY(props.state)),
   ...resourceNavigationCommands(props),
 ].map(lowerSettingsPriority);

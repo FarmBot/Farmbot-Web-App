@@ -18,14 +18,12 @@ export interface ImageFlipperProps {
   hover?(hovered: string | undefined): void;
   target?: Record<"x" | "y", number> | undefined;
   flipActionOverride?(nextIndex: number): void;
+  preload?: boolean;
   autoFocus?: boolean;
   stopKeyDownPropagation?: boolean;
 }
 
-export interface ImageFlipperState {
-  disablePrev: boolean;
-  disableNext: boolean;
-}
+export type ImageSize = Record<"width" | "height", number>;
 
 export interface FlipperImageProps {
   image: TaggedImage;
@@ -34,17 +32,16 @@ export interface FlipperImageProps {
   dispatch: Function;
   getConfigValue: GetWebAppConfigValue;
   flipperId: string;
+  hidden?: boolean;
   env: UserEnv;
-  onImageLoad(img: HTMLImageElement): void;
+  onImageLoad(size: ImageSize): void;
   hover?(hovered: string | undefined): void;
   target?: Record<"x" | "y", number> | undefined;
   dark?: boolean;
 }
 
 export interface FlipperImageState {
-  isLoaded: boolean;
-  width: number | undefined;
-  height: number | undefined;
+  size?: ImageSize;
 }
 
 export interface PlaceholderImgProps {
@@ -153,4 +150,5 @@ export interface PhotosComponentState {
   crop: boolean;
   rotate: boolean;
   fullscreen: boolean;
+  scrubbing: boolean;
 }

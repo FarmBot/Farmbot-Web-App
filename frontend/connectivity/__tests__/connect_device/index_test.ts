@@ -24,7 +24,6 @@ import {
   ALLOWED_CHANNEL_NAMES, ALLOWED_MESSAGE_TYPES, Farmbot, TaggedLog,
 } from "farmbot";
 import * as connectivity from "../../index";
-import * as browserSpeech from "browser-speech";
 import { MessageType } from "../../../sequences/interfaces";
 import { FbjsEventName } from "farmbot/dist/constants";
 import {
@@ -43,13 +42,11 @@ let dispatchNetworkUpSpy: jest.SpyInstance;
 let dispatchNetworkDownSpy: jest.SpyInstance;
 let forceOnlineSpy: jest.SpyInstance;
 let getWebAppConfigValueSpy: jest.SpyInstance;
-let talkSpy: jest.SpyInstance;
 let beepSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockConfigValue = false;
-  talkSpy = jest.spyOn(browserSpeech, "talk").mockImplementation(jest.fn());
   beepSpy = jest.spyOn(beepSupport, "beep").mockImplementation(jest.fn());
   dispatchNetworkUpSpy =
     jest.spyOn(connectivity, "dispatchNetworkUp").mockImplementation(jest.fn());
@@ -63,7 +60,6 @@ beforeEach(() => {
 
 afterEach(() => {
   mockConfigValue = false;
-  talkSpy.mockRestore();
   beepSpy.mockRestore();
   dispatchNetworkUpSpy.mockRestore();
   dispatchNetworkDownSpy.mockRestore();
@@ -155,20 +151,44 @@ describe("speakLogAloud", () => {
   const fakeSpeakLog = fakeLog(MessageType.info);
   fakeSpeakLog.message = "hello";
 
-  it("doesn't call browser-speech", () => {
-    mockConfigValue = false;
-    const speak = speakLogAloud(jest.fn());
-    speak(fakeSpeakLog);
-    expect(talkSpy).not.toHaveBeenCalled();
+  const speak = jest.fn();
+  const originalSpeech = window.speechSynthesis;
+  const originalUtterance = window.SpeechSynthesisUtterance;
+
+  beforeEach(() => {
+    Object.assign(window, {
+      speechSynthesis: { speak },
+      SpeechSynthesisUtterance: class {
+        constructor(public text: string) { }
+      },
+    });
   });
 
-  it("calls browser-speech", () => {
+  afterEach(() => {
+    Object.assign(window, {
+      speechSynthesis: originalSpeech,
+      SpeechSynthesisUtterance: originalUtterance,
+    });
+  });
+
+  it("stays silent when disabled", () => {
+    speakLogAloud(jest.fn())(fakeSpeakLog);
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it("speaks the message in the browser language", () => {
     mockConfigValue = true;
-    const speak = speakLogAloud(jest.fn());
-    speak(fakeSpeakLog);
-    expect(talkSpy).toHaveBeenCalledWith("hello", expect.any(String));
-    const lang = talkSpy.mock.calls[0]?.[1];
-    expect(lang?.length).toEqual(2);
+    speakLogAloud(jest.fn())(fakeSpeakLog);
+    expect(speak).toHaveBeenCalledWith(expect.objectContaining({
+      text: "hello", lang: navigator.language,
+    }));
+  });
+
+  it("skips speech in browsers without speech synthesis", () => {
+    mockConfigValue = true;
+    Object.assign(window, { speechSynthesis: undefined });
+    speakLogAloud(jest.fn())(fakeSpeakLog);
+    expect(speak).not.toHaveBeenCalled();
   });
 });
 

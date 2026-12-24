@@ -177,6 +177,7 @@ export interface MoveParams {
 
 export interface SpliceParams {
   index: number;
+  dispatch: Function;
   sequence: TaggedSequence;
   step: SequenceBodyItem;
 }

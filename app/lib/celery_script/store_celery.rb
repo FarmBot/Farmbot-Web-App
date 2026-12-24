@@ -16,8 +16,7 @@ module CeleryScript
 
     def execute
       Sequence.transaction do
-        sequence.primary_nodes.destroy_all
-        sequence.edge_nodes.destroy_all
+        sequence.clear_nodes
         FirstPass.run!(sequence: sequence, body: body, args: args)
         sequence.reload
       end

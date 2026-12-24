@@ -1,3 +1,4 @@
+import { connect } from "react-redux";
 import { Everything } from "../interfaces";
 import { SequencesProps, HardwareFlags, FarmwareConfigs } from "./interfaces";
 import { selectAllSequences, findSequence } from "../resources/selectors";
@@ -89,3 +90,18 @@ const getFarmwareData = (props: Everything) => {
     cameraCalibrated: cameraCalibrated(env),
   };
 };
+
+// Motion updates change the coordinates many times a second. The editor
+// only uses firmware settings, installed farmwares and sync status.
+export const sequenceStateEqual = (next: Everything, prev: Everything) =>
+  next.resources === prev.resources &&
+  next.app.sequencesPanelState === prev.app.sequencesPanelState &&
+  next.bot.hardware.mcu_params === prev.bot.hardware.mcu_params &&
+  next.bot.hardware.process_info.farmwares ===
+    prev.bot.hardware.process_info.farmwares &&
+  next.bot.hardware.informational_settings.sync_status ===
+    prev.bot.hardware.informational_settings.sync_status;
+
+export const connectSequences = connect(
+  mapStateToProps, undefined, undefined, { areStatesEqual: sequenceStateEqual },
+);

@@ -5,7 +5,7 @@ import {
 } from "../farm_designer/designer_panel";
 import { t } from "../i18next_wrapper";
 import { TaggedToolSlotPointer, SpecialStatus } from "farmbot";
-import { edit, save, destroy } from "../api/crud";
+import { save, destroy } from "../api/crud";
 import { Panel } from "../farm_designer/panel_header";
 import { SlotEditRows } from "./tool_slot_edit_components";
 import { hasUTM } from "../settings/firmware/firmware_hardware_support";
@@ -36,8 +36,7 @@ export class RawEditToolSlot
 
   updateSlot = (toolSlot: TaggedToolSlotPointer) =>
     (update: Partial<TaggedToolSlotPointer["body"]>) => {
-      this.props.dispatch(edit(toolSlot, update));
-      this.props.dispatch(save(toolSlot.uuid))
+      this.props.dispatch(save(toolSlot.uuid, update))
         .then(() => this.setState({ saveError: false }))
         .catch(() => this.setState({ saveError: true }));
     };

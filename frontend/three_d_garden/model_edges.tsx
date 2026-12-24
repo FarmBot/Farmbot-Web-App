@@ -1,7 +1,7 @@
 import React from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
-  BufferAttribute, BufferGeometry, EdgesGeometry, InstancedBufferGeometry,
+  BufferAttribute, BufferGeometry, InstancedBufferGeometry,
   InstancedMesh, LineBasicMaterial, LineSegments, Material, Matrix4, Mesh,
   MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, Object3D, Scene,
   TubeGeometry,
@@ -9,6 +9,7 @@ import {
 import {
   createModelEdgeBatch, type EdgePart, syncEdgeStyle,
 } from "./model_edge_batches";
+import { modelCreases } from "./model_creases";
 import { SECTION_CLIPPING_EXEMPT } from "./section";
 import {
   configureTubeSilhouette, createTubeSilhouette, mergedTubeParts,
@@ -22,8 +23,9 @@ const ASSEMBLIES = new Set([
 ]);
 
 interface EdgeGeometry {
-  geometry: EdgesGeometry;
+  geometry: BufferGeometry;
   references: number;
+  reusable(): boolean;
 }
 
 const geometryCache = new WeakMap<BufferGeometry, EdgeGeometry>();
@@ -38,19 +40,28 @@ const creaseSource = (source: BufferGeometry) => {
 
 const acquireGeometry = (source: BufferGeometry) => {
   const cached = geometryCache.get(source);
-  if (cached) {
+  if (cached && (cached.references || cached.reusable())) {
     cached.references++;
     return cached.geometry;
   }
-  const geometry = new EdgesGeometry(creaseSource(source), EDGE_ANGLE);
-  geometryCache.set(source, { geometry, references: 1 });
+  const geometry = modelCreases(creaseSource(source), EDGE_ANGLE);
+  const { index } = source;
+  const position = source.attributes.position;
+  const version = position instanceof BufferAttribute && position.version;
+  const indexVersion = index?.version;
+  const reusable = () => position instanceof BufferAttribute
+    && source.attributes.position === position && position.version === version
+    && source.index === index && index?.version === indexVersion
+    && !mergedTubeParts.has(source);
+  geometryCache.set(source, { geometry, references: 1, reusable });
   return geometry;
 };
 
 const releaseGeometry = (source: BufferGeometry) => {
   const cached = geometryCache.get(source);
   if (cached && --cached.references == 0) {
-    geometryCache.delete(source);
+    if (!cached.reusable()) { geometryCache.delete(source); }
+    // Free GPU buffers. The weak key lets a remounted model reuse CPU vertices.
     cached.geometry.dispose();
   }
 };
@@ -77,7 +88,7 @@ const createLines = (geometry: BufferGeometry) => {
   return lines;
 };
 
-const createInstanceLines = (source: EdgesGeometry, mesh: InstancedMesh) => {
+const createInstanceLines = (source: BufferGeometry, mesh: InstancedMesh) => {
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute("position", source.getAttribute("position").clone());
   const lines = createLines(geometry);
@@ -362,11 +373,14 @@ const bindEdgeRendering = (
   batchScene: boolean,
   takeUpdate: () => boolean,
 ) => {
-  const binding = createModelEdges(scene, batchScene);
+  let binding: ReturnType<typeof createModelEdges> | undefined =
+    createModelEdges(scene, batchScene);
   let override = false;
   const original = scene.onBeforeRender;
   const beforeRender: Scene["onBeforeRender"] = (...args) => {
     original.apply(scene, args);
+    // Another render hook may still wrap this one after Suspense hides it.
+    if (!binding) { return; }
     const overrideMaterial = !!scene.overrideMaterial;
     if (override != overrideMaterial) {
       // The selection passes only need the solid geometry's depth and mask.
@@ -378,7 +392,8 @@ const bindEdgeRendering = (
   scene.onBeforeRender = beforeRender;
   return () => {
     if (scene.onBeforeRender == beforeRender) { scene.onBeforeRender = original; }
-    binding.dispose();
+    binding?.dispose();
+    binding = undefined;
   };
 };
 

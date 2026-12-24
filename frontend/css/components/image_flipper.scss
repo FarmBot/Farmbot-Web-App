@@ -42,7 +42,7 @@
 }
 
 body:has(.app.dark) {
-  // sass-lint:disable no-ids
+  // stylelint-disable-next-line selector-max-id
   .image-flipper:not(#fullscreen-flipper) .image-flipper-image {
     &.placeholder {
       filter: invert(1);
@@ -316,6 +316,15 @@ body:has(.app.darl) {
         color: $medium_gray;
       }
     }
+  }
+  .photo-marks {
+    position: absolute;
+    top: 0.53rem;
+    left: -2.5px;
+    height: 0.55rem;
+    width: 100%;
+    background: linear-gradient(to left,
+      color.adjust($dark_gray, $alpha: -0.75) 0.5px, transparent 0.5px);
   }
   .bp6-slider {
     margin-left: 2rem;

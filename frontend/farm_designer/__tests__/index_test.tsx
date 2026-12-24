@@ -1,13 +1,16 @@
 import React from "react";
+import { Provider } from "react-redux";
+import { createStore } from "redux";
 import {
   getDefaultAxisLength, getGridSize, RawFarmDesigner as FarmDesigner,
 } from "../index";
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { FarmDesignerProps, GardenMapProps } from "../interfaces";
 import { bot } from "../../__test_support__/fake_state/bot";
 import {
-  fakeImage, fakeWebAppConfig,
+  fakeFarmwareEnv, fakeImage, fakeWebAppConfig,
 } from "../../__test_support__/fake_state/resources";
+import { namespace3D } from "../../settings/three_d_settings";
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import { fakeTimeSettings } from "../../__test_support__/fake_time_settings";
 import {
@@ -82,10 +85,10 @@ describe("<FarmDesigner />", () => {
     toolSlots: [],
     crops: [],
     botLocationData: fakeBotLocationData(),
+    bot,
     botMcuParams: bot.hardware.mcu_params,
     botSize: fakeBotSize(),
     peripheralValues: [],
-    peripherals: [],
     eStopStatus: false,
     latestImages: [],
     cameraCalibrationData: fakeCameraCalibrationData(),
@@ -119,6 +122,21 @@ describe("<FarmDesigner />", () => {
       { gridSize: { x: number; y: number } } | undefined);
     expect(mapTransformProps?.gridSize.x).toEqual(2900);
     expect(mapTransformProps?.gridSize.y).toEqual(1230);
+  });
+
+  it("keeps layer settings current as the bot moves", () => {
+    const p = fakeProps();
+    const { rerender } = render(<FarmDesigner {...p} />);
+    const initial = lastLegendProps;
+    rerender(<FarmDesigner {...p} botLocationData={fakeBotLocationData()} />);
+    expect(lastLegendProps?.get3DConfigValue).toBe(initial?.get3DConfigValue);
+    expect(lastLegendProps?.set3DConfigValue).toBe(initial?.set3DConfigValue);
+    expect(lastLegendProps?.imageAgeInfo).toBe(initial?.imageAgeInfo);
+    const env = fakeFarmwareEnv();
+    env.body.key = namespace3D("grid");
+    env.body.value = "false";
+    rerender(<FarmDesigner {...p} farmwareEnvs={[env]} />);
+    expect(lastLegendProps?.get3DConfigValue?.("grid")).toEqual(0);
   });
 
   it("updates map settings when saved configuration changes", () => {
@@ -160,6 +178,8 @@ describe("<FarmDesigner />", () => {
     const p = fakeProps();
     p.designer.panelOpen = false;
     const { container } = render(<FarmDesigner {...p} />);
+    expect(container.querySelector(".farm-designer-panels"))
+      .toHaveAttribute("inert");
     expect(container.querySelector(".panel-nav")?.classList.contains("hidden"))
       .toBeFalsy();
     expect(container.querySelector(".farm-designer-panels")?.classList.contains("panel-open"))
@@ -198,18 +218,21 @@ describe("<FarmDesigner />", () => {
     expect(container.innerHTML).not.toContain("three-d-garden");
   });
 
-  it("toggles setting", () => {
+  it("saves only the changed layer when toggling plants", () => {
     const p = fakeProps();
     const state = fakeState();
     const dispatch = jest.fn();
-    state.resources = buildResourceIndex([fakeWebAppConfig()]);
+    const config = fakeWebAppConfig();
+    config.body.show_plants = true;
+    state.resources = buildResourceIndex([config]);
+    p.getConfigValue = configActions.getWebAppConfigValue(() => state);
     p.dispatch = jest.fn(x => x(dispatch, () => state));
     const ref = React.createRef<FarmDesigner>();
     render(<FarmDesigner {...p} ref={ref} />);
-    ref.current?.toggle(BooleanSetting.show_plants)();
-    expect(editSpy).toHaveBeenCalledWith(expect.any(Object), {
-      bot_origin_quadrant: 2
-    });
+    expect(editSpy).not.toHaveBeenCalled();
+    act(() => ref.current?.toggle(BooleanSetting.show_plants)());
+    expect(editSpy).toHaveBeenCalledTimes(1);
+    expect(editSpy).toHaveBeenCalledWith(config, { show_plants: false });
   });
 
   it("initializes setting", () => {
@@ -230,8 +253,30 @@ describe("<FarmDesigner />", () => {
     const p = fakeProps();
     p.getConfigValue = () => true;
     p.designer.threeDTime = "12:00";
-    const { container } = render(<FarmDesigner {...p} />);
+    const state = fakeState();
+    const { container } = render(<Provider store={createStore(() => state)}>
+      <FarmDesigner {...p} />
+    </Provider>);
     expect(container.innerHTML).toContain("three-d-garden");
+  });
+
+  it("keeps the 3D garden mounted behind a full-page editor", () => {
+    const p = fakeProps();
+    p.getConfigValue = () => true;
+    const state = fakeState();
+    const store = createStore(() => state);
+    const view = (hidden: boolean) => <Provider store={store}>
+      <FarmDesigner {...p} hidden={hidden} />
+    </Provider>;
+    const { container, rerender } = render(view(false));
+    const garden = container.querySelector(".three-d-garden");
+    expect(garden).toBeTruthy();
+    rerender(view(true));
+    expect(container.querySelector(".farm-designer"))
+      .toHaveAttribute("inert");
+    expect(container.querySelector(".three-d-garden")).toBe(garden);
+    rerender(view(false));
+    expect(container.querySelector(".three-d-garden")).toBe(garden);
   });
 
   it("falls back when WebGL is unavailable", () => {

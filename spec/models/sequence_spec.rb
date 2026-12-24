@@ -10,6 +10,18 @@ describe Sequence do
     j.deep_symbolize_keys
   end
 
+  it "keeps graph nodes internal to the sequence sync" do
+    sequence = FakeSequence.with_parameters
+    primary = sequence.primary_nodes.first
+    edge = sequence.edge_nodes.first
+    expect(primary).not_to receive(:broadcast!)
+    expect(edge).not_to receive(:broadcast!)
+    sequence.device.auto_sync_transaction do
+      primary.update!(kind: "wait")
+      edge.update!(value: 3000)
+    end
+  end
+
   it "enforces uniqueness of names" do
     PinBinding.destroy_all
     Sequence.destroy_all

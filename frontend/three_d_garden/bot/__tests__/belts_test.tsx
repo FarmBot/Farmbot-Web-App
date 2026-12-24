@@ -305,6 +305,13 @@ describe("belts", () => {
     expect(disposeEdges).not.toHaveBeenCalled();
     expect(geometry.modelEdgeGeometry.getAttribute("position")).toBe(position);
     expect((position as BufferAttribute).version).toBeGreaterThan(version);
+    for (const x of [-15, 401]) {
+      positionRef.current = { x, y: 0, z: 0 };
+      act(() => frameCallbacks.forEach(callback =>
+        callback({} as never, 0)));
+      expect(position.getX(0)).toBeCloseTo(0);
+      expect(position.getX(7)).toBeCloseTo(x + 50);
+    }
     unmount();
     expect(disposeSpy).toHaveBeenCalledTimes(1);
     expect(disposeEdges).toHaveBeenCalledTimes(1);

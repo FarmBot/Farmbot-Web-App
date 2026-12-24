@@ -1,10 +1,12 @@
 import React from "react";
+import { Provider } from "react-redux";
+import { createStore } from "redux";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import * as threeFiber from "@react-three/fiber";
 import { clone, cloneDeep } from "lodash";
 import { MountStage } from "farmbot/dist/resources/api_resources";
 import {
-  fakeFbosConfig, fakePlant, fakePoint, fakeSequence, fakeTool,
+  fakeFbosConfig, fakePinBinding, fakePlant, fakePoint, fakeSequence, fakeTool,
   fakeToolSlot, fakeWeed, fakeSceneObject, fakePeripheral, fakeSensor,
 } from "../../../__test_support__/fake_state/resources";
 import {
@@ -15,6 +17,7 @@ import { fakeTimeSettings } from "../../../__test_support__/fake_time_settings";
 import { fakeDesignerState } from
   "../../../__test_support__/fake_designer_state";
 import { INITIAL, INITIAL_POSITION } from "../../config";
+import { createBotPositionSnapshotStore } from "../../bot/position_spring";
 import {
   ThreeDLocationSelection, ThreeDObjectSelection,
 } from "../../selection_types";
@@ -32,7 +35,7 @@ import {
 import {
   LocationPopup, ObjectPopup, scaledObjectPopupPosition,
 } from "../popups";
-import { SelectedObjectOverlay } from "../overlay";
+import * as overlay from "../overlay";
 import {
   ThreeDObjectSelectionLayer,
   clearPendingSelectionLayerAnimation,
@@ -668,6 +671,52 @@ describe("selection resolve", () => {
 });
 
 describe("selection overlay and popups", () => {
+  it.each<[ThreeDObjectSelection["kind"], string, number[]]>([
+    ["utm", "v1.9", [12, 23, -34]],
+    ["gantryBeam", "v1.9", [12, 0, 0]],
+    ["electronics", "v1.9", [12, 0, 0]],
+    ["camera", "v1.8", [12, 23, -34]],
+    ["camera", "v1.9", [12, 23, 0]],
+    ["slot", "v1.9", [12, 0, 0]],
+  ])("tracks the rendered %s position on %s", (kind, kitVersion, offset) => {
+    const p = { ...layerProps(), ...resolveProps() };
+    p.config.kitVersion = kitVersion;
+    p.configPosition = { x: 100, y: 200, z: -50 };
+    const store = createBotPositionSnapshotStore({ x: 112, y: 223, z: -84 });
+    const selection = { kind, id: kind == "slot" ? 6 : 0 };
+    const popup = () => <ObjectPopup {...p}
+      botPositionStore={store}
+      object={resolveSelectedObject(p, selection)!}
+      visible={true} />;
+    const { container, rerender, unmount } = render(popup());
+    const anchor = container.querySelector<
+      Element & { position: { set: jest.Mock } }
+    >("[name=bot-popup-anchor]")!;
+    const set = anchor.position.set;
+    expect(set).toHaveBeenLastCalledWith(...offset);
+    store.publish({ x: 124, y: 246, z: -118 });
+    expect(set).toHaveBeenLastCalledWith(...offset.map(value => value * 2));
+    p.configPosition = { x: 112, y: 223, z: -84 };
+    rerender(popup());
+    expect(set).toHaveBeenLastCalledWith(...offset);
+    unmount();
+    const read = jest.spyOn(store, "getSnapshot");
+    store.publish(INITIAL_POSITION);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("keeps stationary slots fixed while the bot moves", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    const store = createBotPositionSnapshotStore(p.configPosition);
+    const subscribe = jest.spyOn(store, "subscribe");
+    const { container } = render(<ObjectPopup {...p}
+      botPositionStore={store}
+      object={resolveSelectedObject(p, { kind: "slot", id: 5 })!}
+      visible={true} />);
+    expect(container).toHaveTextContent("Empty slot");
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
   it("scales scene object popup clearance with camera distance", () => {
     const object = sceneObjectObject();
     const top = object.worldPosition[2] + object.sceneObject.body.z_size / 2;
@@ -715,7 +764,7 @@ describe("selection overlay and popups", () => {
   it("renders selected object overlays", () => {
     const refSpy = jest.spyOn(React, "useRef")
       .mockReturnValue({ current: { rotation: { z: 0 } } });
-    const visible = render(<SelectedObjectOverlay
+    const visible = render(<overlay.SelectedObjectOverlay
       object={plantObject()}
       config={clone(INITIAL)}
       showCrosshairs={true} />);
@@ -725,7 +774,7 @@ describe("selection overlay and popups", () => {
     expect(visible.container).toContainHTML("selected-object-y-crosshair");
     visible.unmount();
     refSpy.mockRestore();
-    const hidden = render(<SelectedObjectOverlay
+    const hidden = render(<overlay.SelectedObjectOverlay
       object={plantObject()}
       config={clone(INITIAL)}
       showCrosshairs={false} />);
@@ -935,6 +984,85 @@ describe("selection overlay and popups", () => {
     execSequence.mockRestore();
   });
 
+  it("shows live vacuum and verification pins in the UTM popup", async () => {
+    const p = layerProps();
+    p.popupSelection = { kind: "utm", id: 0 };
+    const seeder = fakeTool();
+    seeder.body.id = 4;
+    p.tools = [seeder];
+    p.deviceAccount = fakeDevice({ mounted_tool_id: 4 });
+    const vacuum = fakePeripheral();
+    Object.assign(vacuum.body, { type: "vacuum", label: "Pump", pin: 9 });
+    const sensor = fakeSensor();
+    Object.assign(sensor.body, { type: "tool_verification", pin: 62 });
+    const resources = buildResourceIndex([vacuum, sensor]);
+    const store = createStore(() => ({ resources }));
+    const view = (value: number) => {
+      const bot = cloneDeep(fakeBot);
+      bot.hardware.pins = { 9: { mode: 0, value }, 62: { mode: 0, value } };
+      return <Provider store={store}>
+        <ThreeDObjectSelectionLayer {...p} bot={bot} />
+      </Provider>;
+    };
+    const popup = render(view(0));
+    await popup.findByText("Pump");
+    const toggle = () => popup.container.querySelector(
+      ".tool-peripheral-action .fb-toggle-button");
+    expect(toggle()).toHaveClass("red");
+    expect(popup.getByText(/status: connected/i)).toBeInTheDocument();
+    popup.rerender(view(1));
+    expect(toggle()).toHaveClass("green");
+    expect(popup.getByText(/status: disconnected/i)).toBeInTheDocument();
+    popup.unmount();
+  });
+
+  it("updates lighting controls in an open gantry popup", async () => {
+    const p = layerProps();
+    p.popupSelection = { kind: "gantryBeam", id: 0 };
+    p.bot = cloneDeep(fakeBot);
+    p.bot.hardware.pins = { 7: { mode: 0, value: 1 } };
+    const light = fakePeripheral();
+    Object.assign(light.body, { type: "lighting", label: "LED strip", pin: 7 });
+    const current = fakeSensor();
+    Object.assign(current.body, { type: "current", label: "LED current", pin: 54 });
+    const initial = buildResourceIndex([light, current]);
+    const updated = buildResourceIndex([]);
+    const store = createStore((state = { resources: initial }, action) =>
+      action.type == "update" ? { resources: updated } : state);
+    const popup = render(<Provider store={store}>
+      <ThreeDObjectSelectionLayer {...p} />
+    </Provider>);
+    await popup.findByText("LED strip");
+    expect(popup.getByText("LED current")).toBeInTheDocument();
+    expect(popup.container.querySelector(".fb-toggle-button")).toHaveClass("green");
+    act(() => { store.dispatch({ type: "update" }); });
+    expect(popup.queryByText("LED strip")).not.toBeInTheDocument();
+    popup.unmount();
+  });
+
+  it("keeps programmable buttons current in the electronics popup", async () => {
+    const p = layerProps();
+    p.popupSelection = { kind: "electronics", id: 0 };
+    p.fbosConfig = fakeFbosConfig();
+    p.fbosConfig.body.firmware_hardware = "farmduino_k15";
+    p.bot = fakeBot;
+    const sequence = fakeSequence({ id: 7, name: "Water" });
+    const binding = fakePinBinding();
+    Object.assign(binding.body, { pin_num: 20, sequence_id: 7 });
+    const initial = buildResourceIndex([sequence]);
+    const updated = buildResourceIndex([sequence, binding]);
+    const store = createStore((state = { resources: initial }, action) =>
+      action.type == "update" ? { resources: updated } : state);
+    const popup = render(<Provider store={store}>
+      <ThreeDObjectSelectionLayer {...p} />
+    </Provider>);
+    const buttons = () => popup.container.querySelector(".box-top-buttons");
+    await waitFor(() => expect(buttons()).toHaveTextContent("Button 5"));
+    act(() => { store.dispatch({ type: "update" }); });
+    expect(buttons()).toHaveTextContent("Water");
+    popup.unmount();
+  });
+
   it("animates selection layer popup state", async () => {
     const p = layerProps();
     const plant = fakePlant();
@@ -990,6 +1118,56 @@ describe("selection overlay and popups", () => {
     const { container } = render(<ThreeDObjectSelectionLayer {...p} />);
 
     expect(container).toContainHTML("selected-object-ring");
+  });
+
+  it("reuses plant rings during motion and updates them on terrain changes", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    const selectedObjects: ThreeDObjectSelection[] = [{ kind: "plant", id: 1 }];
+    const layer = (x: number, getZ = p.getZ) =>
+      <ThreeDObjectSelectionLayer {...p} selectedObjects={selectedObjects}
+        configPosition={{ ...p.configPosition, x }} getZ={getZ} />;
+    const { rerender } = render(layer(100));
+    rerender(layer(200));
+    expect(p.getZ).toHaveBeenCalledTimes(1);
+    const newZ = jest.fn(() => 10);
+    rerender(layer(200, newZ));
+    expect(newZ).toHaveBeenCalledWith(p.plants[0].body.x, p.plants[0].body.y);
+  });
+
+  it("keeps rings in selection order as the box grows and shrinks", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    p.plants[0].body.radius = 60;
+    const plant: ThreeDObjectSelection = { kind: "plant", id: 1 };
+    const point: ThreeDObjectSelection = { kind: "point", id: 2 };
+    const layer = (...items: ThreeDObjectSelection[]) =>
+      <ThreeDObjectSelectionLayer {...p} selectedObjects={items} />;
+    const rings = jest.spyOn(overlay, "SelectedObjectRings");
+    const { rerender } = render(layer(plant));
+    rerender(layer(point, plant));
+    const objects = () => rings.mock.calls[rings.mock.calls.length - 1][0].objects;
+    expect(objects().map(item => item.ringRadius)).toEqual([35, 60]);
+    rerender(layer(point));
+    expect(objects().map(item => item.ringRadius)).toEqual([35]);
+    rerender(layer(plant, point));
+    expect(objects().map(item => item.ringRadius)).toEqual([60, 35]);
+    expect(p.getZ).toHaveBeenCalledTimes(2);
+    rings.mockRestore();
+  });
+
+  it("moves the ring of a gantry-mounted slot with the bot", () => {
+    const p = { ...layerProps(), ...resolveProps() };
+    const rings = jest.spyOn(overlay, "SelectedObjectRings");
+    const selectedObjects: ThreeDObjectSelection[] = [{ kind: "slot", id: 6 }];
+    const layer = (x: number) =>
+      <ThreeDObjectSelectionLayer {...p} selectedObjects={selectedObjects}
+        configPosition={{ ...p.configPosition, x }} />;
+    const { rerender } = render(layer(100));
+    const ringX = () => rings.mock.calls[rings.mock.calls.length - 1][0]
+      .objects[0].worldPosition[0];
+    const start = ringX();
+    rerender(layer(200));
+    expect(ringX()).toEqual(start + 100);
+    rings.mockRestore();
   });
 
   it("doesn't render scene object selection overlays", () => {

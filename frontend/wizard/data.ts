@@ -1,5 +1,5 @@
 import { t } from "../i18next_wrapper";
-import { range, round } from "lodash";
+import { memoize, range, round } from "lodash";
 import { SetupWizardContent, ToolTips } from "../constants";
 import {
   WizardSection, WizardStepDataProps, WizardSteps, WizardToC,
@@ -46,6 +46,7 @@ import {
   AutoUpdate,
 } from "./checks";
 import { TaggedWizardStepResult } from "farmbot";
+import { wizardStepResultsBySlug } from "./actions";
 import {
   btnIndexList,
   hasEthernet, hasExtraButtons, hasRotaryTool, hasUTM,
@@ -63,13 +64,19 @@ const motorCurrentProps = ({
   fromInput: motorCurrentPercentToMa,
 });
 
+// Hardware determines the step list. Map settings affect the instructions.
+const stepSlugsForHardware = memoize(
+  (firmwareHardware: WizardStepDataProps["firmwareHardware"]) =>
+    WIZARD_STEP_SLUGS({ firmwareHardware }));
+
 export const setupProgress = (
   results: TaggedWizardStepResult[],
   stepDataProps: WizardStepDataProps,
 ) => {
-  const completed = results.filter(result => result.body.answer).length;
-  const total = WIZARD_STEPS(stepDataProps).length;
-  return round(completed / total * 100);
+  const resultsBySlug = wizardStepResultsBySlug(results);
+  const stepSlugs = stepSlugsForHardware(stepDataProps.firmwareHardware);
+  const completed = stepSlugs.filter(slug => resultsBySlug[slug]?.body.answer);
+  return round(completed.length / stepSlugs.length * 100);
 };
 
 export const setupProgressString = (

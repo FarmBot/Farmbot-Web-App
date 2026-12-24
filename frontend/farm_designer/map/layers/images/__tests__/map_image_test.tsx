@@ -1,5 +1,5 @@
 import React from "react";
-import { act } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import {
   MapImage, MapImageProps, closestRotation, largeCrop, cropAmount,
   rotated90degrees,
@@ -59,6 +59,25 @@ describe("<MapImage />", () => {
       .setState({ imageWidth: 100, imageHeight: 100 });
     expect(wrapper.html().includes("image_url")
       || wrapper.html().includes("map-image-mock")).toBeTruthy();
+  });
+
+  it("only reports the current image after switching URLs", () => {
+    const p = fakeProps();
+    p.callback = jest.fn();
+    const source = new Image(100, 200);
+    const next = new Image(200, 100);
+    jest.spyOn(window, "Image")
+      .mockReturnValueOnce(source).mockReturnValueOnce(next);
+    const { rerender } = render(<svg><MapImage {...p} /></svg>);
+    const image = cloneDeep(p.image);
+    image.body.attachment_url = "/next.jpg";
+    rerender(<svg><MapImage {...p} image={image} /></svg>);
+    act(() => {
+      source.dispatchEvent(new Event("load"));
+      next.dispatchEvent(new Event("load"));
+    });
+    expect(p.callback).toHaveBeenCalledTimes(1);
+    expect(p.callback).toHaveBeenCalledWith(next);
   });
 
   it("gets image size", () => {

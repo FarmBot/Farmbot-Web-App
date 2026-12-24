@@ -4,6 +4,10 @@ Parts of this document may be out of date or reflect practices that are no longe
 
 Please raise an issue if you hit any issues during deployment.
 
+The scheduled `rake api:tidy` task permanently removes points discarded more than
+two months ago. Check the schedule on your deployment. Review the other cleanup
+jobs in that task, including inactive account removal, before enabling it.
+
 # Run on a Local Machine
 
 If you want to run a server on a LAN for personal use, this is the easiest and cheapest option.

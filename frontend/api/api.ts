@@ -93,6 +93,8 @@ export class API {
   get passwordResetPath() { return `${this.baseUrl}/api/password_resets/`; }
   /** /api/device/ */
   get devicePath() { return `${this.baseUrl}/api/device/`; }
+
+  get bootstrapPath() { return `${this.baseUrl}/api/bootstrap`; }
   /** /api/device/seed */
   get accountSeedPath() { return `${this.devicePath}seed`; }
   /** /api/device/reset */

@@ -89,8 +89,6 @@ const OMITTED_PROPERTIES = [
   "companions",
 ];
 
-const NO_VALUE = t("Not available");
-
 interface SummaryItemPropsBase {
   key: string;
   i: number;
@@ -117,19 +115,19 @@ const CmProperty = ({ i, field, value }: CmPropertyProps) =>
   <InfoField key={i} title={field}>
     {value
       ? (value * 10) + t("mm")
-      : NO_VALUE}
+      : t("Not available")}
   </InfoField>;
 
 /** Comma-separated list of crop common names. */
 const CommonNames = ({ i, field, value }: CommonNamesProps) =>
   <InfoField key={i} title={field}>
-    {value.join(", ") || NO_VALUE}
+    {value.join(", ") || t("Not available")}
   </InfoField>;
 
 /** Default behavior for all other properties. */
 const DefaultPropertyDisplay = ({ i, field, value }: DefaultPropertyDisplayProps) =>
   <InfoField key={i} title={field}>
-    {value || NO_VALUE}
+    {value || t("Not available")}
   </InfoField>;
 
 /** Choose the appropriate display function for the crop property. */
@@ -331,7 +329,7 @@ export const RawCropInfo = (props: CropInfoProps) => {
     });
   }, [activeGridRequest, crop.name, crop.spread, dispatch, slug]);
   React.useEffect(() => {
-    if (!threeDGrid) { return; }
+    if (!threeDGrid || !designer.panelOpen) { return; }
     const toggleGridWithKeyboard = (event: KeyboardEvent) => {
       const target = event.target;
       const enteringText = target instanceof HTMLElement
@@ -352,7 +350,7 @@ export const RawCropInfo = (props: CropInfoProps) => {
     window.addEventListener("keydown", toggleGridWithKeyboard);
     return () =>
       window.removeEventListener("keydown", toggleGridWithKeyboard);
-  }, [threeDGrid, toggleThreeDGrid]);
+  }, [threeDGrid, designer.panelOpen, toggleThreeDGrid]);
   const activeGridTokenRef = React.useRef(activeGridToken);
   const legacyGridCropRef = React.useRef(
     legacyGridRequested ? slug : undefined);

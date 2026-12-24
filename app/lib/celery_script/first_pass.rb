@@ -15,7 +15,6 @@ module CeleryScript
     N = CeleryScript::CsHeap::NEXT
     P = CeleryScript::CsHeap::PARENT
     NULL = CeleryScript::CsHeap::NULL
-    I = :instance
 
     required do
       model :sequence, class: Sequence
@@ -33,47 +32,43 @@ module CeleryScript
 
     def execute
       ActiveRecord::Base.transaction do
-        flat_ir
-          .each do |node|
-          # Step 1- instantiate records.
-          node[I] = PrimaryNode.create!(kind: node[K],
-                                        sequence: sequence,
-                                        comment: node[C] || nil)
+        # Reserve IDs first so circular links can be inserted in one pass.
+        ids = primary_node_ids
+        models = flat_ir.map.with_index do |node, index|
+          PrimaryNode.new(id: ids[index], kind: node[K], sequence: sequence, comment: node[C],
+                          parent_arg_name: parent_arg_name_for(node, index),
+                          body_id: ids.fetch(node[B].to_i), parent_id: ids.fetch(node[P].to_i),
+                          next_id: ids.fetch(node[N].to_i))
         end
-          .each_with_index do |node, index|
-          # Step 2- Assign SQL ids (not to be confused with array index IDs or
-          # instances of HeapAddress), also sets parent_arg_name
-          model = node[I]
-          model.parent_arg_name = parent_arg_name_for(node, index)
-          model.body_id = fetch_sql_id_for(B, node)
-          model.parent_id = fetch_sql_id_for(P, node)
-          model.next_id = fetch_sql_id_for(N, node)
-          node
-        end
-          .map do |node|
-          # Step 3- Set edge nodes
-          node
-            .to_a
-            .select do |x|
-              key = x.first.to_s
-              (x.first != I) && !key.starts_with?(L)
-            end
-            .map do |(key, value)|
-            EdgeNode.create!(kind: key,
-                             value: value,
-                             sequence_id: sequence.id,
-                             primary_node_id: node[:instance].id)
+
+        edges = []
+        flat_ir.each_with_index do |node, index|
+          model = models[index]
+          # insert_all! skips validations and the next-node callback.
+          model.validate!
+          model.next_must_be_body_node(models.fetch(node[N].to_i))
+
+          node.each do |key, value|
+            next if key.to_s.start_with?(L)
+
+            edges << { kind: key, value: value, sequence_id: sequence.id, primary_node_id: model.id }
           end
-          node[:instance]
         end
-          .map do |x|
-          x.save! if x.changed?
-          x
-        end
+        rows = models.map { |model| model.attributes.except("created_at", "updated_at") }
+        inserted = PrimaryNode.insert_all!(rows, returning: PrimaryNode.column_names)
+        EdgeNode.insert_all!(edges, returning: false)
+        inserted.map { |row| PrimaryNode.instantiate(row) }.index_by(&:id).values_at(*ids)
       end
     end
 
     private
+
+    def primary_node_ids
+      PrimaryNode.with_connection do |db|
+        sequence_name = db.quote(PrimaryNode.sequence_name)
+        db.select_values("SELECT nextval(#{sequence_name}) FROM generate_series(1, #{flat_ir.size})")
+      end
+    end
 
     # Index every primary node in memory by its `HeapAddress`.
     # We need this info in order to fill out the `parent_arg_name` of a node.
@@ -81,7 +76,7 @@ module CeleryScript
       @every_primary_link ||= flat_ir
         .map do |x|
           x
-            .except(B, C, I, K, L, N, P)
+            .except(B, C, K, L, N, P)
             .invert
             .to_a
             .select { |(k, _v)| k.is_a?(HeapAddress) }
@@ -96,11 +91,6 @@ module CeleryScript
       needs_p_arg_name = (resides_in_args && link_symbol)
       parent_arg_name = (needs_p_arg_name ? link_symbol.to_s.gsub(L, "") : nil)
       return parent_arg_name
-    end
-
-    def fetch_sql_id_for(node_key, node)
-      index = node[node_key].to_i
-      flat_ir[index][I].id
     end
 
     def sequence_hash

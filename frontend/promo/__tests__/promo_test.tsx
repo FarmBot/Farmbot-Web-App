@@ -1,4 +1,5 @@
 import React from "react";
+import { Scene } from "three";
 import {
   act, render, screen, fireEvent, waitFor,
 } from "@testing-library/react";
@@ -32,7 +33,7 @@ describe("<Promo />", () => {
         onCreated,
       }: CanvasComponentProps) => {
         const state = {
-          gl: { localClippingEnabled: false },
+          gl: { localClippingEnabled: false }, scene: new Scene(),
         } as CanvasCreatedState;
         onCreated?.(state);
         return <div>{children}</div>;

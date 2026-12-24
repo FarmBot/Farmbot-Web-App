@@ -45,11 +45,11 @@ module Points
     optional do
       hstore :meta
       float :radius, default: 25
-      integer :depth, default: 0
+      integer :depth, min: -2**31, max: 2**31 - 1, default: 0
       integer :pullout_direction, in: ToolSlot::PULLOUT_DIRECTIONS
       integer :tool_id, empty: true
       string :name
-      string :openfarm_slug, default: "not-set"
+      string :openfarm_slug, max_length: 280, default: "not-set"
       string :plant_stage,
              in: CeleryScriptSettingsBag::PLANT_STAGES
       time :planted_at
@@ -68,15 +68,15 @@ module Points
 
       validate_resource_count
       validate_tool
-      validate_water_curve_id
-      validate_spread_curve_id
-      validate_height_curve_id
+      validate_curve_ids
     end
 
     def execute
       inputs[:plant_stage] ||= "active" if pointer_type == "Weed"
       normalize_plant_date
-      klass_.create!(inputs)
+      point = save_point(klass_.new(inputs))
+      @batch.point_count += 1 if @batch
+      point
     end
 
     private
@@ -94,16 +94,28 @@ module Points
     end
 
     def validate_resource_count
-      actual =
-        Point.where(device_id: device.id).count
+      actual = @batch&.point_count || device.points.count
       case actual
       when POINT_SOFT_LIMIT
-        device.points.discarded.delete_all
+        return if @batch&.warned
+
+        purge_discarded
+        @batch.warned = true if @batch
         device.tell(format(GETTING_CLOSE, actual: actual), ["fatal_email"])
       when POINT_HARD_LIMIT...nil
-        device.points.discarded.delete_all
+        purge_discarded
         add_error(:point_limit, :point_limit, TOO_MANY)
       end
+    end
+
+    def purge_discarded
+      return if @batch&.purge_checked
+
+      removed = device.points.discarded.delete_all
+      return unless @batch
+
+      @batch.point_count -= removed
+      @batch.purge_checked = true
     end
 
     # Security critical code!

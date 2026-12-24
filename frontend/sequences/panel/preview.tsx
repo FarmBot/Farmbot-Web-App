@@ -1,5 +1,4 @@
 import React from "react";
-import { connect } from "react-redux";
 import {
   DesignerPanel, DesignerPanelContent, DesignerPanelHeader,
 } from "../../farm_designer/designer_panel";
@@ -8,7 +7,7 @@ import { t } from "../../i18next_wrapper";
 import { ResourceTitle } from "./editor";
 import { BooleanSetting } from "../../session_keys";
 import { Path } from "../../internal_urls";
-import { mapStateToProps } from "../state_to_props";
+import { connectSequences } from "../state_to_props";
 import {
   SequencePreviewProps, loadSequenceVersion, SequencePreviewContent,
   ImportBanner, SequencePreviewState,
@@ -75,5 +74,5 @@ export class RawDesignerSequencePreview
 }
 
 export const DesignerSequencePreview =
-  connect(mapStateToProps)(RawDesignerSequencePreview);
+  connectSequences(RawDesignerSequencePreview);
 export default DesignerSequencePreview;

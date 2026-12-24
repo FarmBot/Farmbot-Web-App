@@ -38,26 +38,20 @@ describe Release do
     expect(Release.latest_image(platform: "rpi")).to eq(expected2)
   end
 
-  class MockParsed
-    def open
-      "fake_fw_file"
-    end
-  end
-
-  # Not a fan of this test due to the high number of stubs
-  # and doubles. This is a mostly internal method, so I will
-  # leave it as is for now..
   it "downloads one URL and uploads to another" do
     starting_url = "http://farm.bot/fbos.fw"
     fake_file = "fake_fw_file"
-    fake_local_path = "/farmbot/tmp/fbos.fw"
+    fake_local_path = Rails.root.join("tmp/fbos.fw").to_s
     fake_bucket = "fake-bucket-name"
     fake_final_url = "http://gcs/new_location.fw"
 
-    expect(URI).to receive(:parse).with(starting_url).and_return(MockParsed.new())
+    source = double("firmware URL", open: fake_file)
+    expect(URI).to receive(:parse).with(starting_url).and_return(source)
     expect(IO).to receive(:copy_stream).with(fake_file, fake_local_path)
     gcs_file = double("fake GCS File obj", url: fake_final_url)
-    bucket = double(Google::Cloud::Storage::Bucket, upload_file: gcs_file)
+    bucket = double(Google::Cloud::Storage::Bucket)
+    expect(bucket).to receive(:upload_file)
+      .with(fake_local_path, "releases/fbos.fw").and_return(gcs_file)
     gcs = double(Google::Cloud::Storage, bucket: bucket)
     ClimateControl.modify GCS_BUCKET: fake_bucket do
       result = Release.transload(starting_url, gcs)

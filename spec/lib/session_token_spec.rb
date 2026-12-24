@@ -29,6 +29,13 @@ describe SessionToken do
     expect(actual["bot"]).to eq(expected["bot"])
   end
 
+  it "returns the verified token with the session claims" do
+    token = SessionToken.issue_to(user)
+    decoded = described_class.decode!(token.encoded)
+    expect(decoded.encoded).to eq(token.encoded)
+    expect(decoded.unencoded["jti"]).to eq(token.unencoded.fetch(:jti))
+  end
+
   it "doesn't honor expired tokens" do
     user.update!(confirmed_at: Time.now)
     token = SessionToken.issue_to(user, iat: 000,

@@ -14,6 +14,7 @@ export type PlantGridData = Record<PlantGridKey, number>;
 
 export interface PlantGridState {
   status: "clean" | "dirty",
+  saving: boolean;
   grid: PlantGridData;
   gridId: string;
   gridUuids: string[];

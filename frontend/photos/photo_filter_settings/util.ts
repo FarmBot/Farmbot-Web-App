@@ -1,4 +1,5 @@
 import moment from "moment";
+import { parseTimestamp } from "../../util/util";
 import {
   BooleanConfigKey,
   StringConfigKey,
@@ -58,18 +59,21 @@ export const imageInRange =
     imageFilterEnd: string | undefined,
   ): FlagValue => {
     if (!image) { return { value: false, reason: "no image" }; }
-    const createdAt = moment(image.body.created_at);
-    const afterBegin = !imageFilterBegin || createdAt.isAfter(imageFilterBegin);
-    const beforeEnd = !imageFilterEnd || createdAt.isBefore(imageFilterEnd);
+    const createdAt = image.body.created_at;
+    const time = imageFilterBegin || imageFilterEnd ? parseTimestamp(createdAt) : 0;
+    const afterBegin = !imageFilterBegin || time > parseTimestamp(imageFilterBegin);
+    const beforeEnd = !imageFilterEnd || time < parseTimestamp(imageFilterEnd);
     return {
       value: afterBegin && beforeEnd,
-      reason: [
-        createdAt.format(),
-        `begin: ${format(imageFilterBegin)}`,
-        `end: ${format(imageFilterEnd)}`,
-        `afterBegin: ${afterBegin}`,
-        `beforeEnd: ${beforeEnd}`,
-      ].join("\n"),
+      get reason() {
+        return [
+          moment(createdAt).format(),
+          `begin: ${format(imageFilterBegin)}`,
+          `end: ${format(imageFilterEnd)}`,
+          `afterBegin: ${afterBegin}`,
+          `beforeEnd: ${beforeEnd}`,
+        ].join("\n");
+      },
     };
   };
 

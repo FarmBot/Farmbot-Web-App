@@ -12,6 +12,22 @@ describe Api::SequencesController do
     let(:user) { FactoryBot.create(:user) }
     let(:nodes) { sequence_body_for(user) }
 
+    it "syncs the saved sequence and returns the same representation" do
+      sign_in user
+      input = { name: "Test", folder_id: FactoryBot.create(:folder).id,
+                body: [{ kind: "wait", args: { milliseconds: 20 } }] }
+      Transport.current.connection.clear!
+      post :create, body: input.to_json, format: :json
+      expect(response.status).to eq(200)
+      expect(json.fetch(:body)).to eq(input[:body])
+      message, = Transport.current.connection.calls.fetch(:publish).sole
+      expect(JSON.parse(message, symbolize_names: true).fetch(:body)).to eq(json)
+      saved = Sequence.find(json.fetch(:id))
+      expect(saved.folder_id).to be_nil
+      expect(json.fetch(:folder_id)).to be_nil
+      expect(saved.updated_at.iso8601(3)).to eq(json.fetch(:updated_at))
+    end
+
     it "allows the use of custom coordinates in MOVE" do
       fixture = {
         "args": {

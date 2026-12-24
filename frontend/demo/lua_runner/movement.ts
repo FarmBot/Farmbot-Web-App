@@ -5,7 +5,9 @@ import { normalizeMovementSpeed } from "./movement_speed";
 import { perfCount } from "../../performance/perf";
 
 const POSITION_EPSILON = 0.01;
-export const DEMO_POSITION_PUBLISH_INTERVAL_MS = 1000 / 30;
+// The spring updates every frame. Only sample progress for Redux readouts
+// so panel navigation can complete between updates on slower devices.
+export const DEMO_POSITION_PUBLISH_INTERVAL_MS = 1000 / 10;
 
 interface ActiveMovement {
   id: number;
@@ -16,14 +18,23 @@ interface ActiveMovement {
 }
 
 let activeMovement: ActiveMovement | undefined;
-let driverCount = 0;
+const drivers = new Set<() => void>();
 let movementId = 0;
 let stopVersion = 0;
 let renderedPosition: XyzNumber | undefined;
 let lastPositionPublishAt: number | undefined;
 
 const publishPosition = (position: XyzNumber) => {
-  lastPositionPublishAt = Date.now();
+  const now = Date.now();
+  // Adjacent moves can share a waypoint. After a dwell, the motor plot
+  // needs a fresh departure timestamp even if the position is unchanged.
+  if (lastPositionPublishAt !== undefined &&
+    now - lastPositionPublishAt < DEMO_POSITION_PUBLISH_INTERVAL_MS) {
+    const current = getStorePosition();
+    if (current && current.x === position.x && current.y === position.y &&
+      current.z === position.z) { return; }
+  }
+  lastPositionPublishAt = now;
   perfCount("bot.demoPositionPublish");
   store.dispatch({
     type: Actions.DEMO_SET_POSITION,
@@ -67,13 +78,15 @@ const finishMovementSoon = (movement: ActiveMovement) => {
     finishMovement(movement.id), 0);
 };
 
-export const registerDemoMovementDriver = () => {
-  driverCount++;
+export const registerDemoMovementDriver = (
+  onStart: () => void = () => undefined,
+) => {
+  drivers.add(onStart);
   return () => {
-    driverCount = Math.max(driverCount - 1, 0);
-    if (driverCount === 0 && activeMovement) {
+    if (!drivers.delete(onStart) || drivers.size) { return; }
+    if (activeMovement) {
       finishMovementSoon(activeMovement);
-    } else if (driverCount === 0) {
+    } else {
       renderedPosition = undefined;
     }
   };
@@ -111,9 +124,13 @@ export const startDemoMovement = (
   };
   activeMovement = movement;
   publishPosition(startingPosition || target);
-  if (driverCount === 0 ||
+  if (!drivers.size ||
     !!startingPosition && positionsMatch(startingPosition, target)) {
     finishMovementSoon(movement);
+  } else {
+    // The published starting position can be unchanged. Wake the animation
+    // drivers directly so they see the target without another UI update.
+    drivers.forEach(onStart => onStart());
   }
   return () => {
     if (activeMovement?.id != movement.id) { return; }

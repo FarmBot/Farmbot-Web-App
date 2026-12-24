@@ -23,4 +23,16 @@ describe FarmEvents::CleanExpired do
     FarmEvents::CleanExpired.run!(device: device)
     expect(device.farm_events.count).to be < old_count
   end
+
+  it "uses each regimen's last offset from local midnight and keeps future starts" do
+    start = 2.days.ago
+    regimen.regimen_items.create!(sequence: seq, time_offset: 4.days.in_milliseconds)
+    active = FactoryBot.create(:farm_event, device: device, executable: regimen, start_time: start)
+    empty = device.regimens.create!(name: "Empty", color: "red")
+    FactoryBot.create(:farm_event, device: device, executable: empty, start_time: start)
+    future = FactoryBot.create(:farm_event, device: device, executable: empty, start_time: 1.hour.from_now)
+
+    FarmEvents::CleanExpired.run!(device: device)
+    expect(device.farm_events.reload).to match_array([active, future])
+  end
 end

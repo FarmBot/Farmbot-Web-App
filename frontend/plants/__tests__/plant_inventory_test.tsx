@@ -1,10 +1,12 @@
 let mockValue: number | boolean = 0;
 
 import React from "react";
+import { range } from "lodash";
 import {
   RawPlants as Plants,
   PlantInventoryProps,
   mapStateToProps,
+  plantInventoryStateEqual,
   PanelSection,
   PanelSectionProps,
 } from "../plant_inventory";
@@ -67,7 +69,7 @@ describe("<PlantInventory />", () => {
         <div>{target}{content}</div>);
     createGroupSpy = jest.spyOn(pointGroupActions, "createGroup")
       .mockImplementation(jest.fn());
-    deletePointsSpy = jest.spyOn(deletePointsApi, "deletePoints")
+    deletePointsSpy = jest.spyOn(deletePointsApi, "deletePointsByIds")
       .mockImplementation(jest.fn());
     setWebAppConfigValueSpy = jest.spyOn(configStorageActions,
       "setWebAppConfigValue").mockImplementation(jest.fn());
@@ -230,7 +232,7 @@ describe("<PlantInventory />", () => {
     expect(deleteAll).toBeInTheDocument();
     fireEvent.click(deleteAll);
     expect(deletePointsSpy)
-      .toHaveBeenCalledWith("plants", { pointer_type: "Plant" });
+      .toHaveBeenCalledWith("plants", [p.plants[0].body.id]);
   });
 
   it("doesn't show delete all button", () => {
@@ -256,6 +258,25 @@ describe("<PlantInventory />", () => {
     expect(input.value).toEqual("");
     fireEvent.change(input, { target: { value: "mint" } });
     expect(input.value).toEqual("mint");
+  });
+
+  it("keeps plants in inventory order when filtering a long list", () => {
+    const p = fakeProps();
+    p.plants = range(53).map(i => {
+      const plant = fakePlant();
+      plant.body.name = [26, 52].includes(i) ? `Mint ${i}` : `Pea ${i}`;
+      return plant;
+    });
+    const { container } = render(<Plants {...p} />);
+    const input = screen.getByPlaceholderText("Search your plants...");
+    const search = (value: string) => {
+      fireEvent.change(input, { target: { value } });
+      return [...container.querySelectorAll(".plant-search-item-name")]
+        .map(el => el.textContent);
+    };
+    expect(search("MINT")).toEqual(["Mint 26", "Mint 52"]);
+    expect(search("mint 5")).toEqual(["Mint 52"]);
+    expect(search("")).toEqual(p.plants.slice(0, 25).map(p => p.body.name));
   });
 
   it("displays no results state", () => {
@@ -290,14 +311,51 @@ describe("<PlantInventory />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("tracks list highlights and saved gardens independently of map hover", () => {
+    const state = fakeState();
+    const next = fakeState();
+    next.resources.index = state.resources.index;
+    next.app = state.app;
+    next.dispatch = state.dispatch;
+    const designer = next.resources.consumers.farm_designer;
+    designer.hoveredPlant = { plantUUID: "plant" };
+    expect(plantInventoryStateEqual(next, state)).toBeTruthy();
+    designer.hoveredPlantListItem = "plant";
+    expect(plantInventoryStateEqual(next, state)).toBeFalsy();
+    designer.hoveredPlantListItem = undefined;
+    designer.openedSavedGarden = 1;
+    expect(plantInventoryStateEqual(next, state)).toBeFalsy();
+  });
+
+  it("subscribes to inventory resources, panel state, and dispatch", () => {
+    const state = fakeState();
+    const next = { ...state, bot: fakeState().bot };
+    expect(plantInventoryStateEqual(next, state)).toBeTruthy();
+    expect(plantInventoryStateEqual({
+      ...next, resources: buildResourceIndex([fakePlant()]),
+    }, state)).toBeFalsy();
+    expect(plantInventoryStateEqual({
+      ...next, app: { ...next.app, plantsPanelState: plantsPanelState() },
+    }, state)).toBeFalsy();
+    expect(plantInventoryStateEqual({
+      ...next, dispatch: jest.fn(),
+    }, state)).toBeFalsy();
+  });
+
   it("returns props", () => {
     mockValue = false;
     const state = fakeState();
     const webAppConfig = fakeWebAppConfig();
     webAppConfig.body.show_plants = false;
-    state.resources = buildResourceIndex([webAppConfig]);
+    const plant = fakePlant();
+    const group = fakePointGroup();
+    state.resources = buildResourceIndex([webAppConfig, plant, group]);
     state.resources.consumers.farm_designer.hoveredPlantListItem = "uuid";
     const result = mapStateToProps(state);
+    expect(result.plantPointerCount).toEqual(1);
+    expect(result.plants).toEqual([plant]);
+    expect(result.allPoints).toEqual([plant]);
+    expect(result.groups.map(item => item.uuid)).toEqual([group.uuid]);
     expect(result.hoveredPlantListItem).toEqual("uuid");
     expect(result.getConfigValue("show_plants")).toEqual(false);
   });

@@ -3,7 +3,7 @@ module Api
     before_action :clean_expired_farm_events, only: [:destroy]
 
     def index
-      maybe_paginate your_regimens
+      maybe_paginate current_device.regimens.preload(:fragment, :regimen_items)
     end
 
     def show
@@ -19,19 +19,17 @@ module Api
     end
 
     def destroy
-      mutate Regimens::Destroy.run(regimen: the_regimen, device: current_device)
+      result = Regimen.transaction do
+        target = current_device.regimens.lock.find(params.expect(:id))
+        Regimens::Destroy.run(regimen: target, device: current_device)
+      end
+      mutate result
     end
 
     private
 
     def the_regimen
-      your_regimens.find(params.expect(:id))
-    end
-
-    def your_regimens
-      Regimen
-        .includes(:farm_events, :regimen_items)
-        .where(regimen_params)
+      current_device.regimens.find(params.expect(:id))
     end
 
     def regimen_params

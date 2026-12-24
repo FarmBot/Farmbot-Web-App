@@ -1,4 +1,6 @@
 import React from "react";
+import { navigateToMap } from "./farm_designer/panel_navigation";
+import { Path } from "./internal_urls";
 import { useNavigate } from "react-router";
 
 interface LinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
@@ -20,7 +22,7 @@ export const Link = (props: LinkProps) => {
         (e: React.MouseEvent<HTMLAnchorElement>) => {
           e.preventDefault();
           const { onClick, to } = props;
-          navigate(to);
+          to == Path.designer() ? navigateToMap(navigate) : navigate(to);
           onClick?.(e);
         }} />;
 };

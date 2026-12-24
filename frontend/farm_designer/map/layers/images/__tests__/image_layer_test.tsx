@@ -1,6 +1,6 @@
 import React from "react";
 import { filterImages, ImageLayer, ImageLayerProps } from "../image_layer";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import {
   fakeImage, fakeWebAppConfig,
 } from "../../../../../__test_support__/fake_state/resources";
@@ -153,4 +153,114 @@ describe("<ImageLayer/>", () => {
 
     expect(filtered).toEqual([]);
   });
+});
+
+describe("SVG photo loading", () => {
+  const setup = async (highlightZ?: number, legacy = false) => {
+    const requests: HTMLImageElement[] = [];
+    jest.spyOn(window, "Image").mockImplementation(() => {
+      const source = document.createElement("img");
+      requests.push(source);
+      return source;
+    });
+    const positions = legacy
+      ? [[105, 105], [-105, 105], [105, -105], [-105, -105], [0, 0]]
+      : [[0, 0], [1000, 0], [0, 0]];
+    const images = positions.map(([x, y], index) => {
+      const id = positions.length - index;
+      const image = fakeImage();
+      Object.assign(image.body, {
+        id, attachment_url: `/${id}.jpg`, created_at: `2025-01-0${id}`,
+        attachment_info: legacy
+          ? { content_type: "image/jpeg" }
+          : { width: 640, height: 480, content_type: "image/jpeg" },
+      });
+      image.body.meta = { x, y, z: 0 };
+      return image;
+    });
+    const calibration = fakeCameraCalibrationData();
+    calibration.calibrationZ = "0";
+    const designer = fakeDesignerState();
+    if (highlightZ != undefined) {
+      designer.hoveredMapImage = 3;
+      images[0].body.meta.z = highlightZ;
+    }
+    const layer = (hiddenImages: number[] = [], center = calibration.center) =>
+      <svg><ImageLayer visible={true} images={images}
+        mapTransformProps={fakeMapTransformProps()}
+        cameraCalibrationData={{ ...calibration, center }}
+        getConfigValue={() => undefined}
+        designer={{ ...designer, hiddenImages }} /></svg>;
+    const result = render(layer());
+    await act(async () => { await Promise.resolve(); });
+    return { requests, layer, ...result };
+  };
+
+  it("loads newest first and reveals the next layer when filtered", async () => {
+    const { requests, container, rerender, layer } = await setup();
+    const urls = () => requests.map(img => img.getAttribute("src"));
+    expect(urls()).toEqual(["/3.jpg", "/2.jpg"]);
+    act(() => requests.forEach(img => {
+      img.width = 640;
+      img.height = 480;
+      img.dispatchEvent(new Event("load"));
+    }));
+    const painted = Array.from(container.querySelectorAll("#image-layer g"));
+    expect(painted.map(el => el.id)).toEqual(["image-2", "image-3"]);
+    rerender(layer([3]));
+    await Promise.resolve();
+    expect(urls()).toEqual(["/3.jpg", "/2.jpg", "/1.jpg"]);
+  });
+
+  it("does not hide a photo under a highlight at the wrong Z", async () => {
+    const { requests } = await setup(100);
+    expect(requests.map(img => img.getAttribute("src")))
+      .toEqual(["/2.jpg", "/1.jpg"]);
+  });
+
+  it("rechecks the loaded size when the calibration changes", async () => {
+    const { requests, layer, rerender } = await setup(undefined, true);
+    act(() => requests.forEach((img, i) => {
+      img.width = i ? 640 : 320;
+      img.height = i ? 480 : 240;
+      img.dispatchEvent(new Event("load"));
+    }));
+    rerender(layer([], { x: "320", y: "240" }));
+    await Promise.resolve();
+    expect(requests).toHaveLength(6);
+    const bottom = requests[5];
+    expect(bottom.getAttribute("src")).toEqual("/1.jpg");
+    act(() => {
+      bottom.width = 640;
+      bottom.height = 480;
+      bottom.dispatchEvent(new Event("load"));
+    });
+    expect(document.querySelector("#image-5")).toBeNull();
+    expect(document.querySelector("#image-1")).toBeInTheDocument();
+  });
+
+  it("hides the fallback once a retry succeeds", async () => {
+    const { requests, layer, rerender } = await setup();
+    act(() => { requests[0].dispatchEvent(new Event("error")); });
+    await Promise.resolve();
+    rerender(layer([3]));
+    rerender(layer());
+    await Promise.resolve();
+    const retry = requests[3];
+    expect(retry.getAttribute("src")).toEqual("/3.jpg");
+    act(() => {
+      retry.width = 640;
+      retry.height = 480;
+      retry.dispatchEvent(new Event("load"));
+    });
+    expect(document.querySelectorAll("#image-layer image")).toHaveLength(2);
+  });
+
+  it.each(["error", "load"])("reveals photos under an invalid cover (%s)",
+    async event => {
+      const { requests } = await setup();
+      act(() => { requests[0].dispatchEvent(new Event(event)); });
+      await Promise.resolve();
+      expect(requests[2].getAttribute("src")).toEqual("/1.jpg");
+    });
 });

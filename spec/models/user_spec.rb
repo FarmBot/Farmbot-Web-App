@@ -1,6 +1,29 @@
 require "spec_helper"
 
 describe User do
+  it "tracks authenticated read bursts, IP changes and returning users" do
+    user = FactoryBot.create(:user)
+    request = ActionDispatch::TestRequest.create(
+      "HTTP_USER_AGENT" => "Chrome", "HTTP_AUTHORIZATION" => "Bearer example")
+    user.update_tracked_fields!(request)
+    expect { user.reload.update_tracked_fields!(request) }
+      .not_to change { user.reload.sign_in_count }
+    request.remote_ip = "192.0.2.15"
+    user.update_tracked_fields!(request)
+    expect(user.reload.current_sign_in_ip).to eq("192.0.2.15")
+
+    user.update!(last_sign_in_at: 4.months.ago)
+    user.update_tracked_fields!(request)
+    expect(user.reload.last_sign_in_at).to be > 1.minute.ago
+    user.update!(current_sign_in_at: 2.minutes.ago)
+    user.update_tracked_fields!(request)
+    expect(user.reload.current_sign_in_at).to be > 1.minute.ago
+
+    request.request_method = "POST"
+    expect { user.update_tracked_fields!(request) }
+      .to change { user.reload.sign_in_count }.by(1)
+  end
+
   it "prevents accidental deactivation" do
     time = Time.now
     u = FactoryBot.create(:user,

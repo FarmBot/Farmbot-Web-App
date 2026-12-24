@@ -40,6 +40,15 @@ describe("addOrUpdateWizardStepResult()", () => {
     expect(crud.edit).toHaveBeenCalledWith(result, result.body);
     expect(crud.save).toHaveBeenCalledWith(result.uuid);
   });
+
+  it("edits the result displayed for a slug with duplicates", () => {
+    const earlier = fakeWizardStepResult();
+    const latest = fakeWizardStepResult();
+    const answer = { ...latest.body, answer: true };
+    addOrUpdateWizardStepResult([earlier, latest], answer)(jest.fn());
+    expect(crud.edit).toHaveBeenCalledWith(latest, answer);
+    expect(crud.save).toHaveBeenCalledWith(latest.uuid);
+  });
 });
 
 describe("destroyAllWizardStepResults()", () => {

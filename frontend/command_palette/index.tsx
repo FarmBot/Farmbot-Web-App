@@ -1,12 +1,13 @@
+/// <reference lib="es2021.weakref" />
 import React from "react";
 import { connect } from "react-redux";
-import { useNavigate } from "react-router";
+import { useStableNavigate } from "../routes_helpers";
 import { Everything } from "../interfaces";
-import { buildCommands } from "./commands";
+import { buildCommands, createResourceSelectors } from "./commands";
 import {
   Command, CommandAction, CommandInputField, RecentCommandExecution,
 } from "./interfaces";
-import { searchCommands } from "./search";
+import { createCommandSearch, createSearchCache } from "./search";
 import {
   clearRecentCommands, orderCommandsWithRecents, readRecentCommands,
   recordRecentCommand,
@@ -318,8 +319,25 @@ const CommandTitle = ({ command }: { command: Command }) =>
       </span>}
   </div>;
 
+const createPaletteCache = () => ({
+  resources: createResourceSelectors(),
+  search: createSearchCache(),
+});
+
+// Only an open palette needs to keep its command data alive.
+const cacheForPalette = () => {
+  let ref: WeakRef<ReturnType<typeof createPaletteCache>> | undefined;
+  return () => {
+    const cached = ref?.deref();
+    if (cached) { return cached; }
+    const cache = createPaletteCache();
+    if (typeof WeakRef != "undefined") { ref = new WeakRef(cache); }
+    return cache;
+  };
+};
+
 export const RawCommandPalette = (props: CommandPaletteProps) => {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   // eslint-disable-next-line no-null/no-null
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   // eslint-disable-next-line no-null/no-null
@@ -334,13 +352,18 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [validationError, setValidationError] = React.useState<string>();
   const [recentVersion, setRecentVersion] = React.useState(0);
+  const [getCache] = React.useState(cacheForPalette);
+  const cache = React.useMemo(() => open ? getCache() : undefined,
+    [open, getCache]);
   const commands = React.useMemo(() => open
     ? buildCommands({
       state: props.appState,
       dispatch: props.dispatch,
       navigate,
-    })
-    : [], [open, props.appState, props.dispatch, navigate]);
+    }, cache?.resources)
+    : [], [open, props.appState, props.dispatch, navigate, cache]);
+  const search = React.useMemo(() =>
+    createCommandSearch(commands, cache?.search), [commands, cache]);
   const recentCommands = React.useMemo(
     () => readRecentCommandsForVersion(open, recentVersion),
     [open, recentVersion],
@@ -349,10 +372,11 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   // The ordering helpers read command closures that the compiler cannot infer.
   // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const results = React.useMemo(() => (query
-    ? searchCommands(commands, query)
+    ? search(query)
     : orderCommandsWithRecents(commands, recentCommands))
     .slice(0, COMMAND_PALETTE_RESULT_LIMIT), [
     commands,
+    search,
     query,
     recentCommands,
   ]);
@@ -411,7 +435,7 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
   React.useEffect(() => {
     const active = document.getElementById(`command-palette-option-${selected}`);
     active?.scrollIntoView?.({ block: "nearest" });
-  }, [selected]);
+  }, [selected, query]);
 
   React.useLayoutEffect(() => {
     if (!open) {
@@ -674,7 +698,7 @@ export const RawCommandPalette = (props: CommandPaletteProps) => {
       const action = command?.actions?.[selectedAction];
       if (command && action) {
         activateAction(command, action);
-      } else if (command) {
+      } else if (command && !command.actions?.length) {
         execute(command);
       }
     }
@@ -1029,6 +1053,11 @@ export const mapStateToCommandPaletteProps = (appState: Everything) => ({
   appState,
 });
 
+const hasXY = (state: Everything) => {
+  const position = state.bot.hardware.location_data?.position;
+  return typeof position?.x == "number" && typeof position.y == "number";
+};
+
 export const commandPaletteStateEqual = (
   next: Everything,
   previous: Everything,
@@ -1043,8 +1072,8 @@ export const commandPaletteStateEqual = (
       === previous.bot.hardware.configuration
     && next.bot.hardware.mcu_params
       === previous.bot.hardware.mcu_params
-    && next.bot.hardware.location_data
-      === previous.bot.hardware.location_data
+    // Coordinates are read on execution. Only availability affects the menu.
+    && hasXY(next) === hasXY(previous)
     && next.bot.hardware.pins === previous.bot.hardware.pins
     && nextInfo.busy === previousInfo.busy
     && nextInfo.locked === previousInfo.locked

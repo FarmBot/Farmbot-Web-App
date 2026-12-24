@@ -42,7 +42,7 @@ export interface LogsTableProps extends FilterPopoverProps {
 }
 
 type ToggleEventHandler = (e: React.MouseEvent<HTMLButtonElement>) => void;
-type SetNumSetting = (property: keyof LogsState) => (value: number) => void;
+type SetNumSetting = (...keys: (keyof Filters)[]) => (value: number) => void;
 
 export interface LogsFilterMenuProps {
   toggle: (property: keyof LogsState) => ToggleEventHandler;

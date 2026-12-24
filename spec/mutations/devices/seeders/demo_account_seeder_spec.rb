@@ -51,6 +51,15 @@ describe Devices::Seeders::DemoAccountSeeder do
       .after_product_line_seeder("genesis_xl_1.8_stress_250")
   end
 
+  it "respects point limits when adding demo plants to an existing device" do
+    stub_const("Points::Create::POINT_HARD_LIMIT", 1)
+    seeder = described_class.new(device)
+    seeder.add_curves
+
+    expect { seeder.add_plants("genesis_1.8") }.to raise_error(Mutations::ValidationException)
+    expect(device.plants.count).to eq(1)
+  end
+
   it "rounds seeded soil height coordinates to the nearest 10mm" do
     seeder = described_class.new(device)
     coordinates = [14, 16].cycle

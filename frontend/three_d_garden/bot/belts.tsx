@@ -58,6 +58,7 @@ const Belt = (props: BeltProps) =>
   </Group>;
 
 interface FrameBeltProps {
+  slide?: { axis: "x" | "y"; travel: number; movingEnds?: boolean };
   createPath(position: PositionConfig): BeltPath;
   deformationKey(position: PositionConfig): string;
   getPositions(position: PositionConfig): [number, number, number][];
@@ -77,6 +78,7 @@ const FrameBelt = (props: FrameBeltProps) => {
       return new MutableBeltGeometry(props.createPath({ x: 0, y: 0, z: 0 }));
     }
   });
+  const { slide } = props;
   const lastDeformationKey = React.useRef(
     props.deformationKey(initialPosition),
   );
@@ -91,7 +93,13 @@ const FrameBelt = (props: FrameBeltProps) => {
     if (deformationKey === lastDeformationKey.current) { return; }
     perfCount(`${props.metric}.update`);
     try {
-      initialGeometry.update(props.createPath(position));
+      if (slide && position[slide.axis] >= 0 &&
+        position[slide.axis] <= slide.travel) {
+        initialGeometry.slide(slide.axis, position[slide.axis],
+          !!slide.movingEnds, () => props.createPath({ x: 0, y: 0, z: 0 }));
+      } else {
+        initialGeometry.update(props.createPath(position));
+      }
       lastDeformationKey.current = deformationKey;
     } catch (error) {
       if (!(error instanceof InvalidBeltPathError)) {
@@ -193,6 +201,11 @@ const StaticXAxisBelt = (props: XAxisBeltProps) => {
     position={props.position} />;
 };
 
+// Leave room for the last pulley (90 mm from X, 12 mm radius).
+const xBeltSlide = (length: number) => ({
+  axis: "x" as const, travel: length - 110,
+});
+
 const XAxisBeltBase = (props: XAxisBeltProps) => props.positionRef
   ? <FrameBelt key={[
     props.name,
@@ -206,6 +219,7 @@ const XAxisBeltBase = (props: XAxisBeltProps) => props.positionRef
     props.length,
     position.x,
   )}
+  slide={xBeltSlide(props.length)}
   deformationKey={position => `${position.x}`}
   getPositions={() => [props.position]}
   metric={"bot.geometry.belt.x"}
@@ -276,6 +290,7 @@ const XAxisBeltPairBase = (props: XAxisBeltPairProps) => props.positionRef
     props.length,
     position.x,
   )}
+  slide={xBeltSlide(props.length)}
   deformationKey={position => `${position.x}`}
   getPositions={() => props.positions}
   metric={"bot.geometry.belt.x"}
@@ -379,6 +394,10 @@ const YAxisBeltBase = (props: YAxisBeltProps) => {
       props.botSizeY,
       position.y,
     )}
+    // The v1.9 end at Y + 190 must stay before the pulley at beam + 60.
+    slide={getBotVersion(props.kitVersion || "v1.8").beltRouting == "v1.9"
+      ? { axis: "y", travel: props.beamLength - 140, movingEnds: true }
+      : { axis: "y", travel: props.botSizeY }}
     deformationKey={position => `${position.y}`}
     getPositions={position => [[
       position.x + xOffset,

@@ -17,6 +17,18 @@ describe Points::Update do
     expect(point.meta["d"]).to eq("4")
   end
 
+  it "accepts a device curve, rejects foreign curves, and allows clearing" do
+    plant = FactoryBot.create(:plant, device: device)
+    params = { device: device, point: plant }
+    curve = FactoryBot.create(:curve, device: device)
+    Points::Update.run!(params.merge(water_curve_id: curve.id))
+    invalid = Points::Update.run(params.merge(water_curve_id: FactoryBot.create(:curve).id))
+    expect(invalid.errors.message).to have_key("water_curve_id")
+    expect(plant.reload.water_curve_id).to eq(curve.id)
+    Points::Update.run!(params.merge(water_curve_id: nil))
+    expect(plant.reload.water_curve_id).to be_nil
+  end
+
   it "updates tool slot mounting attributes" do
     slot = FactoryBot.create(:tool_slot, device: device)
     attributes = { mount_offset_x: 1.5,
@@ -29,12 +41,13 @@ describe Points::Update do
     attributes.each { |key, value| expect(result.send(key)).to eq(value) }
   end
 
-  it "prevents remove of tool from actively used tool slots" do
+  it "keeps a tool in its slot while a sequence uses it" do
     s = Points::Scenario.new
     result = Points::Update.run(device: s.device,
                                 point: s.tool_slot,
                                 tool_id: nil)
     expect(result.success?).to be(false)
     expect(result.errors.message_list).to include(Tool::IN_USE % s.sequence[:name])
+    expect(s.tool_slot.reload.tool_id).to eq(s.tool.id)
   end
 end

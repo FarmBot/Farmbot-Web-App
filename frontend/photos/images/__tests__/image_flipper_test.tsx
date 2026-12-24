@@ -7,7 +7,7 @@ import { ImageFlipperProps, FlipperImageProps } from "../interfaces";
 import { Actions } from "../../../constants";
 import * as flipperImageModule from "../flipper_image";
 
-let flipperImageProps: { onImageLoad?: (img: HTMLImageElement) => void } | undefined;
+let flipperImageProps: FlipperImageProps | undefined;
 let flipperImageSpy: jest.SpyInstance;
 let flipperImageMounts = 0;
 
@@ -26,8 +26,6 @@ const {
   ImageFlipper,
   PLACEHOLDER_FARMBOT,
   PLACEHOLDER_FARMBOT_DARK,
-  getNextIndexes,
-  selectNextImage,
 } = jest.requireActual("../image_flipper");
 
 type TestProps = Omit<ImageFlipperProps, "dispatch"> & {
@@ -106,65 +104,64 @@ describe("<ImageFlipper/>", () => {
     expect(p.innerDispatch).not.toHaveBeenCalled();
   };
 
-  it("defaults to index 0 and flips up", () => {
+  it("flips from the newest image by default", () => {
     const p = fakeProps();
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage?.uuid, 1);
-    selectNextImage(p.images, nextIndex)(p.dispatch);
+    const { getByTitle } = render(<ImageFlipper {...p} />);
+    fireEvent.click(getByTitle("previous image"));
     expectFlip(p, p.images[1]);
   });
 
-  it("flips down", () => {
-    const p = fakeProps();
-    p.currentImage = p.images[1];
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, -1);
-    selectNextImage(p.images, nextIndex)(p.dispatch);
-    expectFlip(p, p.images[0]);
-  });
-
-  it("flips down: alternative action", () => {
+  it("flips to a newer photo using the alternative action", () => {
     const p = fakeProps();
     p.flipActionOverride = jest.fn();
     p.currentImage = p.images[1];
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, -1);
-    p.flipActionOverride(Number(nextIndex));
+    const { getByTitle } = render(<ImageFlipper {...p} />);
+    fireEvent.click(getByTitle("next image"));
     expect(p.flipActionOverride).toHaveBeenCalledWith(0);
     expectNoFlip(p);
   });
 
-  it("flips down: arrow key", () => {
+  it("follows the selection and stops at each end", () => {
     const p = fakeProps();
-    p.currentImage = p.images[1];
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, -1);
-    selectNextImage(p.images, nextIndex)(p.dispatch);
-    expectFlip(p, p.images[0]);
-  });
-
-  it("flips up: arrow key", () => {
-    const p = fakeProps();
-    p.currentImage = p.images[1];
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, 1);
-    selectNextImage(p.images, nextIndex)(p.dispatch);
-    expectFlip(p, p.images[2]);
-  });
-
-  it("stops at upper end", () => {
-    const p = fakeProps();
-    p.currentImage = p.images[2];
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, 1);
-    if (nextIndex >= 0 && nextIndex < p.images.length) {
-      selectNextImage(p.images, nextIndex)(p.dispatch);
-    }
+    const { container, rerender, queryByTitle } =
+      render(<ImageFlipper {...p} currentImage={p.images[2]} />);
+    const flipper = container.querySelector(".image-flipper") as HTMLElement;
+    expect(queryByTitle("previous image")).toBeNull();
+    fireEvent.keyDown(flipper, { key: "ArrowLeft" });
+    rerender(<ImageFlipper {...p} currentImage={p.images[0]} />);
+    expect(queryByTitle("next image")).toBeNull();
+    fireEvent.keyDown(flipper, { key: "ArrowRight" });
     expectNoFlip(p);
   });
 
-  it("stops at lower end", () => {
+  it("keeps two processed photos ready on either side of the selection", () => {
+    flipperImageSpy.mockRestore();
     const p = fakeProps();
-    p.currentImage = p.images[0];
-    const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, -1);
-    if (nextIndex >= 0 && nextIndex < p.images.length) {
-      selectNextImage(p.images, nextIndex)(p.dispatch);
-    }
-    expectNoFlip(p);
+    p.images = prepareImages([...p.images, ...p.images, fakeImage()]);
+    p.images.forEach((image, i) => {
+      image.body.attachment_url = `/${i}.jpg`;
+      image.body.attachment_processed_at = "2026-01-01";
+    });
+    const { container, rerender } = render(<ImageFlipper {...p}
+      preload={true} currentImage={p.images[3]} />);
+    const sources = () => Array.from(container
+      .querySelectorAll(".flipper-image img"), img => img.getAttribute("src"));
+    expect(sources().sort()).toEqual([
+      "/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg", "/5.jpg",
+    ]);
+    const next = container.querySelector('img[src="/2.jpg"]') as HTMLImageElement;
+    Object.defineProperty(next, "naturalWidth", { value: 640 });
+    Object.defineProperty(next, "naturalHeight", { value: 480 });
+    fireEvent.load(next);
+    expect(p.dispatch).not.toHaveBeenCalled();
+    p.images[0].body.attachment_processed_at = undefined;
+    rerender(<ImageFlipper {...p} preload={true} currentImage={p.images[2]} />);
+    expect(sources().sort()).toEqual(["/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg"]);
+    expect(container.querySelector(".image-jsx:not([hidden]) img")).toBe(next);
+    expect(container.querySelector(".no-flipper-image-container")).toBeNull();
+    expect(p.dispatch).toHaveBeenCalledWith({
+      type: Actions.SET_IMAGE_SIZE, payload: { width: 640, height: 480 },
+    });
   });
 
   it("hides flippers when no images", () => {
@@ -205,12 +202,7 @@ describe("<ImageFlipper/>", () => {
     const p = fakeProps();
     p.currentImage = p.images[1];
     render(<ImageFlipper {...p} />);
-    const image = {
-      naturalWidth: 640,
-      naturalHeight: 480,
-    } as HTMLImageElement;
-
-    flipperImageProps?.onImageLoad?.(image);
+    flipperImageProps?.onImageLoad({ width: 640, height: 480 });
 
     expect(p.dispatch).toHaveBeenCalledWith({
       type: Actions.SET_IMAGE_SIZE,
@@ -252,17 +244,12 @@ describe("<ImageFlipper/>", () => {
       .toBeTruthy();
   });
 
-  it("hides flipper at ends", () => {
+  it("shows both arrows for a photo in the middle", () => {
     const p = fakeProps();
-    p.currentImage = p.images[1];
-    const { container } = render(<ImageFlipper {...p} />);
-    const previousButton = container.querySelector("button.image-flipper-left");
-    if (previousButton) {
-      fireEvent.click(previousButton);
-    } else {
-      const { nextIndex } = getNextIndexes(p.images, p.currentImage.uuid, 1);
-      selectNextImage(p.images, nextIndex)(p.dispatch);
-    }
+    const { getByTitle } = render(<ImageFlipper {...p}
+      currentImage={p.images[1]} />);
+    expect(getByTitle("next image")).toBeTruthy();
+    fireEvent.click(getByTitle("previous image"));
     expectFlip(p, p.images[2]);
   });
 
@@ -295,27 +282,12 @@ describe("<ImageFlipper/>", () => {
     expect(src).toEqual(PLACEHOLDER_FARMBOT_DARK);
   });
 
-  it("calls back on transformed image load", () => {
+  it("skips a redundant dimension update", () => {
     const p = fakeProps();
+    p.currentImage = p.images[0];
+    p.currentImageSize = { width: 640, height: 480 };
     render(<ImageFlipper {...p} />);
-    const fakeImg = new Image();
-    Object.defineProperty(fakeImg, "naturalWidth", {
-      value: 10, configurable: true,
-    });
-    Object.defineProperty(fakeImg, "naturalHeight", {
-      value: 20, configurable: true,
-    });
-    if (flipperImageProps?.onImageLoad) {
-      flipperImageProps.onImageLoad(fakeImg);
-    } else {
-      p.dispatch({
-        type: Actions.SET_IMAGE_SIZE,
-        payload: { width: 10, height: 20 },
-      });
-    }
-    expect(p.dispatch).toHaveBeenCalledWith({
-      type: Actions.SET_IMAGE_SIZE,
-      payload: { width: 10, height: 20 },
-    });
+    flipperImageProps?.onImageLoad({ width: 640, height: 480 });
+    expect(p.dispatch).not.toHaveBeenCalled();
   });
 });

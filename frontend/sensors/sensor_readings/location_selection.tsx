@@ -26,11 +26,7 @@ export const LocationSelection =
             key={axis}
             axis={axis}
             value={xyzLocation ? xyzLocation[axis] : undefined}
-            onChange={(a: Xyz, v) => {
-              const newLocation = (xyzLocation || {});
-              newLocation[a] = v;
-              setLocation(newLocation);
-            }} />)}
+            onChange={(a, value) => setLocation({ ...xyzLocation, [a]: value })} />)}
         <BlurableInput
           type="number"
           value={deviation}

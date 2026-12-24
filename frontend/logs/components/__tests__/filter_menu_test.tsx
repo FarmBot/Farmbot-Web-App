@@ -68,10 +68,10 @@ describe("<LogsFilterMenu />", () => {
   it("bulk toggles filter levels", () => {
     const setFilterLevel = jest.fn();
     const p = fakeProps();
-    p.setFilterLevel = (x) => (v) => setFilterLevel(x, v);
+    p.setFilterLevel = (...keys) => value => setFilterLevel(keys, value);
     const { container } = render(<LogsFilterMenu {...p} />);
     fireEvent.click(container.querySelectorAll(".mock-slider")[0]);
-    logTypes.map(logType =>
-      expect(setFilterLevel).toHaveBeenCalledWith(logType, 2));
+    expect(setFilterLevel).toHaveBeenCalledTimes(1);
+    expect(setFilterLevel).toHaveBeenCalledWith(logTypes, 2);
   });
 });

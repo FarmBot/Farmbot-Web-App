@@ -1,6 +1,7 @@
 import React from "react";
+import * as router from "react-router";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { RawPlantInfo as PlantInfo } from "../plant_info";
+import { RawPlantInfo as PlantInfo, RoutedPlantInfo } from "../plant_info";
 import { fakePlant } from "../../__test_support__/fake_state/resources";
 import { EditPlantInfoProps } from "../../farm_designer/interfaces";
 import { fakeTimeSettings } from "../../__test_support__/fake_time_settings";
@@ -46,6 +47,19 @@ describe("<PlantInfo />", () => {
       React.isValidElement(child)
       && child.type === DesignerPanelHeader) as React.ReactElement;
   };
+
+  it("keeps the matched plant until the inventory mounts", () => {
+    location.pathname = Path.plants();
+    const route = jest.spyOn(router, "useLocation").mockReturnValue({
+      pathname: Path.plants(42), hash: "", search: "", key: "edit", state: undefined,
+    });
+    const p = fakeProps();
+    p.findPlant = jest.fn(() => fakePlant());
+    const { container } = render(<RoutedPlantInfo {...p} />);
+    expect(p.findPlant).toHaveBeenCalledWith("42");
+    expect(container.textContent).not.toContain("Redirecting");
+    route.mockRestore();
+  });
 
   it("renders", () => {
     render(<PlantInfo {...fakeProps()} />);

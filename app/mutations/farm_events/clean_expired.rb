@@ -32,23 +32,15 @@ module FarmEvents
       @now ||= DateTime.now.in_time_zone(timezone)
     end
 
-    Info = Struct.new(:fe, :reg, :should_destroy?)
-
     def clean_regimen_events
-      device
-        .farm_events
-        .where(executable_type: "Regimen")
-        .map do |x|
-        reg_items = x.executable.regimen_items || RegimenItem.none
-        max_offset = (reg_items.pluck(:time_offset).max || 0) / 1000
-        local_start = x.start_time.in_time_zone(timezone)
-        a = local_start < now
-        b = (local_start.midnight + max_offset) < now
-        should_destroy = a && b
-        Info.new(x, x.executable, should_destroy)
+      events = device.farm_events.where(executable_type: "Regimen")
+      offsets = RegimenItem.where(regimen_id: events.map(&:executable_id))
+                           .group(:regimen_id).maximum(:time_offset)
+      events.each do |event|
+        local_start = event.start_time.in_time_zone(timezone)
+        last_offset = offsets[event.executable_id].to_i / 1000
+        event.destroy! if local_start < now && local_start.midnight + last_offset < now
       end
-        .select(&:should_destroy?)
-        .map { |x| x.fe.destroy! }
     end
   end
 end

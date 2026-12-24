@@ -8,12 +8,12 @@ class AbstractJwtToken
 
   attr_accessor :encoded, :unencoded
 
-  def initialize(payload)
+  def initialize(payload, encoded: nil)
     @unencoded = payload[0]
-    @encoded = JWT.encode(payload[0], PRIVATE_KEY, ALG, { typ: "JWT" })
+    @encoded = encoded || JWT.encode(payload[0], PRIVATE_KEY, ALG, { typ: "JWT" })
   end
 
   def self.decode!(token)
-    self.new JWT.decode(token, PUBLIC_KEY, true, algorithm: ALG)
+    new(JWT.decode(token, PUBLIC_KEY, true, algorithm: ALG), encoded: token)
   end
 end

@@ -6,11 +6,6 @@ import {
   Group, MeshBasicMaterial, MeshPhongMaterial, Mesh, PlaneGeometry,
 } from "../../components";
 import { RenderOrder } from "../../constants";
-import {
-  getPlantIconTexture,
-  getPlantIconTextureUrl,
-  type PlantIconAtlas,
-} from "../../garden/plant_icon_atlas";
 
 const pottedPlantIcon = "/crops/icons/lavender.avif";
 const potHeight = 400;
@@ -35,7 +30,6 @@ const POTTED_PLANT_BOUNDS = {
 };
 
 export interface PottedPlantProps {
-  plantIconAtlas?: PlantIconAtlas;
   size: [number, number, number];
 }
 
@@ -52,18 +46,10 @@ export const pottedPlantPropsEqual = (
   prev: PottedPlantProps,
   next: PottedPlantProps,
 ) =>
-  prev.plantIconAtlas === next.plantIconAtlas &&
   sameSize(prev.size, next.size);
 
 const PottedPlantBase = (props: PottedPlantProps) => {
-  const plantTextureUrl = getPlantIconTextureUrl(
-    pottedPlantIcon, props.plantIconAtlas);
-  const basePlantTexture = useTexture(plantTextureUrl);
-  const plantTexture = React.useMemo(() =>
-    getPlantIconTexture(basePlantTexture, pottedPlantIcon,
-      props.plantIconAtlas), [
-    basePlantTexture, props.plantIconAtlas,
-  ]);
+  const plantTexture = useTexture(pottedPlantIcon);
   const scale = React.useMemo(() => [
     props.size[0] / POTTED_PLANT_BOUNDS.width,
     props.size[1] / POTTED_PLANT_BOUNDS.height,

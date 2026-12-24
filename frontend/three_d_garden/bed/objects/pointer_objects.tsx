@@ -48,10 +48,6 @@ import {
   DrawnPointPayl, PointPlacementPhase,
 } from "../../../farm_designer/interfaces";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
-import {
-  getPlantIconTexture,
-  getPlantIconTextureUrl,
-} from "../../garden/plant_icon_atlas";
 import { clickWasDragged } from "../../click_event";
 import {
   AlignmentIndicatorRef, AlignmentIndicators,
@@ -253,10 +249,7 @@ interface PointerPlantIconProps {
 }
 
 const PointerPlantIcon = (props: PointerPlantIconProps) => {
-  const baseTexture = useTexture(getPlantIconTextureUrl(props.icon));
-  const plantIconTexture = React.useMemo(
-    () => getPlantIconTexture(baseTexture, props.icon),
-    [baseTexture, props.icon]);
+  const plantIconTexture = useTexture(props.icon);
   return <Billboard follow={true} position={[0, 0, props.iconSize / 2]}>
     <Mesh
       name={"pointerPlant"}

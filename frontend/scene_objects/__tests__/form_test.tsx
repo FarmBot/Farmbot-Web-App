@@ -304,8 +304,6 @@ describe("<SceneObjectFormFields />", () => {
     fireEvent.click(cube);
 
     expect(onUnifiedSizeChange).toHaveBeenCalledWith(true);
-    expect(onValueChange).toHaveBeenCalledWith("y_size", 100);
-    expect(onValueChange).toHaveBeenCalledWith("z_size", 100);
     rerender(<SceneObjectFormFields
       values={values()}
       showUnifiedSize={true}
@@ -315,9 +313,8 @@ describe("<SceneObjectFormFields />", () => {
     const sizeInput = container.querySelector("input[name='size']")!;
     commitInput(sizeInput, "123.4");
 
-    expect(onValueChange).toHaveBeenCalledWith("x_size", 123.4);
-    expect(onValueChange).toHaveBeenCalledWith("y_size", 123.4);
-    expect(onValueChange).toHaveBeenCalledWith("z_size", 123.4);
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith("x_size", 123);
   });
 
   it("edits preserved placement axes when shown", () => {

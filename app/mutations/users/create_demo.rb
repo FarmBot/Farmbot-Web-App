@@ -47,12 +47,17 @@ module Users
     end
 
     def seed_user
+      # The first client downloads a complete snapshot after receiving its token.
+      previous = RequestStore.store[:provisioning_device_id]
+      RequestStore.store[:provisioning_device_id] = user.device_id
       Devices::CreateSeedDataInline.run!(
         device: user.device,
         product_line: product_line,
         demo: true,
         force_fallback_install: force_fallback_install,
       )
+    ensure
+      RequestStore.store[:provisioning_device_id] = previous
     end
 
     def broadcast_the_token

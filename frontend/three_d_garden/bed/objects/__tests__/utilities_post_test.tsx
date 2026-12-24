@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 import * as reactSpring from "@react-spring/three";
 import {
   makeUtilitiesPostGeometry,
@@ -69,13 +69,13 @@ describe("<UtilitiesPost />", () => {
   });
 
   it("doesn't load hidden utilities", () => {
-    const useTextureMock = useTexture as unknown as jest.Mock;
-    useTextureMock.mockClear();
+    const loader = useLoader as unknown as jest.Mock;
+    loader.mockClear();
     const p = fakeProps();
     p.config.utilitiesPost = false;
     const { container } = render(<UtilitiesPost {...p} />);
     expect(container.innerHTML).not.toContain("utilities-post");
-    expect(useTextureMock).not.toHaveBeenCalled();
+    expect(loader).not.toHaveBeenCalled();
   });
 
   it("compares utilities-post-relevant inputs", () => {

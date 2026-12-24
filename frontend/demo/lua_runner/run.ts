@@ -17,7 +17,7 @@ import { sortGroupBy } from "../../point_groups/point_group_sort";
 import { LUA_HELPERS } from "./lua";
 import {
   clean, createRecursiveNotImplemented, csToLua, filterPoint, flattenLuaPath,
-  jsToLua, luaToJs,
+  jsToLua, luaTableToJs, luaToJs, moveAction, returnLuaRows,
 } from "./util";
 import { Action, XyzNumber } from "./interfaces";
 import {
@@ -32,29 +32,65 @@ import { error } from "../../toast/toast";
 import { collectDemoSequenceActions } from "./index";
 import { get, last } from "lodash";
 import { XYZ } from "../../devices/constants";
-import { getPinValuesAfterActions, getPositionAfterActions } from "./actions";
+import {
+  getPinValuesAfterActions, getPositionAfterActions, homesAllAxes,
+} from "./actions";
 
 interface LuaResult {
   actions: Action[];
   returnValue: unknown;
 }
 
-export const executeLua =
+// Share only the compiled helpers. Each run gets its own Lua state and globals.
+let helperBytecode: Uint8Array | undefined;
+const loadHelpers = (L: unknown) => {
+  if (helperBytecode) {
+    lauxlib.luaL_loadstring(L, helperBytecode);
+    return;
+  }
+  // The chunk name is serialized into the bytecode and every new Lua state.
+  const source = to_luastring(LUA_HELPERS);
+  lauxlib.luaL_loadbuffer(L, source, source.length, to_luastring("@helpers.lua"));
+  const bytes: number[] = [];
+  lua.lua_dump(L, (_: unknown, chunk: Uint8Array) => {
+    for (const byte of chunk) { bytes.push(byte); }
+    return 0;
+  }, undefined, false);
+  helperBytecode = new Uint8Array(bytes);
+};
+
+const prepareLua =
   (
     depth: number,
     luaCode: string,
     variables: ParameterApplication[],
     currentPosition?: XyzNumber,
     currentPins?: Record<number, number>,
-  ): LuaResult => {
+  ) => {
     const actions: Action[] = [];
-    const getCurrentPosition = () =>
-      getPositionAfterActions(actions, variables, currentPosition);
+    // Actions only append during planning. Advance from the last known
+    // position instead of replaying the route on every status read.
+    let positionIndex = 0;
+    let predicted = currentPosition;
+    const getCurrentPosition = () => {
+      const next = positionIndex ? actions.slice(positionIndex) : actions;
+      const position = getPositionAfterActions(next, variables, predicted);
+      // Without an explicit start or a full home, the base can still be moving.
+      if (position && (predicted || next.some(homesAllAxes))) {
+        predicted = position;
+        positionIndex = actions.length;
+      }
+      return position;
+    };
     const getCurrentPinValues = () =>
       getPinValuesAfterActions(actions, currentPins);
     const L = lauxlib.luaL_newstate(); // stack: []
     const resources = store.getState().resources.index;
     let allPointsCache: ReturnType<typeof selectAllPoints> | undefined;
+    // Lua plans the entire block before any queued device edits run.
+    let mountedToolId: number | undefined;
+    const mountedTool = () =>
+      mountedToolId ?? getDeviceAccountSettings(resources).body.mounted_tool_id;
     let allToolSlotsCache: ReturnType<typeof selectAllToolSlotPointers> | undefined;
     let allToolsCache: ReturnType<typeof selectAllTools> | undefined;
     let allSensorsCache: ReturnType<typeof selectAllSensors> | undefined;
@@ -78,6 +114,7 @@ export const executeLua =
     const allGenericPoints = () =>
       allGenericPointsCache ||= selectAllGenericPointers(resources);
     let apiPointsGetCache: Point[] | undefined;
+    let apiToolSlotsCache: Point[] | undefined;
     const groupBodiesCache: Record<number, Point[]> = {};
     const groupIdsCache: Record<number, (number | undefined)[]> = {};
 
@@ -255,8 +292,17 @@ export const executeLua =
         const points = allPoints();
         apiPointsGetCache ||= sortGroupBy("yx_alternating", points)
           .map(p => p.body).map(clean);
-        jsToLua(L, apiPointsGetCache);
-        return 1;
+        // Keep the same point order without copying the garden into Lua
+        // for each tool lookup.
+        lua.lua_getfield(L, 1, to_luastring("_tool_slots"));
+        const slotsOnly = lua.lua_toboolean(L, -1);
+        lua.lua_pop(L, 1);
+        if (slotsOnly) {
+          apiToolSlotsCache ||= apiPointsGetCache.filter(point =>
+            point.pointer_type == "ToolSlot");
+          return returnLuaRows(L, apiToolSlotsCache);
+        }
+        return returnLuaRows(L, apiPointsGetCache);
       } else if (url == "/api/points" && method == "POST") {
         lua.lua_getfield(L, 1, to_luastring("body"));
         const body = luaToJs(L, -1) as object;
@@ -274,8 +320,7 @@ export const executeLua =
       } else if (method == "GET" && url == "/api/tools") {
         const results = allTools()
           .map(p => p.body).map(clean);
-        jsToLua(L, results);
-        return 1;
+        return returnLuaRows(L, results);
       } else if (method == "GET" && url.startsWith("/api/curves")) {
         const curveId = parseInt("" + last(url.split("/")));
         const curve = allCurves()
@@ -303,8 +348,7 @@ export const executeLua =
         .map(plant => plant.body)
         .filter(filterPoint(params, "planted"))
         .map(clean);
-      jsToLua(L, plants);
-      return 1;
+      return returnLuaRows(L, plants);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_plants"));
 
@@ -314,8 +358,7 @@ export const executeLua =
         .map(weed => weed.body)
         .filter(filterPoint(params, "active"))
         .map(clean);
-      jsToLua(L, weeds);
-      return 1;
+      return returnLuaRows(L, weeds);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_weeds"));
 
@@ -325,8 +368,7 @@ export const executeLua =
         .map(point => point.body)
         .filter(filterPoint(params, undefined))
         .map(clean);
-      jsToLua(L, points);
-      return 1;
+      return returnLuaRows(L, points);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_generic_points"));
 
@@ -359,8 +401,7 @@ export const executeLua =
       const groupId = luaToJs(L, 1) as number;
       groupBodiesCache[groupId] ||= getGroupPoints(resources, groupId)
         .map(point => point.body).map(clean);
-      jsToLua(L, groupBodiesCache[groupId]);
-      return 1;
+      return returnLuaRows(L, groupBodiesCache[groupId]);
     });
     lua.lua_setfield(L, envIndex, to_luastring("get_group"));
 
@@ -368,22 +409,21 @@ export const executeLua =
       const groupId = luaToJs(L, 1) as number;
       groupIdsCache[groupId] ||= getGroupPoints(resources, groupId)
         .map(point => point.body.id).map(clean);
-      jsToLua(L, groupIdsCache[groupId]);
-      return 1;
+      return returnLuaRows(L, groupIdsCache[groupId]);
     });
     lua.lua_setfield(L, envIndex, to_luastring("group"));
 
     lua.lua_pushjsfunction(L, () => {
-      const points = luaToJs(L, 1) as Point[];
+      lauxlib.luaL_checktype(L, 1, lua.LUA_TTABLE);
       const sortMethod = luaToJs(L, 2) as PointGroupSortType;
-      const taggedPoints = points.map(point => ({
-        body: point,
-        uuid: uuid(),
-      })) as TaggedPoint[];
-      const results = sortGroupBy(sortMethod, taggedPoints)
-        .map(p => p.body).map(clean);
-      jsToLua(L, results);
-      return 1;
+      return luaTableToJs(L, 1, rows => {
+        const taggedPoints = (rows as Point[]).map(point => ({
+          body: point,
+          uuid: uuid(),
+        })) as TaggedPoint[];
+        const results = sortGroupBy(sortMethod, taggedPoints).map(p => p.body);
+        return returnLuaRows(L, results);
+      });
     });
     lua.lua_setfield(L, envIndex, to_luastring("sort"));
 
@@ -398,6 +438,11 @@ export const executeLua =
     lua.lua_pushjsfunction(L, () => {
       const cmd = (luaToJs(L, 1) as RpcRequest).body?.[0];
       if (!cmd) { return 0; }
+      // Lua move() only queues a command. Resolve its position at expansion.
+      if (cmd.kind == "move") {
+        actions.push(moveAction(cmd, variables));
+        return 0;
+      }
       const position = getCurrentPosition();
       if (cmd.kind == "execute") {
         const sequenceId = cmd.args.sequence_id;
@@ -562,8 +607,9 @@ export const executeLua =
 
     lua.lua_pushjsfunction(L, () => {
       const key = luaToJs(L, 1) as keyof DeviceAccountSettings;
-      const device = getDeviceAccountSettings(store.getState().resources.index);
-      const value = device.body[key];
+      const value = key == "mounted_tool_id"
+        ? mountedTool()
+        : getDeviceAccountSettings(resources).body[key];
       jsToLua(L, value || false);
       return 1;
     });
@@ -572,6 +618,7 @@ export const executeLua =
     lua.lua_pushjsfunction(L, () => {
       const params = luaToJs(L, 1) as object;
       const [key, value] = Object.entries(params)[0];
+      if (key == "mounted_tool_id") { mountedToolId = value; }
       actions.push({ type: "update_device", args: [key, value] });
       return 0;
     });
@@ -633,10 +680,7 @@ export const executeLua =
       const toolSensor = allSensors()
         .find(sensor => sensor.body.type == "tool_verification");
       if (pin == 63 || pin === toolSensor?.body.pin) {
-        const toolMounted =
-          !!getDeviceAccountSettings(store.getState().resources.index)
-            .body.mounted_tool_id;
-        const value = toolMounted ? 0 : 1;
+        const value = mountedTool() ? 0 : 1;
         actions.push({
           type: "write_pin",
           args: [pin, "digital", value],
@@ -700,10 +744,22 @@ export const executeLua =
     });
     lua.lua_setfield(L, envIndex, to_luastring("read_status"));
 
-    lauxlib.luaL_loadstring(L, to_luastring(LUA_HELPERS));
+    loadHelpers(L);
     lua.lua_pushvalue(L, -2);
     lua.lua_setupvalue(L, -2, 1);
-    lua.lua_pcall(L, 0, 0, 0);
+    lua.lua_pushjsfunction(L, () => {
+      const body = XYZ.map((axis, i) => ({
+        kind: "axis_overwrite",
+        args: {
+          axis, axis_operand: {
+            kind: "numeric", args: { number: lua.lua_tonumber(L, i + 1) },
+          },
+        },
+      }));
+      actions.push({ type: "_move", args: [JSON.stringify(body)], variables });
+      return 0;
+    });
+    lua.lua_pcall(L, 1, 0, 0);
 
     lua.lua_pushjsfunction(L, () => {
       actions.push({ type: "emergency_lock", args: [] });
@@ -729,36 +785,63 @@ export const executeLua =
     if (statusLoad !== lua.LUA_OK) {
       const errorMsg = `Lua load error: ${luaToJs(L, -1)}`;
       error(errorMsg);
-      return { actions: [], returnValue: undefined };
+      return;
     }
 
     lua.lua_pushvalue(L, -2);
     lua.lua_setupvalue(L, -2, 1);
+    return { L, actions, envIndex };
+  };
 
-    const statusCall = lua.lua_pcall(L, 0, lua.LUA_MULTRET, 0);
-    if (statusCall !== lua.LUA_OK) {
-      const errorMsg = `Lua call error: ${luaToJs(L, -1)}`;
-      error(errorMsg);
-      return { actions: [], returnValue: undefined };
+type LuaCall = NonNullable<ReturnType<typeof prepareLua>>;
+
+const finishLua = (
+  { L, actions, envIndex }: LuaCall, status: unknown, readResult: boolean,
+): LuaResult => {
+  if (status !== lua.LUA_OK) {
+    error(`Lua call error: ${luaToJs(L, -1)}`);
+    return { actions: [], returnValue: undefined };
+  }
+  const returnValue = readResult && lua.lua_gettop(L) > envIndex
+    ? luaToJs(L, envIndex + 1)
+    : undefined;
+  return { actions, returnValue };
+};
+
+// Expressions, nested JS callbacks and previews need an immediate result.
+const execute = (readResult: boolean, args: Parameters<typeof prepareLua>) => {
+  const call = prepareLua(...args);
+  if (!call) { return { actions: [], returnValue: undefined }; }
+  const status = lua.lua_pcall(call.L, 0, readResult ? 1 : 0, 0);
+  return finishLua(call, status, readResult);
+};
+
+export const executeLua = (...args: Parameters<typeof prepareLua>): LuaResult =>
+  execute(true, args);
+
+// Pause at Lua instruction boundaries so the browser can paint and handle input.
+// No device actions are submitted until the whole script has succeeded.
+export function* planLua(...args: Parameters<typeof prepareLua>) {
+  const call = prepareLua(...args);
+  if (!call) { return []; }
+  const { L } = call;
+  // The caller checks its frame budget between scripts and during long loops.
+  yield;
+  lua.lua_sethook(L, () => {
+    if (lua.lua_isyieldable(L)) {
+      lua.lua_yield(L, 0);
     }
-    const returnValue = lua.lua_gettop(L) > envIndex
-      ? luaToJs(L, envIndex + 1)
-      : undefined;
-    return { actions, returnValue };
-  };
+  }, lua.LUA_MASKCOUNT, 1000);
+  let status = lua.lua_resume(L, undefined, 0);
+  while (status === lua.LUA_YIELD) {
+    yield;
+    status = lua.lua_resume(L, undefined, 0);
+  }
+  return finishLua(call, status, false).actions;
+}
 
-
-export const runLua =
-  (
-    depth: number,
-    luaCode: string,
-    variables: ParameterApplication[],
-    currentPosition?: XyzNumber,
-    currentPins?: Record<number, number>,
-  ): Action[] => {
-    return executeLua(depth, luaCode, variables,
-      currentPosition, currentPins).actions;
-  };
+export const runLua = (...args: Parameters<typeof prepareLua>): Action[] =>
+  execute(false, args).actions;
 
 export const evalLua = (
   luaCode: string,

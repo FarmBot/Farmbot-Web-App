@@ -38,6 +38,7 @@ export interface SensorReadingsTableProps {
 }
 
 export interface TableRowProps {
+  rowIndex?: number;
   sensorReading: TaggedSensorReading;
   sensorName: string;
   timeSettings: TimeSettings;

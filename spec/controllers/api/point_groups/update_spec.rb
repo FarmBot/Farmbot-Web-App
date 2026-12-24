@@ -46,6 +46,16 @@ describe Api::PointGroupsController do
     expect(json).to eq(json2)
   end
 
+  it "preserves omitted members and clears an explicit empty list" do
+    sign_in user
+    group = PointGroups::Create.run!(device: device, name: "Bed", point_ids: old_point_ids)
+    put :update, params: { id: group.id }, body: { name: "Plot" }.to_json, format: :json
+    expect(json[:point_ids]).to match_array(old_point_ids)
+    put :update, params: { id: group.id }, body: { point_ids: [] }.to_json, format: :json
+    expect(json[:point_ids]).to eq([])
+    expect(group.point_group_items.reload).to be_empty
+  end
+
   it "updates criteria of a group" do
     sign_in user
     initial_params = {

@@ -1,5 +1,5 @@
 import React from "react";
-import { Line } from "@react-three/drei";
+import { DynamicLine } from "../dynamic_line";
 import { DoubleSide } from "three";
 import { PointType, TaggedPointGroup } from "farmbot";
 import { Config } from "../config";
@@ -336,7 +336,7 @@ const AreaSelectionRectangle = (props: AreaSelectionRectangleProps) => {
         side={DoubleSide} />
     </Mesh>
     {geometry.outlinePoints.length > 1 &&
-      <Line
+      <DynamicLine
         name={props.name || (props.ghost
           ? "area-selection-ghost"
           : "area-selection-rectangle")}

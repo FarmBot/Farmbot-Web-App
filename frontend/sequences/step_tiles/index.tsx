@@ -57,7 +57,7 @@ export function move({ step, sequence, to, from }: MoveParams) {
   return overwrite(sequence, next.body);
 }
 
-export function splice({ step, sequence, index }: SpliceParams) {
+export function splice({ step, sequence, index, dispatch }: SpliceParams) {
   if (sequenceLengthExceeded(sequence)) {
     return;
   }
@@ -66,7 +66,7 @@ export function splice({ step, sequence, index }: SpliceParams) {
   const seq = next.body;
   seq.body = seq.body || [];
   seq.body.splice(index, 0, copy);
-  return overwrite(sequence, next.body);
+  dispatch(overwrite(sequence, next.body));
 }
 
 export function remove(props: RemoveParams) {

@@ -78,6 +78,7 @@ const DIM_OPACITY = 0.62;
 const SLOT_DIRECTION = new Vector3(1, -1, 1).normalize();
 const UTM_DIRECTION = new Vector3(1, 0, 0);
 const UTM_CAMERA_DISTANCE = 310;
+const IDLE_PREVIEW_INTERVAL_MS = 100;
 
 const findUtmFocus = (zAxis: Object3D | undefined) => {
   let anchor: Object3D | undefined;
@@ -107,7 +108,7 @@ const findPreviewObjects = (scene: Scene, subject: ToolScenePreviewSubject) => {
   const selection = subject == "utm"
     ? findUtmFocus(zAxis)
     : { anchor: slot, focus: slot ? [slot] : [] };
-  return { ...selection, lights, overlays };
+  return { ...selection, lights, overlays, zAxis };
 };
 
 const measurePreview = (gl: WebGLRenderer, canvas: HTMLCanvasElement) => {
@@ -180,6 +181,10 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
     depthTest: false, depthWrite: false, toneMapped: false,
   });
   dimmer.add(new Mesh(dimGeometry, dimMaterial));
+  const lastCamera = new Vector3();
+  const lastAxis = new Vector3();
+  let lastZAxis: Object3D | undefined;
+  let lastDraw = -Infinity;
   let cameraAnchor: Object3D | undefined;
   let highlight: ReturnType<typeof createYellowOutlinePass> | undefined;
 
@@ -195,6 +200,7 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
       return pass;
     }
     disposeHighlight();
+    lastDraw = -Infinity;
     highlight = createYellowOutlinePass(
       new Vector2(renderTarget.width, renderTarget.height), scene, camera,
       focus.map(object => ({ object, highlightName: "tool-preview" })),
@@ -221,9 +227,26 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
     } else {
       camera.position.add(shift.subVectors(target, controls.target));
     }
+    if (cameraAnchor != anchor) { lastDraw = -Infinity; }
     cameraAnchor = anchor;
     controls.target.copy(target);
     controls.update();
+  };
+
+  const reuseFrame = (zAxis: Object3D | undefined, animated: boolean) => {
+    const now = performance.now();
+    const axisPosition = zAxis?.getWorldPosition(shift);
+    // Keep background changes visible at rest. Orbiting, tool animation
+    // and bot motion (even behind a stationary slot) draw every frame.
+    if (!animated && now - lastDraw < IDLE_PREVIEW_INTERVAL_MS
+      && camera.position.distanceToSquared(lastCamera) < 1e-8
+      && zAxis == lastZAxis
+      && (!axisPosition || axisPosition.equals(lastAxis))) { return true; }
+    lastDraw = now;
+    lastCamera.copy(camera.position);
+    lastZAxis = zAxis;
+    if (axisPosition) { lastAxis.copy(axisPosition); }
+    return false;
   };
 
   return {
@@ -236,15 +259,17 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
       output.dispose();
       renderTarget.dispose();
     },
-    render: (gl: WebGLRenderer, scene: Scene) => {
+    render: (gl: WebGLRenderer, scene: Scene, animated: boolean) => {
       if (gl.getRenderTarget()) { return; }
       const dimensions = measurePreview(gl, canvas);
       if (!dimensions) { return; }
-      const { anchor, focus, lights, overlays } = findPreviewObjects(scene, subject);
+      const { anchor, focus, lights, overlays, zAxis } =
+        findPreviewObjects(scene, subject);
       if (!anchor) { return; }
 
       const { source, dpr, width, height } = dimensions;
       if (renderTarget.width != width || renderTarget.height != height) {
+        lastDraw = -Infinity;
         canvas.width = width;
         canvas.height = height;
         camera.aspect = width / height;
@@ -253,8 +278,11 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
         highlight?.outlinePass.setSize(width, height);
       }
 
+      const firstFrame = !cameraAnchor;
       frameCamera(anchor);
       const outline = getOutline(scene, focus);
+
+      if (!firstFrame && reuseFrame(zAxis, animated)) { return; }
 
       gl.getViewport(viewport);
       gl.getScissor(scissor);
@@ -264,6 +292,11 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
       overlays.forEach(object => { object.visible = false; });
       try {
         gl.setRenderTarget(renderTarget);
+        // Let the GPU link the offscreen shaders while the main garden draws.
+        if (firstFrame) {
+          gl.compile(scene, camera);
+          return;
+        }
         gl.autoClear = true;
         gl.render(scene, camera);
         gl.autoClear = false;
@@ -296,6 +329,7 @@ const openToolScenePreview = (request: ToolScenePreviewRequest) => {
 
 export const ToolScenePreviewRenderer = (props: {
   bridge: ToolScenePreviewBridge;
+  animated?: boolean;
 }) => {
   const preview = React.useRef<ReturnType<typeof openToolScenePreview>>(undefined);
   React.useEffect(() => () => preview.current?.dispose(), []);
@@ -305,7 +339,7 @@ export const ToolScenePreviewRenderer = (props: {
       preview.current?.dispose();
       preview.current = request && openToolScenePreview(request);
     }
-    preview.current?.render(gl, scene);
+    preview.current?.render(gl, scene, !!props.animated);
   });
   return undefined;
 };

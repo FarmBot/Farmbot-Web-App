@@ -16,6 +16,17 @@ describe Api::PlantTemplatesController do
   end
 
   describe "#index" do
+    it "paginates complete template attributes within the signed-in account" do
+      sign_in user
+      plant_templates
+      FactoryBot.create(:plant_template)
+      get :index, params: { page: 2, per: 2 }
+      expect(response).to have_http_status(:ok)
+      expect(json.size).to eq(1)
+      template = user.device.plant_templates.find(json.first[:id])
+      expect(json.first).to eq(template.as_json.deep_symbolize_keys)
+    end
+
     it "shows all plant_templates" do
       sign_in user
       templates_count = plant_templates.count

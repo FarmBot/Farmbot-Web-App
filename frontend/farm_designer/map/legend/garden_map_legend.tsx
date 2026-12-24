@@ -186,7 +186,10 @@ export const FarmbotSubMenu = (props: SettingsSubMenuProps) => {
   </div>;
 };
 
-interface LayerTogglesProps extends GardenMapLegendProps {
+interface LayerTogglesProps extends Omit<GardenMapLegendProps,
+  "allPoints" | "sourceFbosConfig" | "botLocationData" | "botSize"> {
+  mobile: boolean;
+  is3D: boolean;
   zDisplayOpen: boolean;
   setZDisplayOpen(open: boolean): void;
 }
@@ -219,7 +222,7 @@ const GardenMapLegendToggle = (props: GardenMapLegendToggleProps) => {
   </fieldset>;
 };
 
-const LayerToggles = (props: LayerTogglesProps) => {
+const LayerToggles = React.memo((props: LayerTogglesProps) => {
   const { toggle, getConfigValue, dispatch, firmwareConfig, designer } = props;
   const subMenuProps = {
     dispatch,
@@ -229,10 +232,10 @@ const LayerToggles = (props: LayerTogglesProps) => {
     firmwareConfig,
     designer,
   };
-  const is3D = getConfigValue(BooleanSetting.three_d_garden);
+  const { is3D } = props;
   const sectionOpen = designer.threeDSectionOpen;
   const exaggeratedZ = designer.threeDExaggeratedZ;
-  const description = (isMobile()
+  const description = (props.mobile
     ? Content.SHOW_3D_VIEW_DESCRIPTION_MOBILE
     : Content.SHOW_3D_VIEW_DESCRIPTION_DESKTOP)
     .trim().replace(/\n\s+/g, "\n");
@@ -375,7 +378,7 @@ const LayerToggles = (props: LayerTogglesProps) => {
         open={props.zDisplayOpen}
         setOpen={props.setZDisplayOpen} />}
   </div>;
-};
+});
 
 export const MapSettingsContent = (props: SettingsSubMenuProps) => {
   const is3D = props.getConfigValue(BooleanSetting.three_d_garden);
@@ -420,6 +423,12 @@ const MapSettings = (props: SettingsSubMenuProps) =>
   </div>;
 
 export function GardenMapLegend(props: GardenMapLegendProps) {
+  const {
+    allPoints, sourceFbosConfig, botLocationData, botSize, ...layerProps
+  } = props;
+  const { x, y } = props.gardenSize;
+  const gardenSize = React.useMemo(() => ({ x, y }), [x, y]);
+  const mobile = isMobile();
   const { getConfigValue } = props;
   const menuClass = props.legendMenuOpen ? "active" : "";
   const [zDisplayOpen, setZDisplayOpen] = React.useState(false);
@@ -436,7 +445,10 @@ export function GardenMapLegend(props: GardenMapLegendProps) {
       <div className="menu-content">
         {!is3D && <ZoomControls zoom={props.zoom} getConfigValue={getConfigValue} />}
         <LayerToggles
-          {...props}
+          {...layerProps}
+          gardenSize={gardenSize}
+          mobile={mobile}
+          is3D={!!is3D}
           zDisplayOpen={zDisplayOpen}
           setZDisplayOpen={setZDisplayOpen} />
         <MoveModeLink dispatch={props.dispatch} />
@@ -446,7 +458,7 @@ export function GardenMapLegend(props: GardenMapLegendProps) {
           designer={props.designer}
           firmwareConfig={props.firmwareConfig} />
         <SelectModeLink dispatch={props.dispatch} />
-        {is3D && isMobile() &&
+        {is3D && mobile &&
           <div className={"select-area-mode"}>
             <button
               className={[
@@ -478,11 +490,11 @@ export function GardenMapLegend(props: GardenMapLegendProps) {
       </div>
       {!is3D && zDisplayOpen &&
         <ZDisplay
-          allPoints={props.allPoints}
+          allPoints={allPoints}
           firmwareConfig={props.firmwareConfig}
-          sourceFbosConfig={props.sourceFbosConfig}
-          botLocationData={props.botLocationData}
-          botSize={props.botSize} />}
+          sourceFbosConfig={sourceFbosConfig}
+          botLocationData={botLocationData}
+          botSize={botSize} />}
     </div>
   </div>;
 }

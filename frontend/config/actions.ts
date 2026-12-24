@@ -3,7 +3,6 @@ import { Thunk } from "../redux/interfaces";
 import { Session } from "../session";
 import { maybeRefreshToken } from "../refresh_token";
 import { AuthState } from "../auth/interfaces";
-import { timeout } from "promise-timeout";
 
 export const storeToken =
   (old: AuthState, dispatch: Function) => (_new: AuthState | undefined) => {
@@ -27,8 +26,14 @@ export function ready(): Thunk {
     if (auth) {
       const ok = storeToken(auth, dispatch);
       const no = () => ok(undefined);
-      const p = maybeRefreshToken(auth);
-      timeout(p, MAX_TOKEN_WAIT_TIME).then(ok, no);
+      const refresh = maybeRefreshToken(auth);
+      let timer: ReturnType<typeof setTimeout>;
+      const deadline = new Promise<undefined>(resolve => {
+        timer = setTimeout(() => resolve(undefined), MAX_TOKEN_WAIT_TIME);
+      });
+      return Promise.race([refresh, deadline])
+        .then(ok, no)
+        .finally(() => clearTimeout(timer));
     } else {
       Session.clear();
     }

@@ -29,6 +29,30 @@ describe Api::PointGroupsController do
     end
   end
 
+  it "keeps shared members and empty groups distinct on each page" do
+    sign_in user
+    first, second = FactoryBot.create_list(:plant, 2, device: device)
+    groups = [[first.id], [first.id, second.id], []].map.with_index do |ids, i|
+      PointGroups::Create.run!(device: device, name: "Bed #{i}", point_ids: ids)
+    end
+    FactoryBot.create(:device).point_groups.create!(name: "Other")
+
+    get :index
+    expected = {
+      groups[0].id => [first.id],
+      groups[1].id => [first.id, second.id],
+      groups[2].id => [],
+    }
+    expect(json.to_h { |group| [group[:id], group[:point_ids].sort] }).to eq(expected)
+
+    pages = [1, 2].map do |page|
+      get :index, params: { page: page, per: 2 }
+      json
+    end
+    expect(pages.map(&:size)).to eq([2, 1])
+    expect(pages.flatten.to_h { |group| [group[:id], group[:point_ids].sort] }).to eq(expected)
+  end
+
   it "lists all point groups" do
     sign_in user
     4.times do |n|

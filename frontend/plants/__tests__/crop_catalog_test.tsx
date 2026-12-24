@@ -22,17 +22,35 @@ describe("<CropCatalog />", () => {
   it("renders", () => {
     render(<CropCatalog {...fakeProps()} />);
     expect(screen.getByText("Choose a crop")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Search crops...")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search crops...")).toHaveFocus();
   });
 
-  it("changes search term", () => {
+  it("filters crops as you type and remembers the final query on exit", () => {
     const p = fakeProps();
-    render(<CropCatalog {...p} />);
-    fireEvent.change(screen.getByPlaceholderText("Search crops..."),
-      { target: { value: "term" } });
+    const { unmount } = render(<CropCatalog {...p} />);
+    const input = screen.getByPlaceholderText("Search crops...");
+    fireEvent.change(input, { target: { value: "mi" } });
+    fireEvent.change(input, { target: { value: "mint" } });
+    expect(input).toHaveValue("mint");
+    expect(screen.getByRole("link", { name: "Mint" })).toBeInTheDocument();
+    expect(p.dispatch).not.toHaveBeenCalled();
+    unmount();
     expect(p.dispatch).toHaveBeenCalledWith({
-      type: Actions.SEARCH_QUERY_CHANGE,
-      payload: "term",
+      type: Actions.SEARCH_QUERY_CHANGE, payload: "mint",
+    });
+  });
+
+  it("restores and clears a saved query", () => {
+    const p = fakeProps();
+    p.cropSearchQuery = "spinach";
+    const { unmount } = render(<CropCatalog {...p} />);
+    const input = screen.getByPlaceholderText("Search crops...");
+    expect(input).toHaveValue("spinach");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByText("What do you want to grow?")).toBeInTheDocument();
+    unmount();
+    expect(p.dispatch).toHaveBeenCalledWith({
+      type: Actions.SEARCH_QUERY_CHANGE, payload: "",
     });
   });
 

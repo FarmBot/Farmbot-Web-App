@@ -1,5 +1,6 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
+import { SpecialStatus } from "farmbot";
 import { bot } from "../../__test_support__/fake_state/bot";
 import { fakeTimeSettings } from "../../__test_support__/fake_time_settings";
 import {
@@ -8,7 +9,7 @@ import {
 import { mapStateToProps, RawSetupWizard as SetupWizard } from "../index";
 import { SetupWizardProps } from "../interfaces";
 import { fakeState } from "../../__test_support__/fake_state";
-import { WizardStepSlug, WIZARD_STEPS } from "../data";
+import { WizardStepSlug, WIZARD_STEP_SLUGS } from "../data";
 import { BooleanSetting } from "../../session_keys";
 import {
   fakeUser,
@@ -39,6 +40,7 @@ describe("<SetupWizard />", () => {
     getConfigValue: jest.fn(),
     timeSettings: fakeTimeSettings(),
     firmwareHardware: undefined,
+    wizardDataLoaded: true,
     wizardStepResults: [],
     device: fakeDevice(),
   });
@@ -107,24 +109,81 @@ describe("<SetupWizard />", () => {
       { answer: true, outcome: undefined, slug: "intro" });
   });
 
-  it("updates data and completes setup", async () => {
+  const stepSlugs = WIZARD_STEP_SLUGS({ firmwareHardware: undefined });
+  const answeredResults = (slugs: string[]) => slugs.map(slug => {
+    const stepResult = fakeWizardStepResult();
+    stepResult.body.answer = true;
+    stepResult.body.slug = slug;
+    return stepResult;
+  });
+
+  it("recovers an already answered setup after its data loads", () => {
     const p = fakeProps();
-    p.wizardStepResults = WIZARD_STEPS({
-      firmwareHardware: undefined,
-    }).map(step => {
-      const stepResult = fakeWizardStepResult();
-      stepResult.body.answer = true;
-      stepResult.body.slug = step.slug;
-      return stepResult;
-    });
-    render(<SetupWizard {...p} />);
-    const header = screen.getByText("TOURS");
-    fireEvent.click(header);
-    const step = screen.getByText("Setting up slots");
-    fireEvent.click(step);
+    p.wizardStepResults = answeredResults(stepSlugs);
+    const { rerender } = render(<SetupWizard {...p} wizardDataLoaded={false} />);
+    expect(completeSetupSpy).not.toHaveBeenCalled();
+    rerender(<SetupWizard {...p} />);
+    expect(completeSetupSpy).toHaveBeenCalledWith(p.device);
+  });
+
+  it("completes setup when the last answer is saved", async () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults(stepSlugs
+      .filter(slug => slug != WizardStepSlug.toolsTour));
+    const { rerender } = render(<SetupWizard {...p} />);
     const yes = screen.getByText("yes");
-    await fireEvent.click(yes);
+    await act(() => {
+      fireEvent.click(yes);
+      return Promise.resolve();
+    });
+    expect(addOrUpdateWizardStepResultSpy).toHaveBeenCalledWith(
+      p.wizardStepResults,
+      { answer: true, outcome: undefined, slug: WizardStepSlug.toolsTour });
+    const [lastResult] = answeredResults([WizardStepSlug.toolsTour]);
+    lastResult.specialStatus = SpecialStatus.SAVING;
+    rerender(<SetupWizard {...p}
+      wizardStepResults={[...p.wizardStepResults, lastResult]} />);
+    expect(completeSetupSpy).not.toHaveBeenCalled();
+    const savedResult = { ...lastResult, specialStatus: SpecialStatus.SAVED };
+    rerender(<SetupWizard {...p}
+      wizardStepResults={[...p.wizardStepResults, savedResult]} />);
+    expect(completeSetupSpy).toHaveBeenCalledWith(p.device);
+  });
+
+  it("completes setup with extra results from other steps", () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults([...stepSlugs, "other", "other"]);
+    render(<SetupWizard {...p} />);
     expect(completeSetupSpy).toHaveBeenCalled();
+  });
+
+  it("doesn't complete setup with unanswered steps", () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults([
+      ...stepSlugs.filter(slug => slug != WizardStepSlug.intro), "other",
+    ]);
+    render(<SetupWizard {...p} />);
+    expect(screen.getByText("Begin?")).toBeInTheDocument();
+    expect(completeSetupSpy).not.toHaveBeenCalled();
+  });
+
+  it("doesn't complete setup with a failed save on another step", () => {
+    const p = fakeProps();
+    p.wizardStepResults = answeredResults(stepSlugs);
+    const intro = p.wizardStepResults[0];
+    intro.specialStatus = SpecialStatus.DIRTY;
+    render(<SetupWizard {...p} />);
+    expect(completeSetupSpy).not.toHaveBeenCalled();
+  });
+
+  it("doesn't complete setup when the displayed duplicate answer is no", () => {
+    const p = fakeProps();
+    const duplicate = fakeWizardStepResult();
+    duplicate.body.slug = WizardStepSlug.intro;
+    p.wizardStepResults = [...answeredResults(stepSlugs), duplicate];
+    render(<SetupWizard {...p} />);
+    expect(screen.getByText("Begin?")).toBeInTheDocument();
+    expect(completeSetupSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -137,5 +196,15 @@ describe("mapStateToProps()", () => {
     const props = mapStateToProps(state);
     expect(props.bot.stepSize).toEqual(100);
     expect(props.getConfigValue(BooleanSetting.xy_swap)).toEqual(false);
+  });
+
+  it("waits for the model configuration and results", () => {
+    const state = fakeState();
+    state.resources.loaded = ["FbosConfig"];
+    expect(mapStateToProps(state).wizardDataLoaded).toBe(false);
+    state.resources.loaded = ["WizardStepResult"];
+    expect(mapStateToProps(state).wizardDataLoaded).toBe(false);
+    state.resources.loaded.push("FbosConfig");
+    expect(mapStateToProps(state).wizardDataLoaded).toBe(true);
   });
 });

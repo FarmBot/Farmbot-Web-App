@@ -1,6 +1,11 @@
 import React from "react";
+import { render } from "@testing-library/react";
+import * as drei from "@react-three/drei";
 import { clone } from "lodash";
-import { Box3, BufferGeometry, Plane, Vector3 } from "three";
+import {
+  Box3, BufferGeometry, InterleavedBufferAttribute, Plane, Vector3,
+} from "three";
+import { LineGeometry, LineSegmentsGeometry } from "three-stdlib";
 import { INITIAL, INITIAL_POSITION } from "../config";
 import {
   getSectionCutGeometries, getSectionNearPosition,
@@ -13,7 +18,7 @@ import {
 } from "../../__test_support__/test_renderer";
 import { getColorFromBrightness, zZero } from "../helpers";
 import { ASSETS } from "../constants";
-import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 
 describe("section cut faces", () => {
   const config = () => {
@@ -252,8 +257,8 @@ describe("section cut faces", () => {
     const bedMaterial = wrapper.root.findAll(node =>
       node.props.color == getColorFromBrightness(c.bedBrightness))[0];
     expect(bedMaterial.props.map).toBeDefined();
-    const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-      .map(([url]) => url);
+    const loadedTextures = (useLoader as unknown as jest.Mock).mock.calls
+      .map(([, url]) => url);
     expect(loadedTextures).toContain(ASSETS.textures.wood);
     expect(loadedTextures).toContain(ASSETS.textures.soil + "?=soilT");
     ["section-soil-near-cut-line", "section-soil-far-cut-line"]
@@ -272,6 +277,55 @@ describe("section cut faces", () => {
       }).props.opacity).toEqual(0.4);
     });
     unmountRenderer(wrapper);
+  });
+
+  it("keeps soil and bounds vertices on the moving cut plane", () => {
+    const c = { ...config(), bounds: true, safeHeight: -50 };
+    const faces = (center: number, safeHeight = -50) => {
+      const planes = getSectionClippingPlanes(c, "x", center, 200);
+      return <SectionCutFaces
+        config={{ ...c, safeHeight }}
+        configPosition={INITIAL_POSITION}
+        axis={"x"}
+        nearPlane={planes[0]}
+        farPlane={planes[1]}
+        clipAll={true}
+        opacity={1}
+        getZ={(x, y) => -(x + y) / 10} />;
+    };
+    const lines = jest.spyOn(drei, "Line");
+    const { rerender } = render(faces(500));
+    const line = (id: string) => {
+      const [props] = lines.mock.calls.find(([p]) =>
+        p.name == `section-${id}-near-cut-line`)!;
+      return {
+        points: props.points,
+        positions: props.points.flat() as number[],
+        ref: props.ref as React.RefObject<{ geometry: LineSegmentsGeometry }>,
+      };
+    };
+    const soil = line("soil");
+    const bounds = line("bounds");
+    const surface = new LineGeometry().setPositions(soil.positions);
+    const frame = new LineSegmentsGeometry().setPositions(bounds.positions);
+    const start = surface.attributes.instanceStart as InterleavedBufferAttribute;
+    const version = start.data.version;
+    soil.ref.current = { geometry: surface };
+    bounds.ref.current = { geometry: frame };
+    lines.mockClear();
+    rerender(faces(620));
+    expect(line("soil").points).toBe(soil.points);
+    expect(start.data.version).toBeGreaterThan(version);
+    expect(surface.boundingBox?.min.toArray()).toEqual([20, -260, zZero(c) - 108]);
+    expect(surface.boundingBox?.max.toArray()).toEqual([20, 260, zZero(c) - 56]);
+    expect(surface.boundingSphere?.center.x).toEqual(20);
+    expect(frame.attributes.instanceStart.getX(1)).toEqual(20);
+    expect(frame.attributes.instanceEnd.getZ(1)).toEqual(zZero(c));
+    expect(frame.attributes.instanceStart.count).toEqual(4);
+    lines.mockClear();
+    rerender(faces(620, 0));
+    expect(line("bounds").points).toHaveLength(6);
+    lines.mockRestore();
   });
 
   it("omits the far soil line when CLIP ALL is off", () => {

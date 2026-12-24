@@ -1,3 +1,4 @@
+import { invalidatePoints } from "./find_all";
 import { SpecialStatus, TaggedResource, TaggedSequence } from "farmbot";
 import { combineReducers } from "redux";
 import { helpReducer as help } from "../help/reducer";
@@ -6,7 +7,7 @@ import { photosReducer as photos } from "../photos/reducer";
 import { farmwareReducer as farmware } from "../farmware/reducer";
 import { regimensReducer as regimens } from "../regimens/reducer";
 import { sequenceReducer as sequences } from "../sequences/reducer";
-import { RestResources, ResourceIndex, TaggedPointGroup } from "./interfaces";
+import { RestResources, ResourceIndex } from "./interfaces";
 import { isTaggedResource } from "./tagged_resources";
 import { arrayWrap, arrayUnwrap } from "./util";
 import {
@@ -31,13 +32,24 @@ import { createSequenceMeta } from "./sequence_meta";
 import { alertsReducer as alerts } from "../messages/reducer";
 import { ReduxAction } from "../redux/interfaces";
 import { ActionHandler } from "../redux/generate_reducer";
-import { get } from "lodash";
+import { get, merge } from "lodash";
 import { Actions } from "../constants";
 import { getFbosConfig } from "./getters";
 import { ingest, PARENTLESS as NO_PARENT } from "../folders/data_transfer";
 import { FolderNode, FolderMeta } from "../folders/interfaces";
 import { pointsSelectedByGroup } from "../point_groups/criteria/apply";
 import { joinKindAndId } from "./join_kind_and_id";
+
+export function applyResourceUpdate(target: TaggedResource, update: object) {
+  merge(target, { body: update });
+  // Explicitly clear non-nested undefined values that merge() ignores.
+  Object.entries(update).forEach(([key, value]) => {
+    if (value === undefined) {
+      // eslint-disable-next-line no-null/no-null
+      target.body[key as keyof typeof target.body] = null as unknown as undefined;
+    }
+  });
+}
 
 export function findByUuid(index: ResourceIndex, uuid: string): TaggedResource {
   const x = index.references[uuid];
@@ -218,11 +230,20 @@ function reindexAllFarmEventUsage(i: ResourceIndex) {
 }
 
 const reindexAllPointGroups = (i: ResourceIndex) => {
-  selectAllPointGroups(i).map((pg: TaggedPointGroup) => pg.body.member_count =
-    pointsSelectedByGroup(pg, selectAllActivePoints(i)).length);
+  const groups = selectAllPointGroups(i);
+  if (!groups.length) { return; }
+  const points = selectAllActivePoints(i);
+  groups.forEach(group => {
+    const count = pointsSelectedByGroup(group, points).length;
+    if (group.body.member_count != count) {
+      const body = { ...group.body, member_count: count };
+      i.references[group.uuid] = { ...group, body };
+    }
+  });
 };
 
 const reindexAllPoints = (i: ResourceIndex) => {
+  invalidatePoints(i);
   reindexAllPointGroups(i);
   i.inUse["Curve.Point"] = {};
   const tracker = i.inUse["Curve.Point"];
@@ -316,18 +337,11 @@ const BEFORE_HOOKS: IndexerHook = {
 const AFTER_HOOKS: IndexerHook = {
   FbosConfig: (i) => {
     const conf = getFbosConfig(i);
-
-    if (conf?.body.boot_sequence_id) {
-      const { boot_sequence_id } = conf.body;
-      const tracker = i.inUse["Sequence.FbosConfig"];
-      const uuid = i.byKindAndId[joinKindAndId("Sequence", boot_sequence_id)];
-      if (uuid) {
-        tracker[uuid] = tracker[uuid] || {};
-        tracker[uuid][conf.uuid] = true;
-      }
-    } else {
-      i.inUse["Sequence.FbosConfig"] = {};
-    }
+    const id = conf?.body.boot_sequence_id;
+    const uuid = id && i.byKindAndId[joinKindAndId("Sequence", id)];
+    i.inUse["Sequence.FbosConfig"] = conf && uuid
+      ? { [uuid]: { [conf.uuid]: true } }
+      : {};
   },
   PinBinding: (i) => {
     i.inUse["Sequence.PinBinding"] = {};
@@ -393,11 +407,60 @@ export const indexUpsert: IndexUpsert = (db, resources, strategy) => {
   after?.(db, strategy);
 };
 
-export function indexRemove(db: ResourceIndex, resource: TaggedResource) {
-  downs.map(callback => arrayWrap(resource).map(r => callback(r, db)));
-  // Finalize indexing (if needed)
-  const after = AFTER_HOOKS[resource.kind];
-  after?.(db, "ongoing");
+// Edits share both identity indexes until a save introduces a new UUID or ID.
+export function indexUpdate(db: ResourceIndex, resource: TaggedResource) {
+  const { kind, uuid, body } = resource;
+  if (!db.all[uuid] || db.byKind[kind]?.[uuid] != uuid
+    || (body.id && db.byKindAndId[joinKindAndId(kind, body.id)] != uuid)) {
+    db.all = { ...db.all };
+    db.byKindAndId = { ...db.byKindAndId };
+    return indexUpsert(db, [resource], "ongoing");
+  }
+  db.references[uuid] = resource;
+  folderIndexer(resource, db);
+  AFTER_HOOKS[kind]?.(db, "ongoing");
+}
+
+export function indexRemove(
+  db: ResourceIndex, input: TaggedResource | TaggedResource[],
+  replacements: TaggedResource[] = [],
+) {
+  const resources = arrayWrap(input);
+  resources.forEach(resource => downs.forEach(down => down(resource, db)));
+  // Rebuild derived indexes once per kind, against the final set of resources.
+  const kinds = new Set(resources.map(resource => resource.kind));
+  if (replacements.length) {
+    indexUpsert(db, replacements, "ongoing");
+    kinds.delete(replacements[0].kind);
+  }
+  kinds.forEach(kind => AFTER_HOOKS[kind]?.(db, "ongoing"));
+}
+
+export interface PointDeletion {
+  pending: string[];
+  deleted: number[];
+}
+
+export function finishPointDeletion(db: ResourceIndex, batch: PointDeletion) {
+  const hidden = { ...db.deletingPoints };
+  batch.pending.forEach(uuid => delete hidden[uuid]);
+  db.deletingPoints = Object.keys(hidden).length ? hidden : undefined;
+
+  const deleted = new Set(batch.deleted);
+  deleted.forEach(id => {
+    const uuid = db.byKindAndId[joinKindAndId("Point", id)];
+    const point = uuid && db.references[uuid];
+    if (point) { downs.forEach(down => down(point, db)); }
+  });
+  // Mirror the server's manual group cleanup even if group sync is delayed.
+  selectAllPointGroups(db).forEach(group => {
+    const { body } = group;
+    const point_ids = body.point_ids.filter(id => !deleted.has(id));
+    if (point_ids.length != body.point_ids.length) {
+      db.references[group.uuid] = { ...group, body: { ...body, point_ids } };
+    }
+  });
+  reindexAllPoints(db);
 }
 
 export function beforeEach(state: RestResources,
@@ -436,6 +499,7 @@ export function beforeEach(state: RestResources,
       }
       // User is trying to exit read-only mode.
       return handler(state, action);
+    case Actions.GRID_PREVIEW:
     case Actions.BATCH_INIT:
     case Actions.INIT_RESOURCE:
     case Actions.OVERWRITE_RESOURCE:

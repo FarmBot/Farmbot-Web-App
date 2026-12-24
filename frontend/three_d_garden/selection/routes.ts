@@ -130,7 +130,10 @@ const selectionFromResource = (
   resource?.body.id ? { kind, id: resource.body.id } : undefined;
 
 export const hoverSelectionFromDesigner = (
-  designer: ThreeDDesignerState | undefined,
+  designer: Pick<ThreeDDesignerState, "hoveredPlant" | "hoveredPoint"
+    | "hoveredPlantListItem" | "hoveredToolSlot"> & {
+      hoveredSceneObject?: string;
+    } | undefined,
   plants: TaggedPlant[],
   points: TaggedGenericPointer[],
   weeds: TaggedWeedPointer[],

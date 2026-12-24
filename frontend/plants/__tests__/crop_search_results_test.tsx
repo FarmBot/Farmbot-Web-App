@@ -37,6 +37,28 @@ describe("<CropSearchResults />", () => {
     expect(links[0]).toHaveAttribute("href", expect.stringContaining("mint"));
   });
 
+  it("loads the first crop icon and photo immediately", () => {
+    render(<CropSearchResults {...fakeProps()} />);
+    const images = screen.getByRole("link", { name: "Mint" })
+      .querySelectorAll("img");
+    expect(images).toHaveLength(2);
+    expect(images[0]).toHaveAttribute("src", "/crops/icons/mint.avif");
+    expect(images[1]).toHaveAttribute("src", "/crops/images/mint.jpg");
+    images.forEach(image => {
+      expect(image).toHaveAttribute("loading", "eager");
+      expect(image).toHaveAttribute("alt", "");
+    });
+  });
+
+  it("defers images after the first six rows", () => {
+    const { container } = render(<CropSearchResults {...fakeProps()}
+      searchTerm="a" />);
+    const tiles = container.querySelectorAll(".plant-catalog-tile");
+    expect(tiles[11].querySelector("img")).toHaveAttribute("loading", "eager");
+    expect(tiles[12].querySelector("img")).toHaveAttribute("loading", "lazy");
+    expect(container.querySelector(".crop-photo[loading=lazy]")).toBeTruthy();
+  });
+
   it("renders for plant type change", () => {
     const p = fakeProps();
     p.plant = fakePlant();
@@ -47,11 +69,12 @@ describe("<CropSearchResults />", () => {
     expect(container.querySelector("img")?.classList.contains("center")).toBeFalsy();
   });
 
-  it("renders without image", () => {
+  it("centers the icon when the crop has no photo", () => {
     const p = fakeProps();
     p.searchTerm = "foo-bar";
     const { container } = render(<CropSearchResults {...p} />);
-    expect(container.querySelector("img")?.classList.contains("center")).toBeTruthy();
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(container.querySelector("img")).toHaveClass("crop-icon", "center");
   });
 
   it("changes plant type", () => {

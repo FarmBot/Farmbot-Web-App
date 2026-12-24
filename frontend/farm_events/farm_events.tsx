@@ -14,7 +14,7 @@ import {
 import {
   EmptyStateWrapper, EmptyStateGraphic,
 } from "../ui/empty_state_wrapper";
-import { some, uniq, map, sortBy } from "lodash";
+import { isEqual, some, uniq, map, sortBy } from "lodash";
 import { t } from "../i18next_wrapper";
 import { SearchField } from "../ui/search_field";
 import { urlFriendly } from "../util";
@@ -152,5 +152,7 @@ export class RawFarmEvents
   }
 }
 
-export const FarmEvents = connect(mapStateToProps)(RawFarmEvents);
+export const FarmEvents = connect(mapStateToProps, undefined, undefined, {
+  areStatePropsEqual: isEqual,
+})(RawFarmEvents);
 export default FarmEvents;

@@ -62,6 +62,13 @@ describe("addOrRemoveItem()", () => {
 });
 
 describe("populatedData()", () => {
+  it("interpolates exact and rounded values across multiple segments", () => {
+    const data = { 2: 0, 4: 11, 6: 2 };
+    expect(populatedData(data)).toEqual({ 1: 0, 2: 0, 3: 6, 4: 11, 5: 7, 6: 2 });
+    expect(populatedData(data, true))
+      .toEqual({ 1: 0, 2: 0, 3: 5.5, 4: 11, 5: 6.5, 6: 2 });
+  });
+
   it("returns full data", () => {
     expect(populatedData({ 1: 1, 5: 5 }))
       .toEqual({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5 });

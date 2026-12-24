@@ -1,12 +1,11 @@
 import React from "react";
-import { connect } from "react-redux";
 import { t } from "../../i18next_wrapper";
 import {
   DesignerPanel, DesignerPanelContent, DesignerPanelTop,
 } from "../../farm_designer/designer_panel";
 import { Panel } from "../../farm_designer/panel_header";
 import { Folders } from "../../folders/component";
-import { mapStateToProps } from "../state_to_props";
+import { connectSequences } from "../state_to_props";
 import { SequencesProps } from "../interfaces";
 import { publishAction, SectionHeader } from "../sequence_editor_middle_active";
 import { Collapse } from "@blueprintjs/core";
@@ -124,7 +123,7 @@ export class RawDesignerSequenceList
 }
 
 export const DesignerSequenceList =
-  connect(mapStateToProps)(RawDesignerSequenceList);
+  connectSequences(RawDesignerSequenceList);
 export default DesignerSequenceList;
 
 interface SequenceListActionsProps {

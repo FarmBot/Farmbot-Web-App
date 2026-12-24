@@ -1,4 +1,5 @@
 import React from "react";
+import * as router from "react-router";
 import { fireEvent, render } from "@testing-library/react";
 import {
   RawEditWeed as EditWeed,
@@ -47,6 +48,19 @@ describe("<EditWeed />", () => {
     arduinoBusy: false,
     currentBotLocation: { x: 10, y: 20, z: 30 },
     movementState: fakeMovementState(),
+  });
+
+  it("keeps the matched weed until the inventory mounts", () => {
+    location.pathname = Path.weeds();
+    const route = jest.spyOn(router, "useLocation").mockReturnValue({
+      pathname: Path.weeds(42), hash: "", search: "", key: "edit", state: undefined,
+    });
+    const p = fakeProps();
+    p.findPoint = jest.fn(() => fakeWeed());
+    const { container } = render(<EditWeed {...p} />);
+    expect(p.findPoint).toHaveBeenCalledWith(42);
+    expect(container.textContent).not.toContain("Redirecting");
+    route.mockRestore();
   });
 
   it("redirects", () => {

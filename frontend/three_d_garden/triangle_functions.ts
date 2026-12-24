@@ -195,16 +195,21 @@ export const getZFunc = (
   triangles: TriangleData[],
   fallback: number,
 ) => {
-  const cache: Record<string, number> = {};
+  // Moving tools generate fresh coordinates every frame. Reuse the last
+  // sample without retaining the entire path through the garden.
+  let lastX: number;
+  let lastY: number;
+  let lastZ = fallback;
   const measure = perfEnabled();
   const indexStartedAt = measure ? performance.now() : 0;
   const index = buildTriangleIndex(triangles);
   measure && perfSample("getZIndexMs", performance.now() - indexStartedAt);
   return (x: number, y: number) => {
-    const key = `${x},${y}`;
-    const cached = cache[key];
-    if (cached !== undefined) { return cached; }
+    if (x === lastX && y === lastY) { return lastZ; }
     const startedAt = measure ? performance.now() : 0;
+    lastX = x;
+    lastY = y;
+    lastZ = fallback;
     for (const t of indexedTrianglesForPoint(index, triangles, x, y)) {
       const { a, b, c, x1, y1, x2, y2, x3, y3, det } = t;
       const l1 = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / det;
@@ -212,13 +217,11 @@ export const getZFunc = (
       const l3 = 1 - l1 - l2;
 
       if (l1 >= 0 && l2 >= 0 && l3 >= 0) {
-        cache[key] = l1 * a[2] + l2 * b[2] + l3 * c[2];
-        measure && perfSample("getZMs", performance.now() - startedAt);
-        return cache[key];
+        lastZ = l1 * a[2] + l2 * b[2] + l3 * c[2];
+        break;
       }
     }
-    cache[key] = fallback;
     measure && perfSample("getZMs", performance.now() - startedAt);
-    return cache[key];
+    return lastZ;
   };
 };

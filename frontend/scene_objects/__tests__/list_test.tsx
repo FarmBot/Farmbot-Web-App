@@ -1,4 +1,5 @@
 import React from "react";
+import { SpecialStatus, TaggedSceneObject } from "farmbot";
 import { act, fireEvent, render } from "@testing-library/react";
 import { mapStateToProps, RawSceneObjects } from "../list";
 import { SceneObjectsProps } from "../interfaces";
@@ -25,6 +26,7 @@ describe("<RawSceneObjects />", () => {
     sceneObjects: [fakeSceneObject()],
     farmwareEnvs: [],
     showSceneObjects: true,
+    readOnly: false,
     threeDGarden: true,
   });
 
@@ -438,43 +440,61 @@ describe("<RawSceneObjects />", () => {
     confirm.mockRestore();
   });
 
-  it("imports all featured scene objects", () => {
-    const initSave = jest.spyOn(crud, "initSave")
-      .mockImplementation((_resource, body) =>
-        `save ${(body as { name: string }).name}` as never);
+  it("imports new featured objects together and saves each one", () => {
+    const save = jest.spyOn(crud, "savePending")
+      .mockImplementation(uuid => `save ${uuid}` as never);
     const p = fakeProps();
     setScene(p, "0");
-    const { getByText, getByTitle } = render(<RawSceneObjects {...p} />);
+    p.sceneObjects[0].body.name = "Fence";
+    const dispatch = jest.fn();
+    const { getByText, getByTitle } =
+      render(<RawSceneObjects {...p} dispatch={dispatch} />);
 
     fireEvent.click(getByText("Featured Scene Objects (4)"));
     fireEvent.click(getByTitle("Import all"));
 
-    expect(initSave).toHaveBeenCalled();
-    expect(p.dispatch).toHaveBeenCalledWith(expect.stringMatching(/^save /));
-    initSave.mockRestore();
+    const objects: TaggedSceneObject[] = dispatch.mock.calls
+      .find(([action]) => action.type == Actions.BATCH_INIT)?.[0].payload;
+    expect(objects).toHaveLength(3);
+    expect(objects.map(object => object.body.name)).not.toContain("Fence");
+    expect(save).toHaveBeenCalledTimes(3);
+    objects.forEach(object => {
+      expect(object.specialStatus).toEqual(SpecialStatus.SAVING);
+      expect(save).toHaveBeenCalledWith(object.uuid, SpecialStatus.DIRTY);
+      expect(dispatch).toHaveBeenCalledWith(`save ${object.uuid}`);
+    });
+    save.mockRestore();
   });
 
-  it("skips importing featured scene objects that already exist", () => {
-    const initSave = jest.spyOn(crud, "initSave")
-      .mockImplementation((_resource, body) =>
-        `save ${(body as { name: string }).name}` as never);
+  it("disables imports in read-only mode", () => {
     const p = fakeProps();
     setScene(p, "0");
-    const { container, getByText, getByTitle } =
-      render(<RawSceneObjects {...p} />);
-
+    const { getByText, getByTitle } = render(<RawSceneObjects {...p} readOnly />);
     fireEvent.click(getByText("Featured Scene Objects (4)"));
-    const firstFeaturedName = container
-      .querySelector(".scene-object-search-item-name")
-      ?.textContent || "";
-    p.sceneObjects[0].body.name = firstFeaturedName;
-    fireEvent.click(getByTitle("Import all"));
+    expect(getByTitle("Import all")).toBeDisabled();
+    expect(getByText("Import selected")).toBeDisabled();
+  });
 
-    expect(initSave).not.toHaveBeenCalledWith(
-      "SceneObject",
-      expect.objectContaining({ name: firstFeaturedName }),
-    );
-    initSave.mockRestore();
+  it("reserves names during an import and allows retry after a failure", () => {
+    const state = fakeState();
+    const pending = fakeSceneObject({ id: undefined, name: "Fence" });
+    pending.specialStatus = SpecialStatus.SAVING;
+    state.resources = buildResourceIndex([pending]);
+    const p = mapStateToProps(state);
+    setScene(p, "0");
+    const { getByText, container, rerender } = render(<RawSceneObjects {...p} />);
+    fireEvent.click(getByText("Featured Scene Objects (4)"));
+    const disabled = () => container.querySelector(
+      ".scene-object-search-item input[type='checkbox']:disabled");
+    expect(disabled()).toBeTruthy();
+    expect(getByText("My Scene Objects (0)")).toBeTruthy();
+
+    state.resources = buildResourceIndex([{
+      ...pending, specialStatus: SpecialStatus.DIRTY,
+    }]);
+    rerender(<RawSceneObjects {...p}
+      sceneObjects={mapStateToProps(state).sceneObjects} />);
+    expect(disabled()).toBeFalsy();
   });
 
   it("disables featured scene objects that already exist", () => {
@@ -515,9 +535,6 @@ describe("<RawSceneObjects />", () => {
   });
 
   it("toggles featured scene object selection and imports selected items", () => {
-    const initSave = jest.spyOn(crud, "initSave")
-      .mockImplementation((_resource, body) =>
-        `save ${(body as { name: string }).name}` as never);
     const p = fakeProps();
     setScene(p, "0");
     p.sceneObjects = [];
@@ -529,6 +546,9 @@ describe("<RawSceneObjects />", () => {
     );
     expect(checkboxes.length).toBeGreaterThan(0);
 
+    fireEvent.click(getByText("Import selected"));
+    expect(p.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: Actions.BATCH_INIT }));
     const checkbox = checkboxes[0] as HTMLInputElement;
     fireEvent.click(checkbox);
     expect(checkbox).toBeChecked();
@@ -538,9 +558,12 @@ describe("<RawSceneObjects />", () => {
     expect(checkbox).toBeChecked();
 
     fireEvent.click(getByText("Import selected"));
-    expect(initSave).toHaveBeenCalledTimes(1);
-    expect(p.dispatch).toHaveBeenCalledWith(expect.stringMatching(/^save /));
-    initSave.mockRestore();
+    expect(p.dispatch).toHaveBeenCalledWith({
+      type: Actions.BATCH_INIT,
+      payload: [expect.objectContaining({
+        body: expect.objectContaining({ name: checkbox.parentElement?.textContent }),
+      })],
+    });
   });
 
   it("dispatches ground texture config changes", () => {

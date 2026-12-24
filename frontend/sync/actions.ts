@@ -4,6 +4,7 @@ import { Actions } from "../constants";
 import { TaggedResource as TR, SpecialStatus } from "farmbot";
 import { Session } from "../session";
 import { arrayWrap, generateUuid } from "../resources/util";
+import { MachineResources, restoreDemoMachine } from "../demo/machine_state";
 
 export interface SyncBodyContents<T extends TR> {
   kind: T["kind"];
@@ -36,43 +37,37 @@ export const newTaggedResource = <T extends TR>(kind: T["kind"],
   });
 };
 
-export function syncFail(e: Error) {
-  console.error("DATA SYNC ERROR!");
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-  Session.clear() as never;
-  throw e;
-}
+const initialKinds = [
+  "User", "Device", "FirmwareConfig", "FarmwareEnv", "FarmwareInstallation",
+  "WebAppConfig", "SavedGarden", "Curve",
+] as const;
 
-const download = (dispatch: Function) =>
-  <T extends TR>(kind: T["kind"], url: string) => axios
-    .get<T["body"] | T["body"][]>(url)
-    .then(({ data }) => {
-      dispatch(resourceReady(kind, newTaggedResource(kind, data)));
-    }, syncFail);
+type ResourceData = TR["body"] | TR["body"][];
+type Bootstrap = MachineResources &
+  Record<typeof initialKinds[number], ResourceData> &
+  Partial<Record<TR["kind"], ResourceData>>;
 
-// eslint-disable-next-line @typescript-eslint/require-await
 export async function fetchSyncData(dispatch: Function) {
-  const get = download(dispatch);
-  /** Resources are placed into groups based on their dependencies.
-   * For example, if:
-   *  * a Regimen relies on a Sequence
-   *  * a Sequence relies on a tool
-   *  * a tool has no deps.
-   * then they must be loaded in the order Regimen => Sequence => Tool to avoid
-   * conflicts.
-  */
-  const group = {
-    0: () => Promise.all<{}>([
-      get("User", API.current.usersPath),
-      get("Device", API.current.devicePath),
-      get("FirmwareConfig", API.current.firmwareConfigPath),
-      get("FarmwareEnv", API.current.farmwareEnvPath),
-      get("FarmwareInstallation", API.current.farmwareInstallationPath),
-      get("WebAppConfig", API.current.webAppConfigPath),
-      get("SavedGarden", API.current.savedGardensPath),
-      get("Curve", API.current.curvesPath),
-    ]),
-    1: () => Promise.all<{}>([
+  try {
+    const { data } = await axios.get<Bootstrap>(API.current.bootstrapPath);
+    const position = restoreDemoMachine(data);
+    if (position) {
+      dispatch({ type: Actions.DEMO_SET_POSITION, payload: position });
+    }
+    initialKinds.forEach(kind =>
+      dispatch(resourceReady(kind, newTaggedResource(kind, data[kind]))));
+
+    // Reuse bundled collections while preserving dependency order.
+    const get = async (
+      kind: TR["kind"], url: string, ready?: Promise<unknown>,
+    ) => {
+      const [body] = await Promise.all([
+        data[kind] ?? axios.get<ResourceData>(url).then(res => res.data), ready,
+      ]);
+      dispatch(resourceReady(kind, newTaggedResource(kind, body)));
+    };
+
+    const sequenceDependencies = Promise.all([
       get("PlantTemplate", API.current.plantTemplatePath),
       get("Peripheral", API.current.peripheralsPath),
       get("Point", API.current.allPointsPath),
@@ -80,27 +75,32 @@ export async function fetchSyncData(dispatch: Function) {
       get("Tool", API.current.toolsPath),
       get("Alert", API.current.alertPath),
       get("Folder", API.current.foldersPath),
-    ]),
-    2: () => Promise.all<{}>([
-      get("SensorReading", API.current.sensorReadingPath),
-      get("Sequence", API.current.sequencesPath),
-      get("PointGroup", API.current.pointGroupsPath),
-    ]),
-    3: () => Promise.all<{}>([
-      get("FbosConfig", API.current.fbosConfigPath),
-      get("Regimen", API.current.regimensPath),
-      get("PinBinding", API.current.pinBindingPath),
-    ]),
-    4: () => Promise.all<{}>([
-      get("FarmEvent", API.current.farmEventsPath),
+    ]);
+    const sequences = Promise.all([
+      get("SensorReading", API.current.sensorReadingPath, sequenceDependencies),
+      get("Sequence", API.current.sequencesPath, sequenceDependencies),
+      get("PointGroup", API.current.pointGroupsPath, sequenceDependencies),
+    ]);
+
+    const events = sequences.then(() => {
+      const eventDependencies = Promise.all([
+        get("FbosConfig", API.current.fbosConfigPath),
+        get("Regimen", API.current.regimensPath),
+        get("PinBinding", API.current.pinBindingPath),
+      ]);
+      return get("FarmEvent", API.current.farmEventsPath, eventDependencies);
+    });
+    await Promise.all([
+      events,
       get("Image", API.current.imagesPath),
       get("Log", API.current.filteredLogsPath),
       get("WebcamFeed", API.current.webcamFeedPath),
       get("WizardStepResult", API.current.wizardStepResultsPath),
       get("Telemetry", API.current.telemetryPath),
       get("SceneObject", API.current.sceneObjectsPath),
-    ]),
-  };
-  const step = (num: keyof typeof group) => group[num];
-  step(0)().then(step(1)).then(step(2)).then(step(3)).then(step(4)).catch(syncFail);
+    ]);
+  } catch (error) {
+    console.error("DATA SYNC ERROR!", String(error));
+    Session.clear();
+  }
 }

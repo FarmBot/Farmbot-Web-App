@@ -39,6 +39,17 @@ describe("<FarmbotOsRow />", () => {
       expect(container).toContainHTML(string));
   });
 
+  it("checks for releases when the platform becomes available", () => {
+    const p = fakeProps();
+    p.bot.hardware.informational_settings.target = "---";
+    const { rerender } = render(<FarmbotOsRow {...p} />);
+    expect(fetchOsUpdateVersionSpy).not.toHaveBeenCalled();
+    p.bot.hardware.informational_settings.target = "rpi";
+    rerender(<FarmbotOsRow {...p} />);
+    expect(fetchOsUpdateVersionSpy).toHaveBeenCalledWith("rpi");
+    expect(fetchOsUpdateVersionSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("fetches API OS release info", () => {
     const p = fakeProps();
     p.bot.hardware.informational_settings.target = "rpi";
@@ -58,6 +69,17 @@ describe("<FarmbotOsRow />", () => {
     rerender(<FarmbotOsRow {...p} />);
     expect(fetchOsUpdateVersionSpy).toHaveBeenCalledTimes(1);
     p.bot.hardware.informational_settings.controller_version = "2.0.0";
+    rerender(<FarmbotOsRow {...p} />);
+    expect(fetchOsUpdateVersionSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks for an update after changing release channels", () => {
+    const p = fakeProps();
+    p.bot.hardware.informational_settings.target = "rpi";
+    let channel = "stable";
+    p.sourceFbosConfig = () => ({ value: channel, consistent: true });
+    const { rerender } = render(<FarmbotOsRow {...p} />);
+    channel = "beta";
     rerender(<FarmbotOsRow {...p} />);
     expect(fetchOsUpdateVersionSpy).toHaveBeenCalledTimes(2);
   });

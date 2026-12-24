@@ -106,6 +106,27 @@ describe("mapStateToProps()", () => {
       }]);
   });
 
+  it("shares the current schedule until the clock or resources change", () => {
+    const now = jest.spyOn(moment, "now")
+      .mockReturnValue(Date.parse("2222-02-22T02:04:00Z"));
+    try {
+      const state = testState();
+      const current = mapStateToProps(state);
+      expect(current.calendarRows[0].items[0].heading).toEqual("fake");
+      now.mockReturnValue(Date.parse("2222-02-22T02:04:00.500Z"));
+      expect(mapStateToProps({ ...state })).toBe(current);
+      const refreshed = testState();
+      expect(mapStateToProps(refreshed).calendarRows).toEqual(current.calendarRows);
+      now.mockReturnValue(Date.parse("2222-02-22T02:04:01Z"));
+      expect(mapStateToProps(refreshed).calendarRows[0].items[0].heading)
+        .toEqual("*Empty*");
+      refreshed.resources = buildResourceIndex([]);
+      expect(mapStateToProps(refreshed).calendarRows).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("returns timezone status", () => {
     const state = testState();
     const device = fakeDevice();

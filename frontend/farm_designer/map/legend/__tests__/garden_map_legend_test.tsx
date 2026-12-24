@@ -93,6 +93,23 @@ describe("<GardenMapLegend />", () => {
     expect((container.textContent || "").toLowerCase()).not.toContain("3d map");
   });
 
+  it("reuses layer controls during motion and updates visibility", () => {
+    const p = fakeProps();
+    p.getConfigValue = key => key == BooleanSetting.three_d_garden;
+    const toggle = jest.fn(() => jest.fn());
+    p.toggle = toggle;
+    const { rerender } = render(<GardenMapLegend {...p} />);
+    expect(screen.getByTitle("show Plants")).toBeInTheDocument();
+    toggle.mockClear();
+    const location = fakeBotLocationData();
+    location.position.x = 125;
+    rerender(<GardenMapLegend {...p} botLocationData={location}
+      gardenSize={{ ...p.gardenSize }} />);
+    expect(toggle).not.toHaveBeenCalledWith(BooleanSetting.show_plants);
+    rerender(<GardenMapLegend {...p} showPlants={true} />);
+    expect(screen.getByTitle("hide Plants")).toBeInTheDocument();
+  });
+
   it("hides zoom controls in 3D", () => {
     const p = fakeProps();
     p.getConfigValue = setting => setting === BooleanSetting.three_d_garden;

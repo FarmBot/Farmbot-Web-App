@@ -1,4 +1,5 @@
 import React from "react";
+import { range } from "lodash";
 import { render, fireEvent, act } from "@testing-library/react";
 import {
   RawPoints as Points, PointsProps, mapStateToProps,
@@ -26,14 +27,11 @@ import * as configStorageActions from "../../config_storage/actions";
 import { BooleanSetting } from "../../session_keys";
 
 let createGroupSpy: jest.SpyInstance;
-let deletePointsSpy: jest.SpyInstance;
 let deletePointsByIdsSpy: jest.SpyInstance;
 const originalConfirm = window.confirm;
 
 beforeEach(() => {
   createGroupSpy = jest.spyOn(pointGroupActions, "createGroup")
-    .mockImplementation(jest.fn());
-  deletePointsSpy = jest.spyOn(deletePointsModule, "deletePoints")
     .mockImplementation(jest.fn());
   deletePointsByIdsSpy = jest.spyOn(deletePointsModule, "deletePointsByIds")
     .mockImplementation(jest.fn());
@@ -41,7 +39,6 @@ beforeEach(() => {
 
 afterEach(() => {
   createGroupSpy.mockRestore();
-  deletePointsSpy.mockRestore();
   deletePointsByIdsSpy.mockRestore();
   window.confirm = originalConfirm;
 });
@@ -226,6 +223,21 @@ describe("<Points />", () => {
     expect(ref.current?.state.searchTerm).toEqual("0");
   });
 
+  it("searches points beyond the visible rows", () => {
+    const p = fakeProps();
+    p.genericPoints = range(50).map(id => {
+      const point = fakePoint();
+      point.body.name = "Marker " + id;
+      return point;
+    });
+    const { container, getByPlaceholderText } = render(<Points {...p} />);
+    expect(container.querySelectorAll(".point-search-item")).toHaveLength(25);
+    fireEvent.change(getByPlaceholderText("Search your points..."),
+      { target: { value: "Marker 49" } });
+    expect(container.querySelector(".point-search-item-name")?.textContent)
+      .toEqual("Marker 49");
+  });
+
   it("filters points", () => {
     const p = fakeProps();
     const point0 = fakePoint();
@@ -343,7 +355,6 @@ describe("<Points />", () => {
       ref.current?.setState({ gridIds: ["123"] });
     });
     fireEvent.click(container.querySelectorAll(".delete")[0]);
-    expect(deletePointsModule.deletePoints).not.toHaveBeenCalled();
     expect(deletePointsModule.deletePointsByIds).not.toHaveBeenCalled();
   });
 
@@ -360,23 +371,25 @@ describe("<Points />", () => {
     fireEvent.click(container.querySelectorAll(".delete")[0]);
     expect(deletePointsModule.deletePointsByIds).toHaveBeenCalledWith("points",
       [p.genericPoints[0].body.id]);
-    expect(deletePointsModule.deletePoints).not.toHaveBeenCalled();
   });
 
-  it("deletes all grid points", () => {
+  it("deletes only the grid points shown in the filtered section", () => {
     const p = fakeProps();
     const gridPoint = fakePoint();
     gridPoint.body.meta.gridId = "123";
-    p.genericPoints = [fakePoint(), gridPoint];
+    const hidden = fakePoint();
+    hidden.body.meta.gridId = "123";
+    hidden.body.name = "other";
+    gridPoint.body.name = "match";
+    p.genericPoints = [hidden, gridPoint];
     window.confirm = () => true;
     const { container, ref } = renderWithRef(p);
     act(() => {
-      ref.current?.setState({ gridIds: ["123"] });
+      ref.current?.setState({ gridIds: ["123"], searchTerm: "match" });
     });
-    fireEvent.click(container.querySelectorAll(".delete")[1]);
-    expect(deletePointsModule.deletePoints).toHaveBeenCalledWith("points",
-      { meta: { gridId: "123" } });
-    expect(deletePointsModule.deletePointsByIds).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelectorAll(".delete")[0]);
+    expect(deletePointsModule.deletePointsByIds).toHaveBeenCalledWith("points",
+      [gridPoint.body.id]);
   });
 
   it("toggles grid point visibility", () => {
@@ -384,51 +397,9 @@ describe("<Points />", () => {
     const gridPoint = fakePoint();
     gridPoint.body.meta.gridId = "123";
     p.genericPoints = [fakePoint(), gridPoint];
-    const { ref } = renderWithRef(p);
-    act(() => {
-      ref.current?.setState({ gridIds: ["123"] });
-    });
-    const findElement = (
-      node: unknown,
-      predicate: (element: React.ReactElement<{
-        metaQuery?: { gridId?: string };
-        toggleAction?: () => void;
-      }>) => boolean,
-    ): React.ReactElement<{
-      metaQuery?: { gridId?: string };
-      toggleAction?: () => void;
-    }> | undefined => {
-      if (Array.isArray(node)) {
-        for (const item of node) {
-          const found = findElement(item, predicate);
-          if (found) { return found; }
-        }
-        return undefined;
-      }
-      if (!React.isValidElement(node)) { return undefined; }
-      if (predicate(node as React.ReactElement<{
-        metaQuery?: { gridId?: string };
-        toggleAction?: () => void;
-      }>)) {
-        return node as React.ReactElement<{
-          metaQuery?: { gridId?: string };
-          toggleAction?: () => void;
-        }>;
-      }
-      for (const value of Object.values(node.props || {})) {
-        const found = findElement(value, predicate);
-        if (found) { return found; }
-      }
-      return undefined;
-    };
-    const tree = ref.current?.render();
-    const gridSection = findElement(tree, element =>
-      element.props?.metaQuery?.gridId === "123" &&
-      typeof element.props?.toggleAction === "function");
-    if (!gridSection) {
-      throw new Error("Expected grid section");
-    }
-    gridSection.props.toggleAction?.();
+    p.getConfigValue = () => true;
+    const { container } = render(<Points {...p} />);
+    clickSectionToggle(container, "grid");
     expect(p.dispatch).toHaveBeenCalledWith({
       type: Actions.TOGGLE_GRID_ID, payload: "123"
     });
@@ -449,6 +420,24 @@ describe("<Points />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("reuses point lists while the soil height changes", () => {
+    const state = fakeState();
+    const point = fakePoint();
+    state.resources = buildResourceIndex([point]);
+    const first = mapStateToProps(state);
+    expect(mapStateToProps(state).sourceFbosConfig).toBe(first.sourceFbosConfig);
+    state.bot.hardware.configuration = { soil_height: -123 };
+    const next = mapStateToProps(state);
+    expect(next.sourceFbosConfig("soil_height").value).toEqual(-123);
+    expect(next.genericPoints).toBe(first.genericPoints);
+    expect(next.allPoints).toBe(first.allPoints);
+    expect(next.getConfigValue).toBe(first.getConfigValue);
+
+    const another = fakePoint();
+    state.resources = buildResourceIndex([point, another]);
+    expect(mapStateToProps(state).genericPoints).toEqual([point, another]);
+  });
+
   it("returns props", () => {
     const state = fakeState();
     const point = fakePoint();

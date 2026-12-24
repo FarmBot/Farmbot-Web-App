@@ -71,12 +71,49 @@ describe Fragments::Create do
     expect(entry.kind.value).to eq("internal_farm_event")
     expect(entry.next.kind.value).to eq("internal_entry_point")
     expect(entry.body.kind.value).to eq("parameter_application")
+    expect(entry.body.parent_id).to eq(entry.id)
+    expect(pair.node.parent_id).to eq(variable2.id)
     expect(variable2.kind.value).to eq("parameter_application")
     expect(variable2.next.kind.value).to eq("internal_entry_point")
     expect(pair.arg_name.value).to eq("data_value")
     expect(pair.node.kind.value).to eq("tool")
     tool_id = pair.node.arg_set.primitive_pairs.first.arg_name.value
     expect(tool_id).to eq("tool_id")
+  end
+
+  it "stores an event without arguments or child steps" do
+    ast = Fragments::Preprocessor.run!(device: device, kind: "internal_farm_event", args: {}, body: [])
+    fragment = described_class.run!(owner: farm_event, flat_ast: ast)
+    expect(fragment.primitives).to be_empty
+    expect(Fragments::Show.run!(owner: farm_event.reload)).to eq(kind: "internal_farm_event", args: {})
+  end
+
+  def sequence_ast(body)
+    Fragments::Preprocessor.run!(device: device, kind: "sequence",
+      args: { version: 20180209, locals: { kind: "scope_declaration", args: {} } },
+      body: body)
+  end
+
+  it "round trips long bodies with repeated values, links and comments" do
+    body = Array.new(300) do |index|
+      { kind: "wait", args: { milliseconds: 100 + index % 5 }, comment: "Step #{index}" }
+    end
+    fragment = described_class.run!(owner: farm_event, flat_ast: sequence_ast(body))
+    result = Fragments::Show.run!(owner: farm_event.reload)
+    expect(JSON.parse(result.to_json).fetch("body")).to eq(body.as_json)
+    expect(fragment.primitives.where(value: 100).count).to eq(1)
+  end
+
+  it "rolls back the entire graph when a primitive is invalid" do
+    ast = sequence_ast([{ kind: "wait", args: { milliseconds: 100 } }])
+    ast.last["milliseconds"] = "x" * (Primitive::LENGTH_LIMIT + 1)
+    owner = farm_event
+    before = KLASSES.map(&:count)
+    Fragment.transaction do
+      expect { described_class.run!(owner: owner, flat_ast: ast) }
+        .to raise_error(ActiveRecord::RecordInvalid, /Primitives must be shorter/)
+      expect(KLASSES.map(&:count)).to eq(before)
+    end
   end
 
   it "dumps CeleryScript into the database" do

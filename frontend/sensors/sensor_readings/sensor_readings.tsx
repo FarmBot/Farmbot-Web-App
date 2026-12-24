@@ -1,4 +1,6 @@
 import React from "react";
+import { memoize } from "lodash";
+import { memoizeLast } from "../../util/memoize_last";
 import { t } from "../../i18next_wrapper";
 import { Popover } from "../../ui";
 import { SensorReadingsProps, SensorReadingsState } from "./interfaces";
@@ -14,11 +16,10 @@ import { AxisInputBoxGroupState } from "../../controls/interfaces";
 import { SensorReadingsPlot } from "./graph";
 import { Position } from "@blueprintjs/core";
 import { AddSensorReadingMenu } from "./add_reading";
-import { destroy } from "../../api/crud";
-import { busy } from "../../toast/toast";
+import { deleteReadings } from "../../api/delete_readings";
 
 export class SensorReadings
-  extends React.Component<SensorReadingsProps, SensorReadingsState> {
+  extends React.PureComponent<SensorReadingsProps, SensorReadingsState> {
   state: SensorReadingsState = {
     sensor: undefined,
     timePeriod: 3600 * 24,
@@ -52,21 +53,24 @@ export class SensorReadings
     if (!confirm(t("Delete {{count}} sensor readings?", {
       count: readings.length,
     }))) { return; }
-    busy(t("Deleting {{count}} sensor readings...", { count: readings.length }));
-    readings.map((reading, index) => {
-      setTimeout(() => this.props.dispatch(destroy(reading.uuid)), index * 250);
-    });
+    this.props.dispatch(deleteReadings(readings));
   };
 
   toggleAddReadingMenu = () => {
     this.setState({ addReadingMenuOpen: !this.state.addReadingMenuOpen });
   };
 
+  // Share filtered periods across the chart, table, and delete button.
+  filtered = memoizeLast(
+    (readings: TaggedSensorReading[], state: SensorReadingsState) =>
+      memoize(filterSensorReadings(readings, state)),
+    ([prev, a], [next, b]) => prev === next && a.sensor === b.sensor
+      && a.xyzLocation === b.xyzLocation && a.deviation === b.deviation
+      && a.endDate === b.endDate && a.timePeriod === b.timePeriod
+      && a.showPreviousPeriod === b.showPreviousPeriod);
+
   render() {
-    /** Return filtered sensor readings for the specified period.
-     * Must be in render() so that state updates. */
-    const readingsForPeriod =
-      filterSensorReadings(this.props.sensorReadings, this.state);
+    const readingsForPeriod = this.filtered(this.props.sensorReadings, this.state);
 
     return <div className="sensor-history-widget">
       <div className="panel-header">
@@ -74,6 +78,7 @@ export class SensorReadings
         <div className="row">
           <button className={"fb-button red"}
             title={t("delete selected")}
+            disabled={!readingsForPeriod("current").length}
             onClick={this.deleteSelected(readingsForPeriod("current"))}>
             {t("delete selected")}
           </button>

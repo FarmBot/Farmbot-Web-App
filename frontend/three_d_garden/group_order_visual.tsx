@@ -1,4 +1,4 @@
-import { Billboard, Line } from "@react-three/drei";
+import { DynamicLine } from "./dynamic_line";
 import React from "react";
 import { getWorldPositionFunc } from "./helpers";
 import { Config } from "./config";
@@ -8,8 +8,7 @@ import { TaggedPoint, TaggedPointGroup } from "farmbot";
 import { findGroupFromUrl } from "../point_groups/find_group_from_url";
 import { pointsSelectedByGroup } from "../point_groups/criteria/apply";
 import { Group } from "./components";
-import { Text } from "./elements";
-import { RenderOrder } from "./constants";
+import { GroupOrderLabels } from "./group_order_labels";
 import { isEqual } from "lodash";
 import { RING_THICKNESS } from "./selection/overlay";
 
@@ -135,7 +134,7 @@ const GroupOrder = (props: GroupOrderProps) => {
       });
     });
   return <Group name={"group-order"}>
-    <Line name={"group-order-line"}
+    <DynamicLine name={"group-order-line"}
       color={"orange"}
       worldUnits={true}
       dashed={true}
@@ -143,20 +142,7 @@ const GroupOrder = (props: GroupOrderProps) => {
       gapSize={25}
       lineWidth={RING_THICKNESS}
       points={positions} />
-    {positions.map((p, i) =>
-      <Billboard
-        key={i}
-        follow={true}
-        position={p}>
-        <Text
-          fontSize={25}
-          color={"white"}
-          renderOrder={RenderOrder.plantLabels}
-          rotation={[0, 0, 0]}
-          position={[0, 0, 0]}>
-          {i + 1}
-        </Text>
-      </Billboard>)}
+    <GroupOrderLabels positions={positions} />
   </Group>;
 };
 

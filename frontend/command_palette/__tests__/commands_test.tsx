@@ -1,7 +1,10 @@
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
-import { buildCommands, validNumberInput } from "../commands";
+import {
+  buildCommands, createResourceSelectors, validNumberInput,
+} from "../commands";
 import { fakeState } from "../../__test_support__/fake_state";
+import { resourceReducer } from "../../resources/reducer";
 import {
   Actions, CAMERA_FOLLOW_PERSPECTIVE_REQUIRED, Content, DeviceSetting,
   UTM_FOLLOW_PERSPECTIVE_REQUIRED,
@@ -14,6 +17,7 @@ import {
 import {
   buildResourceIndex, fakeDevice,
 } from "../../__test_support__/resource_index_builder";
+import * as i18n from "../../i18next_wrapper";
 import * as deviceActions from "../../devices/actions";
 import * as folderActions from "../../folders/actions";
 import { SpecialStatus, TaggedCrop } from "farmbot";
@@ -50,6 +54,18 @@ const firstInputOptions = (command: Command | undefined) =>
   command?.actions?.[0].input?.fields[0].options || [];
 
 describe("buildCommands()", () => {
+  const dispatchFor = (state: ReturnType<typeof fakeState>) => {
+    const dispatch = jest.fn();
+    dispatch.mockImplementation((action: unknown): unknown =>
+      typeof action == "function"
+        ? (action as (
+          dispatch: Function,
+          getState: () => typeof state,
+        ) => unknown)(dispatch, () => state)
+        : action);
+    return dispatch;
+  };
+
   const stateWithResources = () => {
     const state = fakeState();
     const tool = fakeTool();
@@ -103,6 +119,74 @@ describe("buildCommands()", () => {
     state.bot.hardware.pins[4] = { value: 0, mode: 0 };
     return state;
   };
+
+  it("refreshes locations and crop actions when their inputs change", () => {
+    localStorage.setItem("myBotIs", "online");
+    let state = stateWithResources();
+    const selectors = createResourceSelectors();
+    const dispatch = jest.fn();
+    const navigate = jest.fn();
+    const [plant] = selectAllPlantPointers(state.resources.index);
+    const current = () => {
+      const commands = buildCommands({ state, dispatch, navigate }, selectors);
+      return {
+        move: commands.find(c => c.id == "plant:" + plant.uuid),
+        add: commands.find(c => c.id == "add:crop:tomato"),
+      };
+    };
+    const initial = current();
+    expect(initial.move?.actions?.[0].unavailable).toBeUndefined();
+    expect(initial.add?.actions?.[2].unavailable).toBeUndefined();
+    const index = state.resources.index;
+    const withIndex = (next: typeof index) => ({
+      ...state, resources: { ...state.resources, index: next },
+    });
+    state = withIndex({ ...index, byKind: { ...index.byKind, Log: {} } });
+    expect(current().move).toBe(initial.move);
+    expect(current().add).toBe(initial.add);
+
+    state.bot.hardware.informational_settings.locked = true;
+    expect(current().move?.actions?.[0].unavailable)
+      .toEqual("Emergency stop is active.");
+    localStorage.removeItem("myBotIs");
+    state.bot.hardware.location_data.position.x = undefined;
+    expect(current().add?.actions?.[2].unavailable)
+      .toEqual("FarmBot position unknown.");
+    state = withIndex({ ...index, deletingPoints: { [plant.uuid]: true } });
+    expect(current().move).toBeUndefined();
+  });
+
+  it("uses live point coordinates and mounted tools in an open catalog", () => {
+    localStorage.setItem("myBotIs", "online");
+    const plant = fakePlant();
+    const device = fakeDevice();
+    const tool = fakeTool();
+    tool.body.id = 150;
+    const state = fakeState();
+    state.resources = buildResourceIndex([device, plant, tool]);
+    const selectors = createResourceSelectors();
+    const dispatch = jest.fn();
+    const navigate = jest.fn();
+    const commands = (resources: typeof state.resources) =>
+      buildCommands({ state: { ...state, resources }, dispatch, navigate },
+        selectors);
+    const remove = (resources: typeof state.resources) =>
+      commands(resources).find(c => c.id == "tool:" + tool.uuid)
+        ?.actions?.find(a => a.id == "delete");
+    expect(remove(state.resources)?.unavailable).toBeUndefined();
+    const position = { x: 865, y: 132, z: -5 };
+    const moved = resourceReducer(state.resources, crud.edit(plant, position));
+    const move = jest.spyOn(deviceActions, "moveAbsolute")
+      .mockImplementation(jest.fn());
+    searchCommands(commands(moved), "865")
+      .find(c => c.id == "plant:" + plant.uuid)
+      ?.actions?.find(a => a.id == "go-xyz")?.execute();
+    expect(move).toHaveBeenCalledWith(position);
+    expect(remove(moved)?.unavailable).toBeUndefined();
+    const mounted = resourceReducer(moved,
+      crud.edit(device, { mounted_tool_id: tool.body.id }));
+    expect(remove(mounted)?.unavailable).toEqual("Cannot delete while mounted.");
+  });
 
   it("adds icons and aliases to named peripheral toggles", () => {
     const commands = buildCommands({
@@ -746,6 +830,7 @@ describe("buildCommands()", () => {
     command?.actions?.[0].execute();
     command?.actions?.[1].execute();
     expect(snapshotGarden).toHaveBeenCalledWith(navigate);
+    expect(dispatch).toHaveBeenCalledWith("snapshot-action");
     expect(newSavedGarden).toHaveBeenCalledWith(navigate, "", "");
     expect(dispatch).toHaveBeenCalledWith("new-garden-action");
   });
@@ -1717,8 +1802,8 @@ describe("buildCommands()", () => {
     if (!config) { throw new Error("Web app config not found."); }
     config.body.three_d_garden = true;
     state.bot.hardware.location_data.position = {
-      x: 123.4,
-      y: 456.6,
+      x: 50,
+      y: 60,
       z: 12,
     };
     state.resources.consumers.farm_designer.drawnPoint = {
@@ -1732,14 +1817,8 @@ describe("buildCommands()", () => {
     };
     const initSave = jest.spyOn(crud, "initSave")
       .mockReturnValue({ type: Actions.INIT_RESOURCE } as never);
-    const dispatch = jest.fn();
-    dispatch.mockImplementation((action: unknown): unknown =>
-      typeof action == "function"
-        ? (action as (
-          dispatch: Function,
-          getState: () => typeof state,
-        ) => unknown)(dispatch, () => state)
-        : action);
+    const live = fakeState();
+    const dispatch = dispatchFor(live);
     const navigate = jest.fn();
     const commands = buildCommands({ state, dispatch, navigate });
     const crop = commands.find(command =>
@@ -1747,6 +1826,7 @@ describe("buildCommands()", () => {
     const point = commands.find(command => command.id == "panel:points");
 
     crop?.actions?.find(action => action.id == "add-grid")?.execute();
+    live.bot.hardware.location_data.position = { x: 123.4, y: 456.6, z: 12 };
     crop?.actions?.find(action => action.id == "add-current")?.execute();
     point?.actions?.find(action => action.id == "add-new")?.execute();
     point?.actions?.find(action => action.id == "add-grid")?.execute();
@@ -1787,7 +1867,7 @@ describe("buildCommands()", () => {
   // eslint-disable-next-line complexity
   it("opens 2D grid editors and disables unknown current locations", () => {
     const state = stateWithResources();
-    const dispatch = jest.fn();
+    const dispatch = dispatchFor(state);
     const navigate = jest.fn();
     const commands = buildCommands({ state, dispatch, navigate });
     const crop = commands.find(command =>
@@ -1798,7 +1878,7 @@ describe("buildCommands()", () => {
 
     crop?.actions?.find(action => action.id == "add-grid")?.execute();
     point?.actions?.find(action => action.id == "add-grid")?.execute();
-    cropCurrent?.execute();
+    expect(cropCurrent?.execute()).toEqual(false);
 
     expect(cropCurrent?.unavailable).toEqual("FarmBot position unknown.");
     expect(point?.actions?.some(action => action.id == "add-current"))
@@ -1824,7 +1904,7 @@ describe("buildCommands()", () => {
     jest.spyOn(window, "confirm").mockReturnValue(true);
     const state = stateWithResources();
     state.bot.hardware.location_data.position.z = 321;
-    const dispatch = jest.fn();
+    const dispatch = dispatchFor(state);
     const navigate = jest.fn();
     const actionNames: (keyof typeof deviceActions)[] = [
       "emergencyLock", "emergencyUnlock", "execSequence", "findAxisLength",
@@ -2328,8 +2408,9 @@ describe("buildCommands()", () => {
   it("builds location resource commands with four inline actions", () => {
     localStorage.setItem("myBotIs", "online");
     const state = stateWithResources();
-    state.bot.hardware.location_data.position.z = 55;
-    const dispatch = jest.fn();
+    state.bot.hardware.location_data.position.z = 10;
+    const live = fakeState();
+    const dispatch = dispatchFor(live);
     const navigate = jest.fn();
     const moveAbsolute = jest.spyOn(deviceActions, "moveAbsolute")
       .mockImplementation(jest.fn());
@@ -2357,6 +2438,7 @@ describe("buildCommands()", () => {
 
     resources.map(({ id, path, resource, location }) => {
       const command = commands.find(item => item.id == id);
+      expect(command?.englishName).toEqual(command?.name);
       expect(command?.name).toEqual(
         `${resource.body.name} (${location.x}, ${location.y}, ${location.z})`);
       expect(command?.actions?.map(action => action.name)).toEqual([
@@ -2385,6 +2467,7 @@ describe("buildCommands()", () => {
       .toEqual("Cannot delete while in a slot.");
     commands.find(command => command.id == `tool:${tool.uuid}`)
       ?.actions?.find(action => action.id == "go-xyz")?.execute();
+    live.bot.hardware.location_data.position.z = 55;
     commands.find(command => command.id == `tool-slot:${slot.uuid}`)
       ?.actions?.find(action => action.id == "go-xy")?.execute();
     expect(moveAbsolute).toHaveBeenNthCalledWith(1, {
@@ -2396,6 +2479,29 @@ describe("buildCommands()", () => {
     const filtered = searchCommands(commands, `${plant.body.name} Delete`)
       .find(command => command.id == `plant:${plant.uuid}`);
     expect(filtered?.actions?.map(action => action.name)).toEqual(["Delete"]);
+  });
+
+  it("keeps resource names literal and decodes localized crop aliases", () => {
+    const tool = fakeTool();
+    tool.body.name = "Seeder";
+    const state = fakeState();
+    state.resources = buildResourceIndex([fakeDevice(), tool]);
+    const translate = jest.spyOn(i18n, "t").mockImplementation(key => {
+      if (key == "Seeder") { return "Semoir"; }
+      if (key == "Plant {{ crop }}") { return "Salt &amp; Pepper"; }
+      return key;
+    });
+    try {
+      const commands = buildCommands({
+        state, dispatch: jest.fn(), navigate: jest.fn(),
+      });
+      expect(commands.find(item => item.id == `tool:${tool.uuid}`)?.name)
+        .toEqual("Seeder");
+      expect(commands.find(item => item.id == "add:crop:carrot")?.aliases)
+        .toContain("Salt & Pepper");
+    } finally {
+      translate.mockRestore();
+    }
   });
 
   it("handles unassigned and mounted tool command actions", () => {
@@ -2604,5 +2710,15 @@ describe("buildCommands()", () => {
     });
     expect(locked.find(command => command.id == "farmbot:move:x")
       ?.unavailable).toEqual("Emergency stop is active.");
+    const plant = selectAllPlantPointers(state.resources.index)[0];
+    const plantId = `plant:${plant.uuid}`;
+    expect(commands.find(command => command.id == plantId)?.actions
+      ?.map(action => action.unavailable)).toEqual([
+      "FarmBot is offline.", "FarmBot is offline.", undefined, undefined,
+    ]);
+    expect(locked.find(command => command.id == plantId)?.actions
+      ?.map(action => action.unavailable)).toEqual([
+      "Emergency stop is active.", "Emergency stop is active.", undefined, undefined,
+    ]);
   });
 });

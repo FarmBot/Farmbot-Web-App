@@ -2,6 +2,7 @@ import {
   TaggedDevice, TaggedGenericPointer, TaggedSceneObject, TaggedWeedPointer,
   Vector3,
 } from "farmbot";
+import { MountStage } from "farmbot/dist/resources/api_resources";
 import { round } from "lodash";
 import { Config, PositionConfig } from "../config";
 import {
@@ -38,6 +39,7 @@ export interface ResolvedThreeDObjectBase {
   name: string;
   worldPosition: [number, number, number];
   popupPosition: [number, number, number];
+  popupMount?: { stage: MountStage, position: PositionConfig };
   ringRadius: number;
   locationCoordinate: Vector3;
 }
@@ -267,6 +269,7 @@ const resolveSlotObject = (
     kind: "slot",
     selection,
     slot,
+    popupMount: { stage: slotBody.mount_stage, position: props.configPosition },
     name: slot.tool?.body.name || t("Empty slot"),
     worldPosition: [
       worldPosition.x,
@@ -293,6 +296,7 @@ const resolveUtmObject = (
   return {
     kind: "utm",
     selection,
+    popupMount: { stage: MountStage.Z, position: props.configPosition },
     name: t("UTM"),
     worldPosition,
     popupPosition: [
@@ -317,6 +321,7 @@ const resolveElectronicsObject = (
   return {
     kind: "electronics",
     selection,
+    popupMount: { stage: MountStage.X, position: props.configPosition },
     name: props.deviceAccount?.body.name || t("FarmBot"),
     worldPosition: [worldPosition.x, worldPosition.y, worldPosition.z],
     popupPosition: [
@@ -344,6 +349,10 @@ const resolveCameraObject = (
   return {
     kind: "camera",
     selection,
+    popupMount: {
+      stage: camera.frame == "cross-slide" ? MountStage.Y : MountStage.Z,
+      position: props.configPosition,
+    },
     name: t("Camera"),
     worldPosition: camera.worldPosition,
     popupPosition: [x, y, z + FIXED_POPUP_Z_OFFSET],
@@ -494,6 +503,7 @@ const resolveGantryBeamObject = (
   return {
     kind: "gantryBeam",
     selection,
+    popupMount: { stage: MountStage.X, position: props.configPosition },
     name: t("Gantry Beam"),
     worldPosition,
     popupPosition: [

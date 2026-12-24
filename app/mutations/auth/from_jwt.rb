@@ -3,24 +3,18 @@ module Auth
     required { string :jwt }
 
     def execute
-      token = SessionToken.decode!(just_the_token)
-      claims = token.unencoded
+      claims = SessionToken.decode!(just_the_token).unencoded
+      device_id = claims["bot"].to_s[/\Adevice_(\d+)\z/, 1]
+      return add_error :jwt, :decode_error, Auth::ReloadToken::BAD_SUB unless device_id
+
+      issuance = TokenIssuance.where(jti: claims["jti"], device_id: device_id)
+                              .where("exp > ?", Time.now.to_i)
+      user = User.where(device_id: issuance.select(:device_id)).find(claims["sub"])
       RequestStore.store[:jwt] = claims.deep_symbolize_keys
-      u = User.includes(:device).find(claims["sub"])
-      check_it!(claims)
-      Device.current = u.device
-      u
+      Device.current = user.device
+      user
     rescue JWT::DecodeError, ActiveRecord::RecordNotFound
       add_error :jwt, :decode_error, Auth::ReloadToken::BAD_SUB
-    end
-
-    # Triggers ActiveRecord::RecordNotFound if TokenIssuance is expired or
-    # missing.
-    def check_it!(claims)
-      device_id = claims["bot"].gsub("device_", "").to_i
-      TokenIssuance
-        .where("exp > ?", Time.now.to_i)
-        .find_by!(jti: claims["jti"], device_id: device_id)
     end
 
     def just_the_token

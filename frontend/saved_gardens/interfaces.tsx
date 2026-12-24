@@ -39,6 +39,7 @@ export interface SavedGardenInfoProps {
 }
 
 export interface EditGardenProps {
+  savingGrid: boolean;
   savedGarden: TaggedSavedGarden | undefined;
   gardenIsOpen: boolean;
   dispatch: Function;

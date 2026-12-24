@@ -73,6 +73,19 @@ describe("<DesignerNavTabs />", () => {
     });
   });
 
+  it("shows titles and the active panel for the current route", () => {
+    const p = fakeProps();
+    p.designer.panelOpen = true;
+    location.pathname = Path.mock(Path.plants());
+    const { container, rerender } = render(<DesignerNavTabs {...p} />);
+    expect(container.querySelector("a.active img")).toHaveAttribute(
+      "title", "Plants");
+    location.pathname = Path.mock(Path.weeds());
+    rerender(<DesignerNavTabs {...p} />);
+    expect(container.querySelector("a.active img")).toHaveAttribute(
+      "title", "Weeds");
+  });
+
   it("opens panel when inactive tab is clicked", () => {
     location.pathname = Path.mock(Path.weeds());
     const p = fakeProps();

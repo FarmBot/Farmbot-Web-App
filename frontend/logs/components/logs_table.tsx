@@ -5,7 +5,7 @@ import { TaggedLog, ALLOWED_MESSAGE_TYPES } from "farmbot";
 import {
   LogsState, LogsTableProps, Filters, FilterPopoverProps,
 } from "../interfaces";
-import { isNumber, some, round } from "lodash";
+import { isNumber, round } from "lodash";
 import { TimeSettings } from "../../interfaces";
 import { UUID } from "../../resources/interfaces";
 import { Markdown, Popover } from "../../ui";
@@ -14,11 +14,11 @@ import { destroy } from "../../api/crud";
 import { Position } from "@blueprintjs/core";
 import { LogsFilterMenu } from "./filter_menu";
 
-interface LogsRowProps {
+interface LogsRowProps extends TimeSettings {
   tlog: TaggedLog;
   dispatch: Function;
   markdown: boolean;
-  timeSettings: TimeSettings;
+  showDate: boolean;
   fbosVersion: string | undefined;
 }
 
@@ -59,14 +59,12 @@ const LogVerbositySaucer = (props: LogVerbositySaucerProps) =>
   </div>;
 
 /** A log is displayed in a single row of the logs table. */
-const LogsRow = (props: LogsRowProps) => {
-  const { tlog, timeSettings, dispatch, markdown } = props;
+const LogsRow = React.memo((props: LogsRowProps) => {
+  const { tlog, dispatch, markdown } = props;
   const { uuid } = tlog;
   const { x, y, z, verbosity, type, created_at, message, id } = tlog.body;
   const at = moment.unix(created_at || NaN);
-  const oneDay = 24 * 60 * 60 * 1000;
-  const dateFormat = moment().diff(at) > oneDay ? "MMM D" : "";
-  const time = formatTime(at, timeSettings, dateFormat);
+  const time = formatTime(at, props, props.showDate ? "MMM D" : "");
   return <tr key={uuid} id={"" + id}>
     <td>
       <i className={"fa fa-trash fb-icon-button invert"} title={t("delete log")}
@@ -88,7 +86,7 @@ const LogsRow = (props: LogsRowProps) => {
           title={t("Log not sent by current version of FarmBot OS.")} />}
     </td>
   </tr>;
-};
+});
 
 const LOG_TABLE_CLASS = [
   "logs-table",
@@ -97,6 +95,7 @@ const LOG_TABLE_CLASS = [
 /** All log messages with select data in table form for display in the app. */
 export const LogsTable = (props: LogsTableProps) => {
   const retentionDays = props.device.body.max_log_age_in_days || 60;
+  const yesterday = moment.now() / 1000 - 24 * 60 * 60;
   const rows = filterByVerbosity(getFilterLevel(props.state), props.logs)
     .filter(bySearchTerm(props.state.searchTerm, props.timeSettings))
     .filter(log => !props.state.currentFbosOnly || !props.fbosVersion ||
@@ -108,7 +107,8 @@ export const LogsTable = (props: LogsTableProps) => {
         dispatch={props.dispatch}
         markdown={props.state.markdown}
         fbosVersion={props.fbosVersion}
-        timeSettings={props.timeSettings} />);
+        showDate={(log.body.created_at || NaN) < yesterday}
+        {...props.timeSettings} />);
 
   return <div className={"logs-table-wrapper"}>
     <table className={LOG_TABLE_CLASS}>
@@ -176,18 +176,15 @@ export const filterByVerbosity =
       });
   };
 
-export const bySearchTerm =
-  (searchTerm: string, timeSettings: TimeSettings) =>
-    (log: TaggedLog) => {
-      const { x, y, z, created_at, message, type } = log.body;
-      const displayedTime =
-        formatTime(moment.unix(created_at || NaN), timeSettings, "MMM D");
-      const displayedPosition = xyzTableEntry(x, y, z);
-      const lowerSearchTerm = searchTerm.toLowerCase();
-      return some([message, type]
-        .map(string => string.toLowerCase().includes(lowerSearchTerm))
-        .concat([
-          displayedTime.toLowerCase().includes(lowerSearchTerm),
-          displayedPosition.includes(lowerSearchTerm),
-        ]));
-    };
+export const bySearchTerm = (searchTerm: string, timeSettings: TimeSettings) => {
+  const term = searchTerm.toLowerCase();
+  return ({ body }: TaggedLog) => {
+    if (!term) { return true; }
+    const { x, y, z, created_at, message, type } = body;
+    return message.toLowerCase().includes(term)
+      || type.toLowerCase().includes(term)
+      || xyzTableEntry(x, y, z).includes(term)
+      || formatTime(moment.unix(created_at || NaN), timeSettings, "MMM D")
+        .toLowerCase().includes(term);
+  };
+};

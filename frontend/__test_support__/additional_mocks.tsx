@@ -1,8 +1,5 @@
 import React from "react";
-
-jest.mock("browser-speech", () => ({
-  talk: jest.fn(),
-}));
+import { matchRoutes } from "react-router";
 
 const { ancestorOrigins } = window.location;
 const mockedLocation = {
@@ -78,14 +75,15 @@ window.ResizeObserver = MockResizeObserver as any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (globalThis as any).ResizeObserver = MockResizeObserver as any;
 
-jest.mock("@rollbar/react", () => ({
+jest.doMock("@rollbar/react", () => ({
   Provider: ({ children }: { children: React.ReactNode }) =>
     <div className={"rollbar"}>{children}</div>,
 }));
 
 global.mockNavigate = jest.fn(() => jest.fn());
 
-jest.mock("react-router", () => ({
+jest.doMock("react-router", () => ({
+  matchRoutes,
   BrowserRouter: jest.fn(({ children }) => <div>{children}</div>),
   MemoryRouter: jest.fn(({ children }) => <div>{children}</div>),
   Route: jest.fn(({ children }) => <div>{children}</div>),
@@ -96,7 +94,7 @@ jest.mock("react-router", () => ({
   Outlet: jest.fn(() => <div />),
 }));
 
-jest.mock("delaunator", () => ({
+jest.doMock("delaunator", () => ({
   __esModule: true,
   default: {
     from: jest.fn(() => ({

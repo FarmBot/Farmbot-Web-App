@@ -68,6 +68,7 @@ export const ControlArrow = (props: ControlArrowProps) => {
     distance / (heads == "both" ? 2 : 1),
     props.headLength || props.width * 3,
   );
+  const headWidth = width * (props.headWidthScale || 1);
   const shaftStart = hasStartHead(heads) ? headLength : 0;
   const shaftEnd = distance - (hasEndHead(heads) ? headLength : 0);
   const shaftLength = Math.max(0.001, shaftEnd - shaftStart);
@@ -91,7 +92,8 @@ export const ControlArrow = (props: ControlArrowProps) => {
       quaternion={quaternion}
       renderOrder={renderOptions.renderOrder}>
       <Cylinder
-        args={[width / 2, width / 2, shaftLength, 16]}
+        args={[0.5, 0.5, 1, 16]}
+        scale={[width, shaftLength, width]}
         position={[shaftStart + shaftLength / 2, 0, 0]}
         renderOrder={renderOptions.renderOrder}
         raycast={controlRaycast(enabled)}
@@ -100,11 +102,8 @@ export const ControlArrow = (props: ControlArrowProps) => {
       </Cylinder>
       {hasEndHead(heads) &&
         <Cone
-          args={[
-            width * (props.headWidthScale || 1),
-            headLength,
-            16,
-          ]}
+          args={[1, 1, 16]}
+          scale={[headWidth, headLength, headWidth]}
           position={[distance - headLength / 2, 0, 0]}
           renderOrder={renderOptions.renderOrder}
           raycast={controlRaycast(enabled)}
@@ -113,11 +112,8 @@ export const ControlArrow = (props: ControlArrowProps) => {
         </Cone>}
       {hasStartHead(heads) &&
         <Cone
-          args={[
-            width * (props.headWidthScale || 1),
-            headLength,
-            16,
-          ]}
+          args={[1, 1, 16]}
+          scale={[headWidth, headLength, headWidth]}
           position={[headLength / 2, 0, 0]}
           renderOrder={props.renderOrder}
           raycast={controlRaycast(enabled)}

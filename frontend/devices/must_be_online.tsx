@@ -7,6 +7,7 @@ import { BotState } from "./interfaces";
 import { getStatus } from "../connectivity/reducer_support";
 import { maybeFetchUser } from "../resources/selectors";
 import { store } from "../redux/store";
+import { isDemoUser } from "../demo/machine_state";
 
 /** Properties for the <MustBeOnline/> element. */
 export interface MBOProps {
@@ -19,7 +20,7 @@ export interface MBOProps {
 /** Demo account (and dev) bot online override. */
 export const forceOnline = () => {
   const user = maybeFetchUser(store.getState().resources.index);
-  return user?.body.email.endsWith("@farmbot.guest")
+  return isDemoUser(user?.body.email)
     || localStorage.getItem("myBotIs") == "online";
 };
 

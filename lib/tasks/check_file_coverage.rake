@@ -1,5 +1,6 @@
 require 'find'
 require 'json'
+require 'shellwords'
 
 API_COVERAGE_REPORT = File.join('coverage_api', 'coverage.json')
 
@@ -205,6 +206,10 @@ namespace :check_file_coverage do
       if incomplete.any?
         messages = incomplete.map { |k, v| "#{k}: #{format('%.2f', v)}%" }.join(", ")
         report_failure(frontend_path, "Not fully covered (#{messages})")
+        if function_hit < function_total
+          puts "   #{function_hit.to_i}/#{function_total.to_i} functions covered. " \
+               "List misses with `bun run coverage-functions #{Shellwords.escape(frontend_path)}`"
+        end
       else
         puts "✅ #{frontend_path}: 100% coverage on all metrics" if print_file_statuses
       end

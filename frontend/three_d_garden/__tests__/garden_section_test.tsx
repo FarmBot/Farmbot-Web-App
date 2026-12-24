@@ -1,5 +1,8 @@
 import React from "react";
 import { clone } from "lodash";
+import { act, render } from "@testing-library/react";
+import { useThree } from "@react-three/fiber";
+import { Mesh, MeshBasicMaterial } from "three";
 import { INITIAL } from "../config";
 import {
   GardenSectionLayer, getRenderedBotLocation,
@@ -64,6 +67,48 @@ describe("<GardenSectionLayer />", () => {
     expect(controls().props.configPosition).toEqual(springPosition);
     expect(overlays().props.configPosition).toEqual(springPosition);
     unmountRenderer(wrapper);
+  });
+
+  it("initializes clipped programs on mount and reuses them during motion", () => {
+    const mesh = new Mesh(undefined, new MeshBasicMaterial());
+    const state = (useThree as jest.Mock)();
+    state.scene.add(mesh);
+    state.get = () => state;
+    const getUniforms = jest.fn();
+    state.gl.compile = jest.fn(() => {
+      expect(mesh.material.clippingPlanes).toHaveLength(2);
+      state.gl.info.programs = [{ getUniforms }];
+    });
+    const position = { x: 200, y: 100, z: 0 };
+    const store = createBotPositionSnapshotStore(position);
+    const layer = (open: boolean) =>
+      <GardenSectionLayer
+        bridgeRef={{ current: undefined }}
+        botSpringActive={true}
+        botPositionStore={store}
+        camera={{ position: [1000, 1000, 1000], target: [0, 0, 0] }}
+        config={config()}
+        configPosition={position}
+        controlsCamera={undefined}
+        designer={{ ...fakeDesignerState(), threeDSectionOpen: open }}
+        dispatch={jest.fn()}
+        gardenSize={{ x: 1000, y: 600 }}
+        getZ={() => 0}
+        modelRoot={mesh} />;
+    const { rerender, unmount } = render(layer(false));
+    expect(state.gl.compile).not.toHaveBeenCalled();
+    rerender(layer(true));
+    expect(state.gl.compile).toHaveBeenCalledWith(state.scene, state.camera);
+    act(() => store.publish({ ...position, x: 400 }));
+    expect(state.gl.compile).toHaveBeenCalledTimes(1);
+    expect(getUniforms).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(mesh.material.clippingPlanes).toBeNull();
+    state.gl.compile.mockImplementationOnce(() => {
+      state.gl.info.programs = undefined;
+    });
+    render(layer(true));
+    expect(state.gl.compile).toHaveBeenCalledTimes(2);
   });
 
   it("converts mirrored spring positions back to garden coordinates", () => {

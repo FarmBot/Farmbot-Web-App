@@ -1,7 +1,7 @@
 module Api
   class PlantTemplatesController < Api::AbstractController
     def index
-      maybe_paginate current_device.plant_templates
+      render json: PlantTemplate.collection(paginated(current_device.plant_templates)).to_json
     end
 
     def create

@@ -1,14 +1,11 @@
 @use "../variables" as *;
 @use "../global/fonts" as *;
 
-// sass-lint:disable space-around-operator no-misspelled-properties
 @property --season-progress {
   syntax: "<percentage>";
   inherits: false;
   initial-value: 0%;
 }
-
-// sass-lint:enable space-around-operator no-misspelled-properties
 
 @keyframes season-progress {
   from {

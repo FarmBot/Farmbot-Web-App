@@ -54,7 +54,9 @@ const pushLineSegmentsFor = (
   }
 };
 
-interface LineSegmentsProps {
+interface GridLinesProps {
+  position?: [number, number, number];
+  raycast?: LineSegments2["raycast"];
   name: string;
   positions: number[];
   color: string;
@@ -62,8 +64,8 @@ interface LineSegmentsProps {
   linewidth: number;
 }
 
-const LineSegments = (props: LineSegmentsProps) => {
-  const { size } = useThree();
+export const GridLines = (props: GridLinesProps) => {
+  const size = useThree(state => state.size);
   const geometry = React.useMemo(() => {
     const geom = new LineSegmentsGeometry();
     geom.setPositions(props.positions);
@@ -85,12 +87,12 @@ const LineSegments = (props: LineSegmentsProps) => {
     material.resolution.set(size.width, size.height);
   }, [material, size.height, size.width]);
 
-  React.useEffect(() => () => {
-    geometry.dispose();
-    material.dispose();
-  }, [geometry, material]);
+  React.useEffect(() => () => geometry.dispose(), [geometry]);
+  React.useEffect(() => () => material.dispose(), [material]);
 
-  return <Primitive object={line} />;
+  return <Primitive object={line}
+    position={props.position}
+    raycast={props.raycast} />;
 };
 
 export const gridLinePositions = (
@@ -179,13 +181,13 @@ const VisibleGrid = (props: GridProps) => {
     keepMounted={true}
     materialBindingKey={materialBindingKey}
     position={[0, 0, zero.z]}>
-    <LineSegments
+    <GridLines
       name={"grid-outer"}
       positions={outerPositions}
       color={"white"}
       opacity={0.75}
       linewidth={3} />
-    <LineSegments
+    <GridLines
       name={"grid-inner"}
       positions={innerPositions}
       color={"white"}

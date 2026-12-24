@@ -167,6 +167,14 @@ describe("<OsUpdateButton />", () => {
     testButtonState(testProps, expectedResults);
   });
 
+  it("waits for a platform before checking on hover", () => {
+    const p = fakeProps();
+    p.bot.hardware.informational_settings.target = "---";
+    render(<OsUpdateButton {...p} />);
+    fireEvent.pointerEnter(screen.getByRole("button"));
+    expect(p.dispatch).not.toHaveBeenCalled();
+  });
+
   it("fetches releases from API", async () => {
     API.setBaseUrl("");
     const p = fakeProps();

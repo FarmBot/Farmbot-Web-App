@@ -12,7 +12,7 @@ class PointGroup < ApplicationRecord
   }
 
   belongs_to :device
-  has_many :point_group_items, dependent: :destroy
+  has_many :point_group_items, dependent: :delete_all
   validates :sort_type, inclusion: { in: SORT_TYPES,
                                      message: BAD_SORT }
   serialize :criteria, coder: YAML

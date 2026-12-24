@@ -203,6 +203,18 @@ export const designer = generateReducer<DesignerState>(initialState)
     s.companionIndex = a.payload;
     return s;
   })
+  .add<string[]>(Actions.DELETE_POINT_START, (s, { payload }) => {
+    const removed = new Set(payload);
+    const selected = s.selectedPoints?.filter(uuid => !removed.has(uuid));
+    s.selectedPoints = selected?.length ? selected : undefined;
+    if (s.hoveredPlant.plantUUID && removed.has(s.hoveredPlant.plantUUID)) {
+      s.hoveredPlant = { plantUUID: undefined };
+    }
+    if (s.hoveredPoint && removed.has(s.hoveredPoint)) {
+      s.hoveredPoint = undefined;
+    }
+    return s;
+  })
   .add<TaggedResource>(Actions.DESTROY_RESOURCE_OK, (s) => {
     s.selectedPoints = undefined;
     s.hoveredPlant = { plantUUID: undefined };

@@ -23,20 +23,20 @@ interface TargetProps {
 
 export class FlipperImage
   extends React.Component<FlipperImageProps, FlipperImageState> {
-  state: FlipperImageState = {
-    isLoaded: false,
-    width: undefined,
-    height: undefined,
-  };
+  state: FlipperImageState = {};
 
-  onImageLoad = (img: HTMLImageElement) => {
-    this.props.onImageLoad(img);
-    this.setState({
-      isLoaded: true,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-    });
-  };
+  onImageLoad = (img: HTMLImageElement) => this.setState({
+    size: { width: img.naturalWidth, height: img.naturalHeight },
+  });
+
+  // Report dimensions only for the committed selection. A cached SVG photo
+  // can finish loading while React is still preparing a panel transition.
+  componentDidUpdate(prev: FlipperImageProps, prevState: FlipperImageState) {
+    const { size } = this.state;
+    if (!this.props.hidden && size && (prev.hidden || size !== prevState.size)) {
+      this.props.onImageLoad(size);
+    }
+  }
 
   Target = (props: TargetProps) => {
     const { imageLocation, target, mapTransformProps, offset } = props;
@@ -47,8 +47,8 @@ export class FlipperImage
       target.x - imageLocation.x - parseInt(offset.x || "0"),
       target.y - imageLocation.y - parseInt(offset.y || "0"),
       mapTransformProps);
-    const x = qx + (this.state.width || 0) / 2;
-    const y = qy + (this.state.height || 0) / 2;
+    const x = qx + (this.state.size?.width || 0) / 2;
+    const y = qy + (this.state.size?.height || 0) / 2;
     return <text x={x} y={y} fill={Color.black}
       strokeWidth={0} stroke={Color.yellow}
       fontSize={24} fontWeight={"bold"}
@@ -71,7 +71,7 @@ export class FlipperImage
     img.body.meta.x = 0;
     img.body.meta.y = 0;
     img.body.id = -(this.props.image.body.id || 0);
-    const { width, height } = this.state;
+    const { width, height } = this.state.size || {};
     const fullscreenSize = this.props.dark
       ? { width, height }
       : {};
@@ -103,19 +103,20 @@ export class FlipperImage
     const url = this.props.image.body.attachment_processed_at
       ? this.props.image.body.attachment_url
       : placeholder;
-    const { isLoaded } = this.state;
+    const { size } = this.state;
     const flipper = document.getElementById(this.props.flipperId);
-    return <div className={"image-jsx"}
+    return <div className={"image-jsx"} hidden={this.props.hidden}
       onMouseEnter={() => this.props.hover?.(this.props.image.uuid)}
       onMouseLeave={() => this.props.hover?.(undefined)}>
-      {!isLoaded && <PlaceholderImg textOverlay={t("Loading...")}
+      {!size && !this.props.hidden && <PlaceholderImg textOverlay={t("Loading...")}
         dark={this.props.dark}
         width={flipper?.clientWidth} height={flipper?.clientHeight} />}
       <div className={"flipper-image"}
-        style={isLoaded ? {} : { display: "none" }}>
+        style={size ? {} : { display: "none" }}>
         {this.props.transformImage
           ? <this.SvgImage />
           : <img className={"image-flipper-image"} src={url}
+            fetchPriority={this.props.hidden ? "low" : "auto"}
             onLoad={e => this.onImageLoad(e.currentTarget)} />}
       </div>
     </div>;

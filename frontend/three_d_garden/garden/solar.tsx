@@ -5,7 +5,7 @@ import {
 } from "three";
 import { Line } from "@react-three/drei";
 import { animated, useSpring } from "@react-spring/three";
-import { SpringValue } from "@react-spring/core";
+import { SpringValue, to } from "@react-spring/core";
 import { threeSpace } from "../helpers";
 import { Config } from "../config";
 import {
@@ -32,6 +32,7 @@ const panelLength = 1040;
 const panelDepth = 30;
 const cellDepth = 2;
 const cellZ = panelDepth / 2 + cellDepth + 1;
+const AnimatedGroup = animated(Group);
 const AnimatedMeshPhongMaterial = animated(MeshPhongMaterial);
 
 export const SOLAR_BOUNDS: [number, number, number] = [540, 2090, 300];
@@ -267,8 +268,7 @@ export const LegacySolar = (props: LegacySolarProps) => {
       easing: easeInOutCubic,
     },
   });
-  const rendered = transition.enabled || visible;
-  if (!rendered) { return undefined; }
+  if (!transition.enabled && !visible) { return undefined; }
 
   const placementProps: SolarPlacementProps = {
     bedHeight: config.bedHeight,
@@ -284,8 +284,9 @@ export const LegacySolar = (props: LegacySolarProps) => {
     shadows: props.shadows ?? true,
   };
 
-  return <Group name={"legacy-solar"} visible={rendered}>
+  return <AnimatedGroup name={"legacy-solar"}
+    visible={visible || to(opacity, value => value > 0)}>
     <LegacySolarArray {...hardwareProps} />
     <SolarWiring {...placementProps} visible={visible} />
-  </Group>;
+  </AnimatedGroup>;
 };

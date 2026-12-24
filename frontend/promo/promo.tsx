@@ -7,6 +7,7 @@ import {
   GardenModel, ViewPrismBridge,
 } from "../three_d_garden/garden_model";
 import { ViewPrismViewport } from "../three_d_garden";
+import { setupGardenRenderer } from "../three_d_garden/shadow_cache";
 import { Canvas } from "@react-three/fiber";
 import { safePointerEvents } from "../three_d_garden/pointer_events";
 import {
@@ -18,7 +19,7 @@ import {
 } from "../three_d_garden/zoom_beacons_constants";
 import { MemoryRouter } from "react-router";
 import { calculatePlantPositions } from "./plants";
-import { ThreeDGardenPlant } from "../three_d_garden/garden";
+import { ThreeDGardenPlant, usePreloadGarden } from "../three_d_garden/garden";
 import { TaggedGenericPointer } from "farmbot";
 import { calculatePointPositions } from "./points";
 import { SEASON_TIMINGS, SEASONS } from "./constants";
@@ -235,6 +236,7 @@ export const Promo = () => {
       ? { ...config, animateSeasons: true }
       : config, [config, seasonAnimationPaused]);
   const webGLAvailable = React.useMemo(() => isWebGLAvailable(), []);
+  usePreloadGarden(config, webGLAvailable);
 
   return <div className={"three-d-garden promo"}>
     <div className={"garden-bed-3d-model"}>
@@ -244,9 +246,7 @@ export const Promo = () => {
             <Canvas
               events={safePointerEvents}
               shadows={"variance"}
-              onCreated={({ gl }) => {
-                gl.localClippingEnabled = true;
-              }}>
+              onCreated={setupGardenRenderer}>
               <GardenModel {...common}
                 config={gardenConfig}
                 configPosition={{ x: config.x, y: config.y, z: config.z }}

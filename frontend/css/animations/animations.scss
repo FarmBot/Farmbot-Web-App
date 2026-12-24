@@ -133,21 +133,3 @@
     opacity: 0;
   }
 }
-
-@keyframes panel-show {
-  0% {
-    transform: translateX(calc(-100% - var(--panel-horizontal-margin)));
-  }
-  100% {
-    transform: translateX(0);
-  }
-}
-
-@keyframes panel-hide {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(calc(-100% - var(--panel-horizontal-margin)));
-  }
-}

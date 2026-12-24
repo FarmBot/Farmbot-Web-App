@@ -89,6 +89,47 @@ describe("<PlantGrid />", () => {
     expect(p.close).toHaveBeenCalled();
   });
 
+  it.each([true, false])("keeps the pending grid until save settles (%s)",
+    async ok => {
+      const p = fakeProps();
+      const { ref, container } = renderGrid(p);
+      const drafts = ref.current?.state.gridUuids;
+      let finish: () => void;
+      const result = new Promise<void>((resolve, reject) => {
+        finish = ok ? resolve : () => reject(new Error("failed"));
+      });
+      (p.dispatch as jest.Mock).mockReturnValueOnce(result);
+      act(() => { ref.current?.saveGrid(); });
+      const grid = container.querySelector(".grid-and-row-planting");
+      expect(grid).toHaveAttribute("inert");
+      act(() => {
+        ref.current?.saveGrid();
+        ref.current?.performPreview(true)();
+      });
+      expect(thunks.saveGrid).toHaveBeenCalledTimes(1);
+      expect(ref.current?.state.gridUuids).toEqual(drafts);
+      await act(async () => {
+        finish();
+        await result.catch(() => undefined);
+      });
+      expect(grid).not.toHaveAttribute("inert");
+      expect(ref.current?.state.gridUuids).toEqual(ok ? [] : drafts);
+    });
+
+  it("discards failed drafts after leaving during a save", async () => {
+    const p = fakeProps();
+    const { ref, unmount } = renderGrid(p);
+    const drafts = ref.current?.state.gridUuids;
+    const gridId = ref.current?.state.gridId;
+    (p.dispatch as jest.Mock).mockRejectedValueOnce(new Error("failed"));
+    let save: Promise<void>;
+    act(() => { save = ref.current?.saveGrid(); });
+    unmount();
+    expect(thunks.stashGrid).not.toHaveBeenCalled();
+    await save!;
+    expect(thunks.stashGrid).toHaveBeenCalledWith(gridId, drafts);
+  });
+
   it("saves a point grid", async () => {
     const p = fakeProps();
     p.openfarm_slug = undefined;
@@ -172,6 +213,25 @@ describe("<PlantGrid />", () => {
     ref.current?.performPreview()();
     expect(error).not.toHaveBeenCalled();
     expect(batchInitDirty).not.toHaveBeenCalled();
+  });
+
+  it("replaces the active grid when spacing changes", () => {
+    const props = fakeProps();
+    const { ref } = renderGrid(props);
+    const previous = ref.current?.state.gridUuids;
+    expect(previous?.length).toBeGreaterThan(0);
+    (props.dispatch as jest.Mock).mockClear();
+    act(() => ref.current?.onChange("spacingH", 375));
+    expect(props.dispatch).toHaveBeenCalledTimes(1);
+    const next = ref.current?.state.gridUuids;
+    expect(props.dispatch).toHaveBeenLastCalledWith({
+      type: Actions.GRID_PREVIEW,
+      payload: {
+        previous,
+        next: next?.map(uuid => expect.objectContaining({ uuid })),
+      },
+    });
+    expect(next).not.toEqual(previous);
   });
 
   it("performs preview", () => {

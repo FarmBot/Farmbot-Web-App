@@ -1,4 +1,5 @@
 import * as Util from "../util";
+import { fakeTool } from "../../__test_support__/fake_state/resources";
 import { fakeTimeSettings } from "../../__test_support__/fake_time_settings";
 
 afterEach(() => {
@@ -8,6 +9,13 @@ afterEach(() => {
 
 
 describe("util", () => {
+  it("parses API timestamps and browser-local dates", () => {
+    expect(Util.parseTimestamp("2026-06-07T16:00:00.123Z"))
+      .toEqual(Date.UTC(2026, 5, 7, 16, 0, 0, 123));
+    expect(Util.parseTimestamp("2026-06-07"))
+      .toEqual(new Date(2026, 5, 7).valueOf());
+  });
+
   describe("scrollToBottom", () => {
     it("returns early if element is not found", () => {
       document.body.innerHTML =
@@ -40,6 +48,17 @@ describe("util", () => {
       expect(setTimeoutMock).toHaveBeenCalled();
       expect(el.scrollTop).toEqual(10);
     });
+  });
+
+  it("sorts saved resources by ID, leaving drafts last in input order", () => {
+    const tools = [fakeTool(), fakeTool(), fakeTool(), fakeTool()];
+    const [a, b, c, d] = tools;
+    a.body.id = 10;
+    delete b.body.id;
+    c.body.id = 2;
+    delete d.body.id;
+    expect(Util.sortResourcesById(tools)).toEqual([c, a, b, d]);
+    expect(tools).toEqual([a, b, c, d]);
   });
 
   describe("betterCompact", () => {

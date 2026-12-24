@@ -37,12 +37,20 @@ describe Sequences::Upgrade do
                                             body: body,
                                             color: "red",
                                             name: "forked")
+    primary_ids = pub_seq.primary_node_ids
+    edge_ids = pub_seq.edge_node_ids
+    priv_seq.primary_nodes.load
+    priv_seq.edge_nodes.load
     # Upgrade to the pub_seq of someone elses account
     Sequences::Upgrade.run!(device: device,
                             sequence: priv_seq,
                             sequence_version: sv)
     expect(EdgeNode.where(sequence_id: priv_seq.id).count).to eq(0)
     expect(PrimaryNode.where(sequence_id: priv_seq.id).count).to eq(0)
+    expect(priv_seq.primary_nodes).to be_empty
+    expect(priv_seq.edge_nodes).to be_empty
+    expect(pub_seq.reload.primary_node_ids).to match_array(primary_ids)
+    expect(pub_seq.edge_node_ids).to match_array(edge_ids)
     expect(priv_seq.name).to eq(pub_seq.name)
     expect(priv_seq.color).to eq(pub_seq.color)
     expect(priv_seq.description).to eq(pub_seq.description)

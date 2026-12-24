@@ -1,37 +1,26 @@
-let mockTimeout = Promise.resolve({ token: "fake token data" });
-
 import { ready, storeToken } from "../actions";
 import * as authActions from "../../auth/actions";
 import * as refreshToken from "../../refresh_token";
-import * as promiseTimeoutModule from "promise-timeout";
 import { Session } from "../../session";
 import { auth } from "../../__test_support__/fake_state/token";
 import { fakeState } from "../../__test_support__/fake_state";
 let setTokenSpy: jest.SpyInstance;
 let didLoginSpy: jest.SpyInstance;
 let maybeRefreshTokenSpy: jest.SpyInstance;
-let timeoutSpy: jest.SpyInstance;
 let fetchStoredTokenSpy: jest.SpyInstance;
 let clearSpy: jest.SpyInstance;
 let consoleWarnSpy: jest.SpyInstance;
 describe("ready()", () => {
-  const flushPromises = async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  };
-
   beforeEach(() => {
     jest.clearAllMocks();
-    mockTimeout = Promise.resolve({ token: "fake token data" });
     setTokenSpy = jest.spyOn(authActions, "setToken")
       .mockImplementation(auth =>
-        ({ type: "REPLACE_TOKEN", payload: auth }) as ReturnType<typeof authActions.setToken>);
+        ({ type: "REPLACE_TOKEN", payload: auth }) as
+          ReturnType<typeof authActions.setToken>);
     didLoginSpy = jest.spyOn(authActions, "didLogin")
       .mockImplementation(() => { });
     maybeRefreshTokenSpy = jest.spyOn(refreshToken, "maybeRefreshToken")
       .mockImplementation(() => Promise.resolve(undefined));
-    timeoutSpy = jest.spyOn(promiseTimeoutModule, "timeout")
-      .mockImplementation(() => mockTimeout);
     fetchStoredTokenSpy = jest.spyOn(Session, "fetchStoredToken")
       .mockReturnValue(undefined);
     clearSpy = jest.spyOn(Session, "clear")
@@ -46,33 +35,49 @@ describe("ready()", () => {
   });
 
   it("uses new token", async () => {
-    const fakeAuth = { token: "fake token data" };
-    mockTimeout = Promise.resolve(fakeAuth);
+    jest.useFakeTimers();
+    const fakeAuth = { ...auth, user: { ...auth.user, id: 4 } };
+    maybeRefreshTokenSpy.mockResolvedValue(fakeAuth);
     const dispatch = jest.fn();
     const state = fakeState();
-    ready()(dispatch, () => state);
-    await flushPromises();
+    await ready()(dispatch, () => state);
     expect(maybeRefreshTokenSpy).toHaveBeenCalledWith(state.auth);
     expect(setTokenSpy).toHaveBeenCalledWith(fakeAuth);
     expect(didLoginSpy).toHaveBeenCalledWith(fakeAuth, dispatch);
-    expect(timeoutSpy).toHaveBeenCalled();
+    expect(jest.getTimerCount()).toEqual(0);
     expect(consoleWarnSpy).not.toHaveBeenCalled();
     expect(Session.clear).not.toHaveBeenCalled();
   });
 
   it("uses old token", async () => {
-    mockTimeout = Promise.reject({ token: "not used" });
+    maybeRefreshTokenSpy.mockRejectedValue(new Error("Offline"));
     const dispatch = jest.fn();
     const state = fakeState();
-    ready()(dispatch, () => state);
-    await flushPromises();
+    await ready()(dispatch, () => state);
     expect(maybeRefreshTokenSpy).toHaveBeenCalledWith(state.auth);
     expect(setTokenSpy).toHaveBeenLastCalledWith(state.auth);
     expect(didLoginSpy).toHaveBeenCalledWith(state.auth, dispatch);
-    expect(timeoutSpy).toHaveBeenCalled();
     expect(consoleWarnSpy)
       .toHaveBeenCalledWith(expect.stringContaining("Can't refresh token."));
     expect(Session.clear).not.toHaveBeenCalled();
+  });
+
+  it("boots once with stored credentials after ten seconds", async () => {
+    jest.useFakeTimers();
+    const state = fakeState();
+    const pending = Promise.withResolvers<typeof auth>();
+    maybeRefreshTokenSpy.mockReturnValue(pending.promise);
+    const dispatch = jest.fn();
+    const completed = ready()(dispatch, () => state);
+    jest.advanceTimersByTime(9999);
+    await Promise.resolve();
+    expect(didLoginSpy).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    await completed;
+    expect(didLoginSpy).toHaveBeenCalledWith(state.auth, dispatch);
+    pending.resolve(auth);
+    await pending.promise;
+    expect(didLoginSpy).toHaveBeenCalledTimes(1);
   });
 
   it("calls Session.clear() when missing auth", () => {
@@ -92,7 +97,8 @@ describe("storeToken()", () => {
   beforeEach(() => {
     setTokenSpy = jest.spyOn(authActions, "setToken")
       .mockImplementation(auth =>
-        ({ type: "REPLACE_TOKEN", payload: auth }) as ReturnType<typeof authActions.setToken>);
+        ({ type: "REPLACE_TOKEN", payload: auth }) as
+          ReturnType<typeof authActions.setToken>);
     didLoginSpy = jest.spyOn(authActions, "didLogin")
       .mockImplementation(() => { });
     consoleWarnSpy = jest.spyOn(console, "warn").mockImplementation(() => { });

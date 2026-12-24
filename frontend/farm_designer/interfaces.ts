@@ -24,7 +24,6 @@ import type {
   TaggedFbosConfig,
   PlantStage,
   TaggedDevice,
-  TaggedPeripheral,
   TaggedSceneObject,
 } from "farmbot";
 import type { SlotWithTool, ResourceIndex, UUID } from "../resources/interfaces";
@@ -92,11 +91,11 @@ export interface MountedToolInfo {
 }
 
 export interface FarmDesignerProps {
+  bot: BotState;
   dispatch: Function;
   resources: ResourceIndex;
   device: DeviceAccountSettings;
   deviceAccount?: TaggedDevice;
-  bot?: BotState;
   selectedPlant: TaggedPlant | undefined;
   designer: DesignerState;
   hoveredPlant: TaggedPlant | undefined;
@@ -113,14 +112,12 @@ export interface FarmDesignerProps {
   botMcuParams: McuParams;
   botSize: BotSize;
   peripheralValues: PeripheralValues;
-  peripherals: TaggedPeripheral[];
   eStopStatus: boolean;
   latestImages: TaggedImage[];
   cameraCalibrationData: CameraCalibrationData;
   timeSettings: TimeSettings;
   botOnline?: boolean;
   arduinoBusy?: boolean;
-  currentBotLocation?: BotPosition;
   movementState?: MovementState;
   defaultAxes?: string;
   getConfigValue: GetWebAppConfigValue;

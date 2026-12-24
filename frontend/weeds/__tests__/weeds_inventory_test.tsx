@@ -1,4 +1,8 @@
+import axios from "axios";
+import * as tracking from "../../connectivity/data_consistency";
+import * as toasts from "../../toast_errors";
 import React from "react";
+import { range } from "lodash";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import {
   RawWeeds as Weeds,
@@ -8,6 +12,9 @@ import {
   WeedsSectionProps,
 } from "../weeds_inventory";
 import { fakeState } from "../../__test_support__/fake_state";
+import { ReduxAction } from "../../redux/interfaces";
+import { resourceReducer } from "../../resources/reducer";
+import { SpecialStatus, TaggedResource } from "farmbot";
 import {
   fakeWeed,
   fakeWebAppConfig,
@@ -19,7 +26,6 @@ import {
   buildResourceIndex,
 } from "../../__test_support__/resource_index_builder";
 import { BooleanSetting } from "../../session_keys";
-import * as crud from "../../api/crud";
 import { PanelSection } from "../../plants/plant_inventory";
 import * as pointGroupActions from "../../point_groups/actions";
 import { DEFAULT_CRITERIA } from "../../point_groups/criteria/interfaces";
@@ -53,8 +59,11 @@ beforeEach(() => {
   jest.useRealTimers();
   window.confirm = originalConfirm;
   API.setBaseUrl("");
-  jest.spyOn(crud, "edit").mockImplementation(jest.fn());
-  jest.spyOn(crud, "save").mockImplementation(jest.fn());
+  jest.spyOn(tracking, "startTracking").mockImplementation(jest.fn());
+  jest.spyOn(tracking, "stopTracking").mockImplementation(jest.fn());
+  jest.spyOn(toasts, "toastErrors").mockImplementation(jest.fn());
+  jest.spyOn(axios, "patch");
+  jest.spyOn(axios, "post");
   jest.spyOn(deletePoints, "deletePointsByIds")
     .mockImplementation(jest.fn());
 });
@@ -207,6 +216,30 @@ describe("<Weeds> />", () => {
     expect(getInstance(wrapper).state.reverse).toEqual(false);
   });
 
+  it("filters a long weed list and opens the last match in size order", () => {
+    location.pathname = Path.mock(Path.weeds());
+    const p = fakeProps();
+    p.weeds = range(1, 141).map(id => {
+      const weed = fakeWeed();
+      weed.body.id = id;
+      weed.body.radius = id;
+      weed.body.name = `Weed ${id}`;
+      weed.body.plant_stage = "active";
+      return weed;
+    });
+    const { container, getByPlaceholderText } = render(<Weeds {...p} />);
+    const rows = () => [...container.querySelectorAll(".weed-search-item-name")];
+    expect(rows()).toHaveLength(25);
+    fireEvent.change(getByPlaceholderText("Search your weeds..."),
+      { target: { value: "Weed 9" } });
+    const matches = rows();
+    expect(matches.map(el => el.textContent)).toEqual(p.weeds
+      .map(weed => weed.body.name).filter(name => name.includes("Weed 9"))
+      .reverse());
+    fireEvent.click(matches[matches.length - 1]);
+    expect(mockNavigate).toHaveBeenCalledWith(Path.weeds(9));
+  });
+
   it("filters points", () => {
     const p = fakeProps();
     p.weeds = [fakeWeed(), fakeWeed()];
@@ -222,6 +255,22 @@ describe("<Weeds> />", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("shares weed lists across highlights and refreshes them after edits", () => {
+    const state = fakeState();
+    const weed = fakeWeed();
+    weed.body.plant_stage = "removed";
+    state.resources = buildResourceIndex([weed, fakePointGroup()]);
+    const first = mapStateToProps(state);
+    expect(first.weeds).toEqual([weed]);
+    state.resources.consumers.farm_designer.hoveredPoint = weed.uuid;
+    const next = mapStateToProps(state);
+    expect(next.hoveredPoint).toBe(weed.uuid);
+    expect(next.weeds).toBe(first.weeds);
+    expect(next.groups).toBe(first.groups);
+    state.resources = buildResourceIndex([]);
+    expect(mapStateToProps(state).weeds).toEqual([]);
+  });
+
   it("returns value", () => {
     const state = fakeState();
     const config = fakeWebAppConfig();
@@ -253,14 +302,91 @@ describe("<WeedsSection />", () => {
     expect(container.innerHTML).toContain("fa-caret-down");
   });
 
-  it("approves all", () => {
-    const p = fakeProps();
-    p.open = true;
-    const { container } = render(<WeedsSection {...p} />);
+  const approve = async (p: WeedsSectionProps, records: TaggedResource[],
+    state = fakeState()) => {
+    if (!records.some(r => r.kind == "WebAppConfig")) {
+      records = [...records, fakeWebAppConfig()];
+    }
+    state.resources = buildResourceIndex(records);
+    const dispatch = jest.fn();
+    const { container } = render(<WeedsSection {...p} open={true}
+      dispatch={dispatch} />);
     fireEvent.click(container.querySelector(".fb-button.green") as Element);
-    expect(crud.edit).toHaveBeenCalledTimes(3);
-    expect(crud.edit).toHaveBeenCalledWith(p.items[0], { plant_stage: "active" });
-    expect(crud.save).toHaveBeenCalledTimes(3);
+    const thunk = dispatch.mock.calls[0][0];
+    await thunk((action: ReduxAction<unknown>) => {
+      state.resources = resourceReducer(state.resources, action);
+    }, () => state);
+    return state.resources.index.references;
+  };
+
+  it("approves visible pending weeds with their current data", async () => {
+    const p = fakeProps();
+    const [first, second, active] = p.items;
+    const saving = fakeWeed();
+    saving.specialStatus = SpecialStatus.SAVING;
+    saving.body.plant_stage = "pending";
+    saving.body.id = undefined;
+    p.items.push(saving);
+    const hidden = fakeWeed();
+    first.body.plant_stage = second.body.plant_stage = "pending";
+    hidden.body.plant_stage = "pending";
+    const current = { ...first, body: { ...first.body, radius: 85 } };
+    const patch = jest.spyOn(axios, "patch").mockImplementation((_url, rows) =>
+      Promise.resolve({ data: Array.isArray(rows) && rows.map(r => r.body) }));
+    const records = await approve(p, [current, second, active, hidden, saving]);
+    expect(records[saving.uuid]).toEqual(saving);
+    expect(records[first.uuid]?.body)
+      .toEqual({ ...current.body, plant_stage: "active" });
+    expect(records[second.uuid]?.specialStatus).toEqual(SpecialStatus.SAVED);
+    expect(records[hidden.uuid]?.body).toEqual(hidden.body);
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch.mock.calls[0][1]).toEqual([current, second].map(weed => ({
+      label: expect.any(String),
+      body: { ...weed.body, plant_stage: "active" },
+    })));
+  });
+
+  it("returns only unchanged failed approvals to Pending", async () => {
+    const p = fakeProps();
+    const [saved, retry, edited] = p.items;
+    p.items.forEach(weed => { weed.body.plant_stage = "pending"; });
+    const failure = { error: { plant_stage: "Approval failed" } };
+    const state = fakeState();
+    const patch = jest.spyOn(axios, "patch").mockImplementationOnce(() => {
+      state.resources = resourceReducer(state.resources, {
+        type: Actions.EDIT_RESOURCE,
+        payload: { uuid: edited.uuid, update: { radius: 81 } },
+      });
+      return Promise.resolve({ data: [
+        { ...saved.body, plant_stage: "active" }, failure, failure,
+      ] });
+    });
+    const records = await approve(p, p.items, state);
+    expect(patch.mock.calls[0][1]).toHaveLength(3);
+    expect(records[saved.uuid]?.specialStatus).toEqual(SpecialStatus.SAVED);
+    expect(records[saved.uuid]?.body).toMatchObject({ plant_stage: "active" });
+    expect(records[retry.uuid]).toEqual(retry);
+    expect(records[edited.uuid]?.body).toMatchObject({
+      plant_stage: "active", radius: 81,
+    });
+  });
+
+  it("skips missing weeds", async () => {
+    await approve(fakeProps(), []);
+    expect(axios.patch).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  it("leaves pending weeds untouched in read-only mode", async () => {
+    const p = fakeProps();
+    const weed = p.items[0];
+    weed.body.plant_stage = "pending";
+    const config = fakeWebAppConfig();
+    config.body.user_interface_read_only_mode = true;
+    const records = await approve(p, [weed, config]);
+    expect(records[weed.uuid]?.body).toEqual(weed.body);
+    expect(axios.patch).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
   });
 
   it("rejects all", () => {

@@ -5,15 +5,18 @@ import { CreateToastOnceProps } from "./interfaces";
 
 export const createToastOnce = (props: CreateToastOnceProps) => {
   const { message, fallbackLogger } = props;
-  if (Object.values(store.getState().app.toasts)
-    .filter(toast => toast.message == message).length > 0) {
-    (fallbackLogger || console.log)(message);
-  } else {
-    setTimeout(() => store.dispatch({
+  setTimeout(() => {
+    // Check at dispatch time so messages queued together see each other.
+    if (Object.values(store.getState().app.toasts)
+      .some(toast => toast.message == message)) {
+      (fallbackLogger || console.log)(message);
+      return;
+    }
+    store.dispatch({
       type: Actions.CREATE_TOAST, payload: {
         ...props,
         id: `${props.idPrefix}-toast-${uuid()}`
       }
-    }));
-  }
+    });
+  });
 };

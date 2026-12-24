@@ -1,7 +1,7 @@
 import React from "react";
 import { Billboard, Html, Line } from "@react-three/drei";
 import { ThreeEvent } from "@react-three/fiber";
-import { clamp, range } from "lodash";
+import { clamp, isEqual, range } from "lodash";
 import { Config } from "../../config";
 import {
   extents as extentsFunc,
@@ -20,16 +20,14 @@ import {
   DEFAULT_POINT_GRID_SPACING,
   gridAxisFromDrag,
   gridFromExtent,
-  gridPlantCount,
   GRID_SPACING_STEP,
   initialPlantGrid,
+  MAX_GRID_PLANTS,
   PlantGridValidation,
   quantizeGridInputValue,
   validatePlantGrid,
 } from "../../../plants/grid/grid_math";
-import {
-  gridResourceKind, initPlantGrid,
-} from "../../../plants/grid/generate_grid";
+import { initPlantGrid } from "../../../plants/grid/generate_grid";
 import {
   findCropIcon, findCropMetadata, DEFAULT_PLANT_RADIUS,
 } from "../../../crops/metadata";
@@ -37,16 +35,17 @@ import {
   PlantInstances, PlantSpreadInstances, PointInstances,
   POINT_PIN_HEIGHT, ThreeDGardenPlant,
 } from "../../garden";
+import { INDIVIDUAL_ICONS } from "../../garden/plant_icon_atlas";
 import { clickWasDragged } from "../../click_event";
 import { t } from "../../../i18next_wrapper";
 import { batchInitDirty } from "../../../api/crud";
-import { saveGrid, stashGrid } from "../../../plants/grid/thunks";
+import { createGrid, gridError } from "../../../plants/grid/create_grid";
 import { Actions } from "../../../constants";
-import { error, success } from "../../../toast/toast";
+import { error } from "../../../toast/toast";
 import { Text } from "../../elements";
 import { GridPlantingRequest } from "../../../farm_designer/interfaces";
 import {
-  TaggedGenericPointer, TaggedResource, TaggedWeedPointer,
+  TaggedGenericPointer, TaggedWeedPointer,
   uuid,
 } from "farmbot";
 import { ResourceColor } from "../../../interfaces";
@@ -993,7 +992,6 @@ export const saveGridPlanting = async (props: SaveGridPlantingProps) => {
     return;
   }
   props.setSaving(true);
-  let resourceUuids: string[] = [];
   try {
     const initOptions = {
       grid: props.grid,
@@ -1009,19 +1007,9 @@ export const saveGridPlanting = async (props: SaveGridPlantingProps) => {
       },
       designer: props.addPlantProps.designer,
     };
-    const plants = initPlantGrid(initOptions);
-    const batchAction = batchInitDirty<TaggedResource>(
-      gridResourceKind(initOptions), plants);
-    resourceUuids =
-      batchAction.payload.map(resource => resource.uuid);
-    props.addPlantProps.dispatch(batchAction);
-    await props.addPlantProps.dispatch(saveGrid(
-      props.request.gridId, resourceUuids));
     const pointGrid = isPointGridRequest(props.request);
-    success(t("{{ count }} {{ itemType }} added.", {
-      count: gridPlantCount(props.grid),
-      itemType: pointGrid ? t("points") : t("plants"),
-    }));
+    await props.addPlantProps.dispatch(createGrid(
+      initOptions, pointGrid ? t("points") : t("plants")));
     props.addPlantProps.dispatch({
       type: Actions.SET_GRID_START,
       payload: { x: props.grid.startX, y: props.grid.startY },
@@ -1039,10 +1027,8 @@ export const saveGridPlanting = async (props: SaveGridPlantingProps) => {
           gridId: uuid(),
         },
     });
-  } catch {
-    await props.addPlantProps.dispatch(stashGrid(
-      props.request.gridId, resourceUuids));
-    error(t("Unable to save the grid."));
+  } catch (err) {
+    error(gridError(err));
     props.setSaving(false);
     return;
   }
@@ -1078,7 +1064,8 @@ export const GridPlanting = React.forwardRef<
       : request?.defaultSpacing || 250,
     { x: 2, y: 2 },
   ));
-  const [hover, setHover] = React.useState(initialStart);
+  const [startHover, setStartHover] = React.useState(initialStart);
+  const hover = phase == "pick-start" ? startHover : terminalGardenPoint(grid);
   const [saving, setSaving] = React.useState(false);
   const [adjustingStart, setAdjustingStart] = React.useState(false);
   const [offsetPacking, setOffsetPacking] = React.useState(false);
@@ -1110,9 +1097,10 @@ export const GridPlanting = React.forwardRef<
       getGardenPosition(event.point),
       props.addPlantProps.gridSize,
     );
-    pendingHover.current = nextPosition;
     activePositionRef.current = get3DPosition(nextPosition);
-    if (hoverFrame.current) { return; }
+    if (phase == "edit") { return; }
+    pendingHover.current = nextPosition;
+    if (hoverFrame.current != undefined) { return; }
     hoverFrame.current = requestAnimationFrame(() => {
       hoverFrame.current = undefined;
       const next = pendingHover.current;
@@ -1123,10 +1111,9 @@ export const GridPlanting = React.forwardRef<
           next,
           props.addPlantProps.gridSize,
         );
-        setGrid(nextGrid);
-        setHover(terminalGardenPoint(nextGrid));
+        setGrid(current => isEqual(current, nextGrid) ? current : nextGrid);
       } else {
-        setHover(next);
+        setStartHover(next);
       }
     });
   }, [
@@ -1161,7 +1148,6 @@ export const GridPlanting = React.forwardRef<
       );
       extentBaseGrid.current = nextGrid;
       setGrid(nextGrid);
-      setHover(terminalGardenPoint(nextGrid));
       setPhase("pick-extent");
       return;
     }
@@ -1171,7 +1157,6 @@ export const GridPlanting = React.forwardRef<
       props.addPlantProps.gridSize,
     );
     setGrid(nextGrid);
-    setHover(terminalGardenPoint(nextGrid));
     setPhase("edit");
   }, [
     getGardenPosition,
@@ -1187,9 +1172,14 @@ export const GridPlanting = React.forwardRef<
     onPointerMove: updateHover,
     onClick,
   }), [onClick, updateHover]);
-  React.useEffect(() => () => {
-    hoverFrame.current && cancelAnimationFrame(hoverFrame.current);
-  }, []);
+  // A queued preview must not replace the grid confirmed by a click.
+  React.useLayoutEffect(() => () => {
+    pendingHover.current = undefined;
+    if (hoverFrame.current != undefined) {
+      cancelAnimationFrame(hoverFrame.current);
+      hoverFrame.current = undefined;
+    }
+  }, [phase]);
   const validation = React.useMemo(() => validatePlantGrid(
     grid,
     offsetPacking,
@@ -1210,15 +1200,10 @@ export const GridPlanting = React.forwardRef<
       ),
       offsetPacking,
     );
-    if (hoverFrame.current) {
-      cancelAnimationFrame(hoverFrame.current);
-      hoverFrame.current = undefined;
-    }
-    pendingHover.current = undefined;
     extentBaseGrid.current = nextGrid;
     setAdjustingStart(false);
     setGrid(nextGrid);
-    setHover(nextHover);
+    setStartHover(nextHover);
     if (pointGrid) {
       setPointRadius(DEFAULT_POINT_GRID_RADIUS);
       const drawnPoint = props.addPlantProps.designer.drawnPoint;
@@ -1266,12 +1251,11 @@ export const GridPlanting = React.forwardRef<
       setAdjustingStart(false);
       if (phase == "edit") {
         extentBaseGrid.current = grid;
-        setHover(terminalGardenPoint(grid));
         setPhase("pick-extent");
         return;
       }
       if (phase == "pick-extent") {
-        setHover(gardenStart(grid));
+        setStartHover(gardenStart(grid));
         setPhase("pick-start");
         return;
       }
@@ -1288,6 +1272,13 @@ export const GridPlanting = React.forwardRef<
     props.addPlantProps,
     saving,
   ]);
+  const zero = zeroFunc(props.config);
+  const extents = extentsFunc(props.config);
+  // Translate the crosshairs without rebuilding Drei's line materials.
+  const xPoints = React.useMemo<[number, number, number][]>(() =>
+    [[zero.x, 0, 0], [extents.x, 0, 0]], [zero.x, extents.x]);
+  const yPoints = React.useMemo<[number, number, number][]>(() =>
+    [[0, zero.y, 0], [0, extents.y, 0]], [zero.y, extents.y]);
   if (!request) { return <></>; }
   const updatePointRadius = (radius: number) => {
     const nextRadius = quantizePointRadius(radius);
@@ -1359,11 +1350,9 @@ export const GridPlanting = React.forwardRef<
       offsetPacking,
     )
     : grid;
-  const previewValidation = validatePlantGrid(
-    previewGrid,
-    offsetPacking,
-    props.addPlantProps.gridSize,
-  );
+  const previewValidation = previewGrid == grid
+    ? validation
+    : validatePlantGrid(previewGrid, offsetPacking, props.addPlantProps.gridSize);
   const cropSlug = request.cropSlug || "";
   const metadata = findCropMetadata(cropSlug);
   const icon = findCropIcon(cropSlug);
@@ -1413,8 +1402,6 @@ export const GridPlanting = React.forwardRef<
   const previewStartWorld = get3DPosition(previewStart);
   const previewStartZ = zZero(props.config)
     + props.getZ(previewStart.x, previewStart.y);
-  const zero = zeroFunc(props.config);
-  const extents = extentsFunc(props.config);
   const actionPosition = gridActionControlPosition(
     props.config,
     grid,
@@ -1428,12 +1415,15 @@ export const GridPlanting = React.forwardRef<
         getZ={props.getZ}
         visible={true} />
       : <PlantInstances
+        plantIconAtlas={INDIVIDUAL_ICONS}
+        iconCapacities={{ [icon]: MAX_GRID_PLANTS }}
         plants={primaryPreviewPlants}
         config={props.config}
         getZ={props.getZ}
         visible={true} />}
     {!pointGrid && extraPreviewPlants.length > 0 &&
       <PlantInstances
+        plantIconAtlas={INDIVIDUAL_ICONS}
         plants={extraPreviewPlants}
         config={props.config}
         getZ={props.getZ}
@@ -1441,6 +1431,7 @@ export const GridPlanting = React.forwardRef<
         opacity={0.5} />}
     {!pointGrid && phase != "pick-start" &&
       <PlantSpreadInstances
+        instanceCapacity={MAX_GRID_PLANTS}
         plants={previewPlants}
         config={props.config}
         getZ={props.getZ}
@@ -1457,10 +1448,7 @@ export const GridPlanting = React.forwardRef<
           transparent={true}
           opacity={0.9}
           lineWidth={2}
-          points={[
-            [zero.x, 0, 0],
-            [extents.x, 0, 0],
-          ]} />
+          points={xPoints} />
         <Line
           name={"grid-y-crosshair"}
           position={[previewStartWorld.x, 0, previewStartZ]}
@@ -1468,10 +1456,7 @@ export const GridPlanting = React.forwardRef<
           transparent={true}
           opacity={0.9}
           lineWidth={2}
-          points={[
-            [0, zero.y, 0],
-            [0, extents.y, 0],
-          ]} />
+          points={yPoints} />
         <AlignmentIndicators
           ref={alignmentIndicatorRef}
           config={props.config}

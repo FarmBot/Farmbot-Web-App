@@ -48,6 +48,35 @@ describe("<Highlight />", () => {
     className: "section",
   });
 
+  it("keeps a draft when its section is filtered out and shown again", () => {
+    const p = fakeProps();
+    p.children = <input defaultValue={"100"} />;
+    const { container, rerender } = render(<Highlight {...p} />);
+    const input = container.querySelector("input") as HTMLInputElement;
+    input.value = "150";
+    mockState.app.settingsSearchTerm = "encoder";
+    rerender(<Highlight {...p} />);
+    expect(settingNode(container).hidden).toBe(true);
+    mockState.app.settingsSearchTerm = "motor";
+    rerender(<Highlight {...p} />);
+    expect(settingNode(container).hidden).toBe(false);
+    expect(container.querySelector("input")?.value).toBe("150");
+  });
+
+  it("mounts a closed section's controls only when the search matches", () => {
+    const p = fakeProps();
+    const { container, rerender } = render(<Highlight {...p} />);
+    const openSection = (speed: string) =>
+      <Highlight {...p}><input defaultValue={speed} /></Highlight>;
+    mockState.app.settingsSearchTerm = "encoder";
+    rerender(openSection("100"));
+    expect(settingNode(container).hidden).toBe(true);
+    expect(container.querySelector("input")).toBeNull();
+    mockState.app.settingsSearchTerm = "motor";
+    rerender(openSection("200"));
+    expect(container.querySelector("input")?.value).toEqual("200");
+  });
+
   it("fades highlight", () => {
     location.search = "?highlight=motors";
     jest.useFakeTimers();
@@ -170,27 +199,38 @@ describe("maybeOpenPanel()", () => {
 
   it("doesn't open panel: no search term", () => {
     location.search = "";
-    maybeOpenPanel()(jest.fn());
+    maybeOpenPanel()(jest.fn(), () => mockState);
     expect(toggleControlPanelSpy).not.toHaveBeenCalled();
+  });
+
+  it("leaves the highlighted section open when it is the only one", () => {
+    location.search = "?highlight=axes";
+    mockState.app.settingsPanelState.axis_settings = true;
+    const dispatch = jest.fn();
+    maybeOpenPanel()(dispatch, () => mockState);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("closes other panels", () => {
     location.search = "?highlight=motors";
-    maybeOpenPanel()(jest.fn());
+    mockState.app.settingsPanelState.motors = true;
+    mockState.app.settingsPanelState.firmware = true;
+    maybeOpenPanel()(jest.fn(), () => mockState);
     expect(toggleControlPanelSpy).toHaveBeenCalledWith("motors");
     expect(bulkToggleControlPanelSpy).toHaveBeenCalledWith(false);
   });
 
   it("opens power and reset for change ownership", () => {
     location.search = "?highlight=change_ownership";
-    maybeOpenPanel()(jest.fn());
+    mockState.app.settingsPanelState.motors = true;
+    maybeOpenPanel()(jest.fn(), () => mockState);
     expect(toggleControlPanelSpy).toHaveBeenCalledWith("power_and_reset");
     expect(bulkToggleControlPanelSpy).toHaveBeenCalledWith(false);
   });
 
   it("opens parameter management for resend parameters", () => {
     location.search = "?highlight=resend_parameters";
-    maybeOpenPanel()(jest.fn());
+    maybeOpenPanel()(jest.fn(), () => mockState);
     expect(toggleControlPanelSpy)
       .toHaveBeenCalledWith("parameter_management");
     expect(bulkToggleControlPanelSpy).toHaveBeenCalledWith(false);
@@ -199,7 +239,7 @@ describe("maybeOpenPanel()", () => {
   it("opens the Other settings subsection from its highlight link", () => {
     location.search = "?highlight=other";
 
-    maybeOpenPanel()(jest.fn());
+    maybeOpenPanel()(jest.fn(), () => mockState);
 
     expect(toggleControlPanelSpy).toHaveBeenCalledWith("other_settings");
     expect(bulkToggleControlPanelSpy).toHaveBeenCalledWith(false);
@@ -208,7 +248,7 @@ describe("maybeOpenPanel()", () => {
   it("opens Other settings for the motor load plot setting", () => {
     location.search = "?highlight=show_motor_load_plot_display";
 
-    maybeOpenPanel()(jest.fn());
+    maybeOpenPanel()(jest.fn(), () => mockState);
 
     expect(toggleControlPanelSpy).toHaveBeenCalledWith("other_settings");
     expect(bulkToggleControlPanelSpy).toHaveBeenCalledWith(false);
@@ -216,7 +256,7 @@ describe("maybeOpenPanel()", () => {
 
   it("opens all panels", () => {
     location.search = "?search=motors";
-    maybeOpenPanel()(jest.fn());
+    maybeOpenPanel()(jest.fn(), () => mockState);
     expect(toggleControlPanelSpy).not.toHaveBeenCalled();
     expect(bulkToggleControlPanelSpy).toHaveBeenCalledWith(true);
   });
@@ -224,7 +264,7 @@ describe("maybeOpenPanel()", () => {
   it("opens photos panels", () => {
     location.search = "?highlight=detection_blur";
     const dispatch = jest.fn();
-    maybeOpenPanel("photos")(dispatch);
+    maybeOpenPanel("photos")(dispatch, () => mockState);
     expect(dispatch).toHaveBeenCalledWith({
       type: Actions.BULK_TOGGLE_PHOTOS_PANEL, payload: false,
     });

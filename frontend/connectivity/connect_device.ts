@@ -15,7 +15,6 @@ import { init } from "../api/crud";
 import { AuthState } from "../auth/interfaces";
 import { autoSync } from "./auto_sync";
 import { startPinging } from "./ping_mqtt";
-import { talk } from "browser-speech";
 import { getWebAppConfigValue } from "../config_storage/actions";
 import { BooleanSetting, NumericSetting } from "../session_keys";
 import { beep, versionOK } from "../util";
@@ -71,8 +70,11 @@ export function speakLogAloud(getState: GetState) {
   return (log: Log) => {
     const getConfigValue = getWebAppConfigValue(getState);
     const speak = getConfigValue(BooleanSetting.enable_browser_speak);
-    if (speak) {
-      talk(log.message, navigator.language.slice(0, 2) || "en");
+    if (speak && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+      const message = new window.SpeechSynthesisUtterance(log.message);
+      // Let the browser select a voice, even while its voice list is loading.
+      message.lang = navigator.language || "en";
+      window.speechSynthesis.speak(message);
     }
   };
 }

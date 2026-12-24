@@ -1,3 +1,4 @@
+import { memoizeLast } from "../util/memoize_last";
 import { Everything } from "../interfaces";
 import {
   selectAllGenericPointers,
@@ -15,7 +16,6 @@ import {
   getDeviceAccountSettings,
   maybeFindToolById,
   selectAllWeedPointers,
-  selectAllToolSlotPointers,
   maybeGetSequence,
   selectAllLogs,
   selectAllTools,
@@ -25,18 +25,21 @@ import {
   selectAllSceneObjects,
 } from "../resources/selectors";
 import { validFwConfig, validFbosConfig } from "../util";
-import { validBotLocationData } from "../util/location";
+import { equalExceptBotProgress, validBotLocationData } from "../util/location";
 import {
   getWebAppConfigValue,
-  getWebAppConfigValueFromResources,
+  GetWebAppConfigValue,
 } from "../config_storage/actions";
 import { FarmDesignerProps, CameraCalibrationData } from "./interfaces";
 import { TaggedPlant, BotSize } from "./map/interfaces";
-import { RestResources } from "../resources/interfaces";
+import { ResourceIndex, RestResources } from "../resources/interfaces";
+import { ResourceName, TaggedWebAppConfig } from "farmbot";
 import { isFinite, chain } from "lodash";
 import { BooleanSetting } from "../session_keys";
 import { getEnv } from "../farmware/state_to_props";
-import { getFirmwareConfig, getFbosConfig } from "../resources/getters";
+import {
+  getFirmwareConfig, getFbosConfig, getWebAppConfig,
+} from "../resources/getters";
 import { calcMicrostepsPerMm } from "../controls/move/direction_axes_props";
 import { getBotSize } from "./map/util";
 import { getDefaultAxisLength } from ".";
@@ -54,47 +57,41 @@ const plantFinder = (plants: TaggedPlant[]) =>
   (uuid: string | undefined): TaggedPlant =>
     plants.filter(x => x.uuid === uuid)[0];
 
-const memoizeLast = <Args extends unknown[], Result>(
-  fn: (...args: Args) => Result,
-) => {
-  let lastArgs: Args | undefined;
-  let lastResult: Result;
-  return (...args: Args): Result => {
-    if (lastArgs && args.every((arg, index) => arg === lastArgs?.[index])) {
-      return lastResult;
-    }
-    lastArgs = args;
-    lastResult = fn(...args);
-    return lastResult;
-  };
-};
+// An unrelated resource write leaves these buckets intact. Pending deletions
+// also change which points are visible before the server confirms removal.
+const sameKinds = (...kinds: ResourceName[]) =>
+  ([a]: [ResourceIndex], [b]: [ResourceIndex]) =>
+    a.deletingPoints === b.deletingPoints &&
+    kinds.every(kind => a.byKind[kind] === b.byKind[kind]);
+const samePoints = sameKinds("Point");
 
 const selectCrops = memoizeLast(selectAllCrops);
-const selectGenericPoints = memoizeLast(selectAllGenericPointers);
-const selectWeedPointers = memoizeLast(selectAllWeedPointers);
+const selectPlants = memoizeLast(selectAllPlantPointers, samePoints);
+const selectGenericPoints = memoizeLast(selectAllGenericPointers, samePoints);
+const selectWeedPointers = memoizeLast(selectAllWeedPointers, samePoints);
 const selectVisibleWeeds = memoizeLast(
   (allWeeds: ReturnType<typeof selectAllWeedPointers>, showHistoric: boolean) =>
     showHistoric
       ? allWeeds
       : allWeeds.filter(x => x.body.plant_stage !== "removed"));
 const selectPointGroups = memoizeLast(selectAllPointGroups);
-const selectPoints = memoizeLast(selectAllPoints);
+const selectPoints = memoizeLast(selectAllPoints, samePoints);
 const selectTools = memoizeLast(selectAllTools);
-const selectToolSlots = memoizeLast(joinToolsAndSlot);
+const selectToolSlots = memoizeLast(joinToolsAndSlot, sameKinds("Point", "Tool"));
 const selectSequences = memoizeLast(selectAllSequences);
 const selectPeripherals = memoizeLast(selectAllPeripherals);
-const selectImages = memoizeLast((index: RestResources["index"]) =>
+const selectImages = memoizeLast((index: ResourceIndex) =>
   chain(selectAllImages(index))
     .sortBy(x => x.body.id)
     .reverse()
-    .value());
-const selectSensorReadings = memoizeLast((index: RestResources["index"]) =>
+    .value(), sameKinds("Image"));
+const selectSensorReadings = memoizeLast((index: ResourceIndex) =>
   chain(selectAllSensorReadings(index))
     .sortBy(x => x.body.created_at)
     .reverse()
     .take(500)
     .reverse()
-    .value());
+    .value(), sameKinds("SensorReading"));
 const selectSensors = memoizeLast(selectAllSensors);
 const selectSceneObjects = memoizeLast(selectAllSceneObjects);
 const selectLogs = memoizeLast(selectAllLogs);
@@ -104,23 +101,51 @@ const selectTimeSettings = memoizeLast(maybeGetTimeSettings);
 const selectEnv = memoizeLast(getEnv);
 const selectCameraCalibrationData = memoizeLast(
   (env: UserEnv) => getCameraCalibrationData(env));
-const selectGetConfigValue = memoizeLast(getWebAppConfigValueFromResources);
+const configReader = memoizeLast((
+  config: TaggedWebAppConfig | undefined,
+): GetWebAppConfigValue => key => config?.body[key]);
+const selectGetConfigValue = (index: ResourceIndex) =>
+  configReader(getWebAppConfig(index));
 const selectPlantsForDesigner = memoizeLast((
-  resources: RestResources,
+  index: RestResources["index"],
   openedSavedGarden: number | undefined,
-) => {
-  const onlyPlants = selectAllPlantPointers(resources.index);
-  const plantTemplates = selectAllPlantTemplates(resources.index);
-  return isFinite(openedSavedGarden)
-    ? plantTemplates.filter(x =>
-      x.body.saved_garden_id === openedSavedGarden)
-    : onlyPlants;
-});
+) => isFinite(openedSavedGarden)
+  ? selectAllPlantTemplates(index).filter(x =>
+    x.body.saved_garden_id === openedSavedGarden)
+  : selectPlants(index));
 
 export const getPlants = (resources: RestResources) => {
   const { openedSavedGarden } = resources.consumers.farm_designer;
-  return selectPlantsForDesigner(resources, openedSavedGarden);
+  return selectPlantsForDesigner(resources.index, openedSavedGarden);
 };
+
+const getInventory = (index: RestResources["index"]) => ({
+  groups: selectPointGroups(index),
+  allPoints: selectPoints(index),
+  getConfigValue: selectGetConfigValue(index),
+});
+
+export const getPlantInventory = (resources: RestResources) => ({
+  ...getInventory(resources.index),
+  plants: getPlants(resources),
+  plantPointerCount: selectPlants(resources.index).length,
+});
+
+export const getWeedInventory = (index: RestResources["index"]) => ({
+  ...getInventory(index),
+  weeds: selectWeedPointers(index),
+});
+
+export const getPointInventory = (index: RestResources["index"]) => ({
+  ...getInventory(index),
+  genericPoints: selectGenericPoints(index),
+});
+
+// The 3D scene subscribes to coordinates directly and ignores job progress.
+export function designerStateEqual(next: Everything, prev: Everything) {
+  return next === prev || (equalExceptBotProgress(next, prev) &&
+    !!selectGetConfigValue(next.resources.index)(BooleanSetting.three_d_garden));
+}
 
 export function mapStateToProps(props: Everything): FarmDesignerProps {
   const plants = getPlants(props.resources);
@@ -157,9 +182,9 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
   const device = deviceAccount.body;
   const mountedToolId = device.mounted_tool_id;
   const mountedTool = maybeFindToolById(props.resources.index, mountedToolId);
-  const mountedToolSlotInfo =
-    selectAllToolSlotPointers(props.resources.index).filter(slot =>
-      slot.body.tool_id == mountedToolId)[0]?.body;
+  const toolSlots = selectToolSlots(props.resources.index);
+  const mountedToolSlotInfo = toolSlots.find(({ toolSlot }) =>
+    toolSlot.body.tool_id == mountedToolId)?.toolSlot.body;
   const firmwareHardware =
     getFwHardwareValue(getFbosConfig(props.resources.index));
   const mountedToolInfo = {
@@ -198,14 +223,13 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     tools: selectTools(props.resources.index),
     sequences: selectSequences(props.resources.index),
     fbosConfig: taggedFbosConfig,
-    toolSlots: selectToolSlots(props.resources.index),
+    toolSlots,
     hoveredPlant,
     plants,
     botLocationData: validBotLocationData(hardware.location_data),
     botMcuParams: firmwareSettings,
     botSize: botSize(props),
     peripheralValues,
-    peripherals,
     eStopStatus: hardware.informational_settings.locked,
     deviceTarget: hardware.informational_settings.target,
     latestImages,
@@ -213,7 +237,6 @@ export function mapStateToProps(props: Everything): FarmDesignerProps {
     timeSettings: selectTimeSettings(props.resources.index),
     botOnline: isBotOnlineFromState(props.bot),
     arduinoBusy: hardware.informational_settings.busy,
-    currentBotLocation: validBotLocationData(hardware.location_data).position,
     movementState: props.app.movement,
     defaultAxes: validGoButtonAxes(getConfigValue),
     getConfigValue,

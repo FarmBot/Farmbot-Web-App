@@ -19,9 +19,9 @@ export const safePointerEvents: typeof events = store => {
   const removePointerListeners = () => {
     if (!connectedTarget) { return; }
     connectedTarget.removeEventListener("pointerdown", onPointerDown, true);
-    connectedTarget.ownerDocument.removeEventListener("pointerup", onPointerEnd);
-    connectedTarget.ownerDocument.removeEventListener(
-      "pointercancel", onPointerEnd);
+    const doc = connectedTarget.ownerDocument;
+    doc.removeEventListener("pointerup", onPointerEnd, true);
+    doc.removeEventListener("pointercancel", onPointerEnd, true);
     connectedTarget = undefined;
     activePointers.clear();
   };
@@ -33,8 +33,9 @@ export const safePointerEvents: typeof events = store => {
       eventManager.connect?.(target);
       connectedTarget = target;
       target.addEventListener("pointerdown", onPointerDown, true);
-      target.ownerDocument.addEventListener("pointerup", onPointerEnd);
-      target.ownerDocument.addEventListener("pointercancel", onPointerEnd);
+      // Drag handles stop propagation, so release the ID during capture.
+      target.ownerDocument.addEventListener("pointerup", onPointerEnd, true);
+      target.ownerDocument.addEventListener("pointercancel", onPointerEnd, true);
     },
     disconnect: () => {
       removePointerListeners();

@@ -2,7 +2,7 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   filterSceneObjectCatalog, mapStateToProps, RawSceneObjectCatalog,
-  SCENE_OBJECT_CATALOG, SceneObjectCatalogProps,
+  SceneObjectCatalogProps,
 } from "../catalog";
 import { Actions } from "../../constants";
 import { Path } from "../../internal_urls";
@@ -39,7 +39,6 @@ describe("<RawSceneObjectCatalog />", () => {
       .toHaveLength(expectedCount);
     expect(container.querySelectorAll(".scene-object-catalog-label"))
       .toHaveLength(expectedCount);
-    expect(SCENE_OBJECT_CATALOG).toHaveLength(expectedCount);
     expect(screen.queryByText("Greenhouse")).not.toBeInTheDocument();
     expect(screen.queryByText("Lab")).not.toBeInTheDocument();
     expect(screen.queryByText("Outdoor")).not.toBeInTheDocument();
@@ -51,12 +50,21 @@ describe("<RawSceneObjectCatalog />", () => {
   });
 
   it("matches Mars presets to the future-features setting", () => {
-    const marsEntries = SCENE_OBJECT_CATALOG.filter(
-      entry => entry.scene == "Mars");
-
-    expect(marsEntries).toHaveLength(DevSettings.futureFeaturesEnabled()
-      ? SCENE_OBJECT_CATALOG_SCENES.mars.length
-      : 0);
+    const future = jest.spyOn(DevSettings, "futureFeaturesEnabled");
+    try {
+      future.mockReturnValue(false);
+      expect(filterSceneObjectCatalog("").some(e => e.scene == "Mars"))
+        .toBe(false);
+      expect(filterSceneObjectCatalog("space").map(e => e.name))
+        .toEqual(["Astronaut", "Rover", "Hab"]);
+      future.mockReturnValue(true);
+      expect(filterSceneObjectCatalog("").filter(e => e.scene == "Mars"))
+        .toHaveLength(SCENE_OBJECT_CATALOG_SCENES.mars.length);
+      expect(filterSceneObjectCatalog("astron").map(e => e.name))
+        .toEqual(["Astronaut"]);
+    } finally {
+      future.mockRestore();
+    }
   });
 
   it("filters by name and scene", () => {
@@ -86,16 +94,6 @@ describe("<RawSceneObjectCatalog />", () => {
     expect(screen.getByText("Astronaut")).toBeInTheDocument();
     expect(screen.getByText("Rover")).toBeInTheDocument();
     expect(screen.getByText("Hab")).toBeInTheDocument();
-  });
-
-  it("adds Mars results to the future-features-disabled catalog", () => {
-    const catalogWithoutMars = SCENE_OBJECT_CATALOG.filter(
-      entry => entry.scene != "Mars");
-    const entries = filterSceneObjectCatalog("space", catalogWithoutMars);
-
-    expect(entries).toHaveLength(SCENE_OBJECT_CATALOG_SCENES.mars.length);
-    expect(entries.map(entry => entry.name))
-      .toEqual(["Astronaut", "Rover", "Hab"]);
   });
 
   it("shows no results", () => {

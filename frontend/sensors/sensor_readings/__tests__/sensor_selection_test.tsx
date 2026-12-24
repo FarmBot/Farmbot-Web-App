@@ -1,8 +1,10 @@
 import React from "react";
+import { last } from "lodash";
 import { render, fireEvent } from "@testing-library/react";
 import { SensorSelection } from "../sensor_selection";
 import { fakeSensor } from "../../../__test_support__/fake_state/resources";
 import { SensorSelectionProps } from "../interfaces";
+import * as translations from "../../../i18next_wrapper";
 import * as ui from "../../../ui";
 import { FBSelectProps } from "../../../ui/new_fb_select";
 
@@ -28,6 +30,22 @@ describe("<SensorSelection />", () => {
     sensors: [],
     setSensor: jest.fn(),
     allOption: true,
+  });
+
+  it("labels the unfiltered choice when allowed", () => {
+    const p = fakeProps();
+    const translate = jest.spyOn(translations, "t").mockImplementation(
+      key => key == "All" ? "Todos" : key);
+    try {
+      const { getByRole, rerender } = render(<SensorSelection {...p} />);
+      expect(getByRole("button")).toHaveTextContent("Todos");
+      rerender(<SensorSelection {...p} allOption={false} />);
+      expect(last(fbSelectSpy.mock.calls)?.[0]).toMatchObject({
+        selectedItem: undefined, allowEmpty: false,
+      });
+    } finally {
+      translate.mockRestore();
+    }
   });
 
   it("renders", () => {

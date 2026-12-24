@@ -1,22 +1,25 @@
 import React from "react";
 import { render, fireEvent } from "@testing-library/react";
-import type { StepButtonProps } from "../step_button_cluster";
+import { StepButtonCluster, StepButtonProps } from "../step_button_cluster";
+import { SearchField } from "../../ui/search_field";
+import {
+  actRenderer, createRenderer, unmountRenderer,
+} from "../../__test_support__/test_renderer";
+import { overwrite } from "../../api/crud";
 import { Actions } from "../../constants";
 import { fakeSequence } from "../../__test_support__/fake_state/resources";
 import { fakeFarmwareData } from "../../__test_support__/fake_sequence_step_data";
 import { FarmwareName } from "../step_tiles/tile_execute_script";
-import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
+import { store } from "../../redux/store";
+import {
+  buildResourceIndex, fakeDevice,
+} from "../../__test_support__/resource_index_builder";
 import { Path } from "../../internal_urls";
 import { error } from "../../toast/toast";
 import { StepButton } from "../step_buttons";
 import { stepPut } from "../../draggable/actions";
 import { NULL_DRAGGER_ID } from "../../draggable/step_dragger";
 import { SequenceBodyItem } from "farmbot";
-
-let StepButtonCluster: typeof import("../step_button_cluster").StepButtonCluster;
-const getStepButtonCluster = async () =>
-  (await import(`../step_button_cluster.tsx?m=${Math.random()}`))
-    .StepButtonCluster;
 
 const findElement = (
   node: unknown,
@@ -53,10 +56,6 @@ const findElement = (
 };
 
 describe("<StepButtonCluster />", () => {
-  beforeEach(async () => {
-    StepButtonCluster = await getStepButtonCluster();
-  });
-
   const COMMANDS = ["move", "control peripheral", "read sensor",
     "control servo", "wait", "send message", "reboot", "shutdown", "e-stop",
     "find home", "set home", "find axis length", "if statement",
@@ -87,6 +86,46 @@ describe("<StepButtonCluster />", () => {
       (p.farmwareData.farmwareNames = [FarmwareName.MeasureSoilHeight]);
     const { container } = render(<StepButtonCluster {...p} />);
     expect(container.textContent?.toLowerCase()).toContain("toggle peripheral");
+  });
+
+  it("keeps the search and uses the current dispatch for step clicks", () => {
+    const props = fakeProps();
+    const { getByPlaceholderText, getByTitle, rerender } =
+      render(<StepButtonCluster {...props} />);
+    const search = getByPlaceholderText("Search commands and sequences...");
+    fireEvent.change(search, { target: { value: "wait" } });
+    const dispatch = jest.fn();
+    rerender(<StepButtonCluster {...props} dispatch={dispatch} />);
+    expect(search).toHaveValue("wait");
+    fireEvent.click(getByTitle("Wait"));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.SET_SEQUENCE_STEP_POSITION, payload: undefined,
+    });
+  });
+
+  const pressEnter = (props: StepButtonProps, query: string) => {
+    const wrapper = createRenderer(<StepButtonCluster {...props} />);
+    const search = () => wrapper.root.findByType(SearchField).props;
+    actRenderer(() => search().onChange(query));
+    actRenderer(() => search().onEnter?.());
+    unmountRenderer(wrapper);
+  };
+
+  it("selects the first matching command with Enter", () => {
+    const props = fakeProps();
+    props.current = fakeSequence();
+    const getState = store.getState;
+    const resources = buildResourceIndex([fakeDevice()]);
+    store.getState = () => ({ ...getState(), resources });
+    try {
+      pressEnter(props, "wait");
+    } finally {
+      store.getState = getState;
+    }
+    expect(props.close).toHaveBeenCalled();
+    expect(props.dispatch).toHaveBeenCalledWith(overwrite(props.current, {
+      ...props.current.body, body: [{ kind: "wait", args: { milliseconds: 0 } }],
+    }));
   });
 
   it("has correct drag data", () => {
@@ -161,17 +200,7 @@ describe("<StepButtonCluster />", () => {
     const p = fakeProps();
     p.sequences = undefined;
     p.farmwareData = undefined;
-    const { container } = render(<StepButtonCluster {...p} />);
-    const input = container.querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "none" } });
-    jest.clearAllMocks();
-    fireEvent.keyPress(input, {
-      key: "Enter",
-      code: "Enter",
-      charCode: 13,
-      target: { value: "none" },
-      currentTarget: { value: "none" },
-    });
+    pressEnter(p, "none");
     expect(p.close).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });

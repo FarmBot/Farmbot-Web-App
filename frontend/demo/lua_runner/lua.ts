@@ -382,64 +382,31 @@ function dispense(ml, params)
     off(pin_number)
 end
 
+local curves = {}
 function get_curve(curve_id)
-  local curve_data = get_raw_curve{id = curve_id}
+  local curve_data = curves[curve_id] or get_raw_curve{id = curve_id}
   if not curve_data then
       toast("Failed to fetch curve. Is your curve ID correct?", "error")
       return
   end
 
+  curves[curve_id] = curve_data
+
   function get_day_value(day)
     local day = tonumber(day)
-    local day_string = tostring(day)
-    local value = curve_data.data[day_string]
-    if value ~= nil then
-      return value
-    end
-
-    local data_days = {}
-    local i = 0
-    for day_key, _ in pairs(curve_data.data) do
-      i = i + 1
-      data_days[i] = tonumber(day_key)
-    end
-    table.sort(data_days)
-
-    local greater_days = {}
-    local i = 0
-    for _, k in pairs(data_days) do
-      if k > day then
-        i = i + 1
-        greater_days[i] = k
+    local prev_day, next_day, prev_value, next_value
+    for key, amount in pairs(curve_data.data) do
+      local k = tonumber(key)
+      if k == day then return amount end
+      if k < day and (not prev_day or k > prev_day) then
+        prev_day, prev_value = k, amount
+      elseif k > day and (not next_day or k < next_day) then
+        next_day, next_value = k, amount
       end
     end
-    table.sort(greater_days)
 
-    local lesser_days = {}
-    local i = 0
-    for _, k in pairs(data_days) do
-      if k < day then
-        i = i + 1
-        lesser_days[i] = k
-      end
-    end
-    table.sort(lesser_days)
-
-    local prev_day = lesser_days[#lesser_days]
-    local next_day = greater_days[1]
-
-    if prev_day == nil then
-      local first_day = tostring(math.floor(data_days[1]))
-      return curve_data.data[first_day]
-    end
-
-    if next_day == nil then
-      local last_day = tostring(math.floor(data_days[#data_days]))
-      return curve_data.data[last_day]
-    end
-
-    local prev_value = curve_data.data[tostring(math.floor(prev_day))]
-    local next_value = curve_data.data[tostring(math.floor(next_day))]
+    if not prev_day then return next_value end
+    if not next_day then return prev_value end
 
     local exact_value = (prev_value * (next_day - day) + next_value * (day - prev_day))
       / (next_day - prev_day)
@@ -686,7 +653,17 @@ function move_body(input)
     return body
 end
 
+-- Plain coordinates need no nested RPC table. The runner still applies
+-- the configured axis order and safe height when it expands the move.
+local move_xyz = ...
+local value_type = type
 function move(input)
+    if value_type(input.x) == "number" and value_type(input.y) == "number"
+        and value_type(input.z) == "number" and not input.offset
+        and not input.variance and not input.grouping and not input.route
+        and not input.speed and not input.safe_z then
+        return move_xyz(input.x, input.y, input.z)
+    end
     cs_eval({
         kind = "rpc_request",
         args = {label = "move_cmd_lua", priority = 500},
@@ -700,13 +677,19 @@ function move(input)
     })
 end
 
+-- Tool locations are fixed while a demo run is being planned.
+local move_slots = {}
 function resolve_tool_move(input)
     local selector = {id = input.id, name = input.name, type = input.type}
     local tool = get_tool(selector)
     if not tool then
         error("Tool not found")
     end
-    local slot = get_slot_for_tool(selector) or {}
+    local slot = {}
+    if tool.id then
+        slot = move_slots[tool.id] or get_slot_for_tool(selector) or {}
+        move_slots[tool.id] = slot
+    end
     local stage = slot.mount_stage or 0
     local offset = input.offset or {}
     local result = {}
@@ -917,9 +900,10 @@ function water(plant, params)
     complete_job(job_name)
 end
 
+local settings
 function verify_in_bounds(params)
     local bounds = garden_size()
-    local settings = get_firmware_config()
+    settings = settings or get_firmware_config()
     local negative_z = settings.movement_home_up_z == 1
 
     local bound_exceeded = ""
@@ -1115,14 +1099,17 @@ function get_raw_curve(params)
   return api({ url = "/api/curves/" .. params.id })
 end
 
+-- Tools are fixed for this run. Give callers their own editable result.
+local tools
 function get_tool(params)
-  local tools = api({ url = "/api/tools" })
-  tools = tools or {}
+  tools = tools or api({ url = "/api/tools" }) or {}
   for _, tool in ipairs(tools) do
     if (not params.id or tool.id == params.id)
       and (not params.name or tool.name == params.name)
       and (not params.type or tool.type == params.type) then
-      return tool
+      local result = {}
+      for key, value in pairs(tool) do result[key] = value end
+      return result
     end
   end
   return nil
@@ -1133,7 +1120,7 @@ function get_slot_for_tool(params)
   if not tool then
     return nil
   end
-  local points = api({ url = "/api/points" })
+  local points = api({ url = "/api/points", _tool_slots = true })
   points = points or {}
   for _, point in ipairs(points) do
     if point.pointer_type == "ToolSlot"

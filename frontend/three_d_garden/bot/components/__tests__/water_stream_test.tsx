@@ -101,6 +101,37 @@ describe("useWaterFlowTexture", () => {
     frameCallback({}, delta);
     expect(result.current!.offset.x).toBe(initialOffset - delta * 0.05);
   });
+
+  it("restarts each dispense on one texture and frees it on unmount", () => {
+    const { result, rerender, unmount } = renderHook(
+      (flow: boolean) => useWaterFlowTexture(flow), { initialProps: false });
+    rerender(true);
+    const texture = result.current!;
+    texture.image = document.createElement("img");
+    const dispose = jest.spyOn(texture, "dispose");
+    frameCallback({}, 1);
+    rerender(false);
+    expect(result.current).toBeUndefined();
+    frameCallback({}, 1);
+    expect(texture.offset.x).toEqual(-0.05);
+    expect(dispose).not.toHaveBeenCalled();
+    rerender(true);
+    expect(result.current).toBe(texture);
+    expect(texture.offset.x).toEqual(0);
+    expect(loadTextureSpy).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a missing image on the next dispense", () => {
+    const { result, rerender } = renderHook(
+      (flow: boolean) => useWaterFlowTexture(flow), { initialProps: true });
+    const dispose = jest.spyOn(result.current!, "dispose");
+    rerender(false);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    rerender(true);
+    expect(loadTextureSpy).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("<WaterFlowTextureProvider />", () => {

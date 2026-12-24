@@ -41,7 +41,9 @@ describe Api::PointsController do
                             device: user.device,
                             pointer_type: "Plant")
       sign_in user
+      curve = FactoryBot.create(:curve, device: device)
       p = { id: point.id,
+            water_curve_id: curve.id,
             x: 23,
             y: 45,
             name: "My Lettuce",
@@ -49,6 +51,7 @@ describe Api::PointsController do
       put :update, body: p.to_json, params: { format: :json, id: point.id }
       expect(response.status).to eq(200)
       point.reload
+      expect(point.water_curve_id).to eq(curve.id)
       expect(point.x).to eq(p[:x])
       expect(point.y).to eq(p[:y])
       expect(point.name).to eq(p[:name])

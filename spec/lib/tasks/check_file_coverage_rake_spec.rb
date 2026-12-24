@@ -123,6 +123,13 @@ describe "check_file_coverage:fe scope reporting" do
       expect(output.string).to end_with("\n1 files changed since origin/staging\nOne or more files did not meet coverage requirements. (FAIL)\n")
     end
 
+    it "shows how to locate missed functions for each failing file" do
+      report["frontend/example.ts"][:functions] = { covered: 2, total: 3 }
+
+      expect { task.execute }.to raise_error(SystemExit)
+      expect(output.string).to include("2/3 functions covered", "bun run coverage-functions frontend/example.ts")
+    end
+
     it "reports zero checked files when no changed paths match LCOV" do
       environment["CHANGED_FILES"] = "frontend/missing.ts"
       task.execute

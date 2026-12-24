@@ -10,6 +10,13 @@ describe("bySearchTerm()", () => {
     expect(result).toBeTruthy();
   });
 
+  it("matches empty queries, log type, position and formatted time", () => {
+    const log = fakeLog();
+    log.body.created_at = Date.parse("2026-01-03T14:30:00Z") / 1000;
+    ["", "INFO", "(1, 2, 3)", "Jan 3", "2:30PM"].forEach(term =>
+      expect(bySearchTerm(term, fakeTimeSettings())(log)).toBe(true));
+  });
+
   it("excludes log", () => {
     const log = fakeLog();
     log.body.created_at = undefined;

@@ -24,7 +24,6 @@ import { getFbosConfig } from "./resources/getters";
 import { HelpState } from "./help/reducer";
 import { TourStepContainer } from "./help/tours";
 import { Toasts } from "./toast/fb_toast";
-import Bowser from "bowser";
 import { landingPagePath, Path } from "./internal_urls";
 import { AppState } from "./reducer";
 import { Navigate, Outlet } from "react-router";
@@ -113,10 +112,9 @@ export class RawApp extends React.Component<AppProps, {}> {
         error(t(Content.APP_LOAD_TIMEOUT_MESSAGE), { title: t("Warning") });
       }
     }, LOAD_TIME_FAILURE_MS);
-    const browser = Bowser.getParser(window.navigator.userAgent);
-    /** css :has() support */
-    !browser.satisfies({ chrome: ">=105", firefox: ">=121", edge: ">=105" }) &&
+    if (!window.CSS?.supports?.("selector(:has(*))")) {
       warning(t(Content.UNSUPPORTED_BROWSER));
+    }
   }
 
   componentDidUpdate() {

@@ -1,4 +1,5 @@
 import React from "react";
+import { noop } from "lodash";
 import { connect } from "react-redux";
 import {
   DesignerPanel, DesignerPanelTop,
@@ -15,7 +16,7 @@ import {
   botPositionLabel,
 } from "../farm_designer/map/layers/farmbot/bot_position_label";
 import { Link } from "../link";
-import { edit, save } from "../api/crud";
+import { save } from "../api/crud";
 import {
   setToolHover, ToolSlotSVG,
 } from "../farm_designer/map/layers/tool_slots/tool_graphics";
@@ -74,9 +75,8 @@ export class RawTools extends React.Component<ToolsProps, ToolsState> {
           tools={this.props.tools}
           selectedTool={this.mountedTool}
           onChange={({ tool_id }) => {
-            this.props.dispatch(edit(this.props.device,
-              { mounted_tool_id: tool_id }));
-            this.props.dispatch(save(this.props.device.uuid));
+            this.props.dispatch(save(this.props.device.uuid,
+              { mounted_tool_id: tool_id })).catch(noop);
           }}
           noUTM={this.noUTM}
           isActive={this.props.isActive}
@@ -287,8 +287,7 @@ export const ToolSlotInventoryItem = (props: ToolSlotInventoryItemProps) => {
             selectedTool={props.tools
               .filter(tool => tool.body.id == tool_id)[0]}
             onChange={update => {
-              props.dispatch(edit(props.toolSlot, update));
-              props.dispatch(save(props.toolSlot.uuid));
+              props.dispatch(save(props.toolSlot.uuid, update)).catch(noop);
             }}
             noUTM={props.noUTM}
             isActive={props.isActive}

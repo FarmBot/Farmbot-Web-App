@@ -3,7 +3,8 @@ import { TaggedGenericPointer, TaggedSensor, TaggedSensorReading } from "farmbot
 import { Config } from "./config";
 import { soilHeightPoint } from "../points/soil_height_helpers";
 import { zZero } from "./helpers";
-import { BufferGeometry, Float32BufferAttribute } from "three";
+import { BufferGeometry, Float32BufferAttribute, Mesh } from "three";
+import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import { precomputeTriangles } from "./triangle_functions";
 import {
   filterMoistureReadings,
@@ -194,3 +195,13 @@ export const getSurface = (
   const triangles = precomputeTriangles(vertexList, faces);
   return { geometry, triangles };
 };
+
+// Index each soil surface on first use. Indirect mode preserves the vertex
+// order and face indices used by the soil layer and grid target.
+const soilTreeOptions = { indirect: true, maxLeafTris: 10 };
+export function raycastSoil(
+  this: Mesh, ...args: Parameters<Mesh["raycast"]>
+) {
+  this.geometry.boundsTree ??= new MeshBVH(this.geometry, soilTreeOptions);
+  acceleratedRaycast.call(this, ...args);
+}

@@ -1,12 +1,6 @@
 import React from "react";
-import { Hue, Saturation } from "react-color/lib/components/common";
 import { FarmbotPickerProps } from "./interfaces";
 import { Color } from "../../ui";
-import { noop } from "lodash";
-
-/** Wrapper class around `react-color`'s `<Saturation />` and `<Hue />`.
- *  Add an extra white box feature for showing user weed detection settings.
- */
 
 const selectedCSS: React.CSSProperties = {
   position: "absolute",
@@ -46,80 +40,40 @@ export function getHueBoxes(
   });
 }
 
-export class FarmbotColorPicker extends React.Component<FarmbotPickerProps, {}> {
-  constructor(props: FarmbotPickerProps) {
-    super(props);
-    this.state = {};
-  }
-
-  hueCSS = (): React.CSSProperties => {
-    return {
+/** The sliders control the ranges. These gradients only preview them. */
+export function FarmbotColorPicker({ h, s, v, invertHue }: FarmbotPickerProps) {
+  // The camera uses 0–180 for hue. CSS uses 0–360 degrees.
+  const hue = invertHue ? 0 : h[0] + h[1];
+  const percent = (value: number) => `${value / 255 * 100}%`;
+  return <div id="farmbot-color-picker">
+    <div style={{ width: "100%", paddingBottom: "5rem" }} />
+    <div id="hue" style={{
       position: "relative",
       width: "100%",
       paddingBottom: "4rem",
-    };
-  };
-
-  saturationCSS = (): React.CSSProperties => {
-    return {
+      backgroundImage: "linear-gradient(to right, #f00, #ff0 17%, " +
+        "#0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00)",
+    }}>
+      {getHueBoxes(h, !!invertHue)
+        .map((box, i) => <div key={i} style={box} />)}
+    </div>
+    <div style={{ width: "100%", paddingBottom: "1rem" }} />
+    <div id="saturation" style={{
       position: "relative",
       width: "100%",
       paddingBottom: "12rem",
-      overflow: "hidden"
-    };
-  };
-
-  saturationboxCSS = (): React.CSSProperties => {
-    const MAX = 255;
-    const [s0, s1] = this.props.s;
-    const [v0, v1] = this.props.v;
-
-    const l = ((s0 / MAX) * 100);
-    const w = ((s1 / MAX) * 100) - l;
-    const t = 100 - (v1 / MAX) * 100;
-    const h = (100 - (v0 / MAX) * 100) - t;
-
-    const [width, height, left, top] = [w, h, l, t].map(x => `${x}%`);
-
-    return { ...selectedCSS, width, height, top, left };
-  };
-
-  customPointer = () => <div className={"no-custom-pointer"} />;
-
-  render() {
-    const H_AVG = this.props.invertHue
-      ? 0
-      : ((this.props.h[1] * 2 + this.props.h[0] * 2) / 2);
-    /** 💥💥💥SURPRISING CODE AHEAD:
-     * I think the typings for `react-color` might be missing `hsv` and `hsl`
-     * as mandatory props. I don't have time to send a patch right now. Failing
-     * to add these props is a runtime error.
-     * TODO: Update `definitely-typed/react-color` typings
-     *       At this point, the fix may already be upstream. An update may fix
-     *       this issue.
-     */
-    const dontTouchThis = {
-      hsv: { h: H_AVG, s: 0, v: 0 },
-      hsl: { h: H_AVG, s: 0, l: 0 }
-    };
-    return <div id="farmbot-color-picker">
-      <div style={{ width: "100%", paddingBottom: "5rem" }} />
-      <div id="hue" style={this.hueCSS()}>
-        <Hue
-          {...dontTouchThis}
-          pointer={this.customPointer}
-          onChange={noop} />
-        {getHueBoxes(this.props.h, !!this.props.invertHue)
-          .map((box, i) => <div key={i} style={box} />)}
-      </div>
-      <div style={{ width: "100%", paddingBottom: "1rem" }} />
-      <div id="saturation" style={this.saturationCSS()}>
-        <Saturation
-          {...dontTouchThis}
-          pointer={this.customPointer}
-          onChange={noop} />
-        <div style={this.saturationboxCSS()} />
-      </div>
-    </div>;
-  }
+      overflow: "hidden",
+      backgroundColor: `hsl(${hue}, 100%, 50%)`,
+      backgroundImage: "linear-gradient(to top, #000, transparent), " +
+        "linear-gradient(to right, #fff, transparent)",
+    }}>
+      <div style={{
+        ...selectedCSS,
+        left: percent(s[0]),
+        width: percent(s[1] - s[0]),
+        top: percent(255 - v[1]),
+        height: percent(v[1] - v[0]),
+      }} />
+    </div>
+  </div>;
 }

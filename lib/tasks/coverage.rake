@@ -1,7 +1,5 @@
 require "find"
 
-COVERAGE_FILE_PATH = "./coverage_fe/index.html"
-JSON_COVERAGE_FILE_PATH = "./coverage_fe/coverage-final.json"
 LCOV_FILE_PATH = "./coverage_fe/lcov.info"
 THRESHOLD = 0.05
 REPO_URL = "https://api.github.com/repos/Farmbot/Farmbot-Web-App"
@@ -19,8 +17,6 @@ FE_COVERAGE_HISTORY_URL =
   "https://raw.githubusercontent.com/FarmBot/Farmbot-Web-App/" \
   "#{RENDER_ENV.fetch("ARTIFACT_BRANCH")}/" \
   "#{RENDER_ENV.fetch("FE_COVERAGE_NAME")}.csv"
-CSS_SELECTOR = ".fraction"
-FRACTION_DELIM = "/"
 REMOTE_COVERAGE_OVERRIDE = ENV.fetch('REMOTE_COVERAGE_OVERRIDE', '0').to_f
 FRONTEND_SOURCE_EXTENSIONS = %w[.js .jsx .ts .tsx].freeze
 
@@ -241,36 +237,6 @@ def coverage_baseline(base_branch, prefer_csv: false)
   remote
 end
 
-# Calculate coverage results from JSON coverage report.
-def get_json_coverage_results()
-  results = { lines: { covered: 0, total: 0 }, branches: { covered: 0, total: 0 } }
-  begin
-    data = JSON.parse(File.open(JSON_COVERAGE_FILE_PATH).read)
-  rescue Errno::ENOENT
-    return results
-  end
-  data.each do |filename, file_coverage|
-    lineMap = {}
-    file_coverage["s"].each do |statement, count|
-      line = file_coverage["statementMap"][statement]["start"]["line"]
-      if lineMap[line].nil? || lineMap[line] < count
-        lineMap[line] = count
-      end
-    end
-    results[:lines][:covered] += lineMap.map { |line, count| count }
-      .filter { |count| count != 0 }.length
-    results[:lines][:total] += lineMap.length
-
-    branches = []
-    file_coverage["b"].each do |branch, counts|
-      counts.map { |count| branches.push(count) }
-    end
-    results[:branches][:covered] += branches.filter { |count| count != 0 }.length
-    results[:branches][:total] += branches.length
-  end
-  results
-end
-
 def get_lcov_coverage_results()
   results = {
     lines: { covered: 0, total: 0 },
@@ -336,8 +302,10 @@ def print_summary_text(build_percent, remote, pull_data)
        " into #{branch_info_string?("base", pull_data) || remote[:branch]}."
 end
 
-def to_percent(pair)
-  return ((pair.head / pair.tail) * 100).round(4)
+def frontend_coverage_summary(covered:, total:)
+  return "N/A" if total.zero?
+
+  "#{(covered.fdiv(total) * 100).round(4)}% (#{covered}/#{total})"
 end
 
 def print_lib_progress
@@ -399,82 +367,22 @@ def print_lib_progress
 end
 
 namespace :coverage do
-  desc "Verify code test coverage changes remain within acceptable thresholds." \
-       "Compares current test coverage percentage from Jest output to previous" \
-       "values from the base branch of a PR (or the build branch if not a PR)." \
-       "This task is used during ci to fail PR builds if test coverage" \
-       "decreases significantly and can also be run locally after running" \
-       "`bun test`." \
-       "The Coveralls stats reporter used to perform this check, but didn't" \
-       "compare against a PR's base branch and would always return 0% change." \
-       " Use rake 'coverage:run[csv]' to prefer CSV coverage history."
+  desc "Compare Bun LCOV coverage with the base branch after `bun test`. " \
+       "Use rake 'coverage:run[csv]' to prefer CSV coverage history."
   task :run, [:source] => :environment do |_task, args|
-    begin
-      # Fetch current build coverage data from the HTML summary.
-      statements, branches, functions, lines =
-        Nokogiri::HTML(File.open(COVERAGE_FILE_PATH))
-          .css(CSS_SELECTOR)
-          .map(&:text)
-          .map { |x| x.split(FRACTION_DELIM).map(&:to_f) }
-          .map { |x| Pair.new(*x) }
-    rescue Errno::ENOENT
-    end
+    results = get_lcov_coverage_results()
+    lines = results.fetch(:lines)
+    branches = results.fetch(:branches)
+    abort("Run `bun test` first.") if lines[:total].zero?
 
-    puts "\nUnable to determine coverage from HTML report." if lines.nil?
-    puts "Checking JSON report..." if lines.nil?
-    json_results = get_json_coverage_results()
-    lines_json_report = Pair.new(
-      json_results[:lines][:covered].to_f, json_results[:lines][:total].to_f
-    )
-    branches_json_report = Pair.new(
-      json_results[:branches][:covered].to_f, json_results[:branches][:total].to_f
-    )
-    if json_results[:lines][:total] > 0
-      lines = lines || lines_json_report
-      branches = branches || branches_json_report
-    end
-
-    puts "Checking LCOV report..." if lines.nil?
-    lcov_results = get_lcov_coverage_results()
-    lines_lcov_report = Pair.new(
-      lcov_results[:lines][:covered].to_f, lcov_results[:lines][:total].to_f
-    )
-    branches_lcov_report = Pair.new(
-      lcov_results[:branches][:covered].to_f, lcov_results[:branches][:total].to_f
-    )
-    functions_lcov_report = Pair.new(
-      lcov_results[:functions][:covered].to_f, lcov_results[:functions][:total].to_f
-    )
-    if lcov_results[:lines][:total] > 0
-      lines = lines || lines_lcov_report
-      branches = branches || branches_lcov_report
-      functions = functions || functions_lcov_report
-    end
-    covered = lines_lcov_report.head + branches_lcov_report.head
-    total = lines_lcov_report.tail + branches_lcov_report.tail
-    if total > 0
-      puts "LCOV report aggregate:  #{covered / total * 100}%"
-      puts
-    end
-
-    fallback_fraction = Pair.new(0.0, 1.0)
-    puts "\nUnable to determine coverage from build." if lines.nil?
-    statements = statements || lines || fallback_fraction
-    branches = branches || fallback_fraction
-    functions = functions || fallback_fraction
-    lines = lines || fallback_fraction
-
-    puts
     puts "This build: #{CURRENT_COMMIT}"
-    puts "Statements: #{to_percent(statements)}%"
-    puts "Branches:   #{to_percent(branches)}%"
-    puts "Functions:  #{to_percent(functions)}%"
-    puts "Lines:      #{to_percent(lines)}%"
+    puts "Branches:   #{frontend_coverage_summary(**branches)}"
+    puts "Functions:  #{frontend_coverage_summary(**results.fetch(:functions))}"
+    puts "Lines:      #{frontend_coverage_summary(**lines)}"
 
-    # Calculate an aggregate coverage percentage for the current build.
-    covered = lines.head + branches.head
-    total = lines.tail + branches.tail
-    build_percent = (covered / total) * 100
+    covered = lines[:covered] + branches[:covered]
+    total = lines[:total] + branches[:total]
+    build_percent = covered.fdiv(total) * 100
     puts "Aggregate:  #{build_percent.round(4)}%"
     puts
 

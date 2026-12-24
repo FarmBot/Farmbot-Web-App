@@ -1,6 +1,8 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
-import { Extrude, Trail, Tube, useGLTF } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import { Extrude, Tube, useGLTF } from "@react-three/drei";
+import { ToolTrail } from "../components/tool_trail";
 import {
   Bot, clearBotShapeCache, FarmbotModelProps,
   applyBotKinematicFrame,
@@ -8,8 +10,8 @@ import {
   getUnmirroredBotPosition,
 } from "../bot";
 import { INITIAL, INITIAL_POSITION } from "../../config";
-import { clone } from "lodash";
-import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
+import { clone, findLast } from "lodash";
+import { mockToShapes } from "../../../__test_support__/three_d_mocks";
 import { Object3D, Texture, TextureLoader } from "three";
 import { ASSETS } from "../../constants";
 import { Actions } from "../../../constants";
@@ -31,22 +33,21 @@ import {
 import { Bounds } from "../components/bounds";
 import { WaterFlowTextureProvider } from "../components/water_stream";
 import * as demoMovement from "../../../demo/lua_runner/movement";
+import * as positionSpring from "../position_spring";
 import { getBotKinematics } from "../kinematics";
 import { HighlightProvider } from "../../elements";
 import { bot as fakeBot } from
   "../../../__test_support__/fake_state/bot";
 import {
   NativeJogControlPair, NativeJogCurrentUtmShadow,
-  NativeJogWorldPreview,
+  NativeJogDragPreview, NativeJogWorldPreview,
 } from "../native_jog_controls";
 import { Tools } from "../components/tools";
 
 describe("<Bot />", () => {
-  const createShapesMock = SVGLoader.createShapes as unknown as jest.Mock;
-
   beforeEach(() => {
     clearBotShapeCache();
-    createShapesMock.mockClear();
+    mockToShapes.mockClear();
     localStorage.removeItem("FB_PERF_BENCHMARK");
     delete window.__threeDBotBenchmark;
     demoMovement.cancelDemoMovement();
@@ -182,6 +183,47 @@ describe("<Bot />", () => {
     registerSpy.mockRestore();
   });
 
+  it("starts the spring at the requested demo target with fixed props", () => {
+    const spring = jest.spyOn(positionSpring, "useBotPositionSpring");
+    const p = fakeProps();
+    p.config.animate = true;
+    p.config.mirrorX = true;
+    p.config.mirrorY = false;
+    render(<Bot {...p} />);
+    const target = { x: 120, y: 200, z: -40 };
+    act(() => { demoMovement.startDemoMovement(target, jest.fn()); });
+    expect(spring.mock.calls.slice(-1)[0][0]).toEqual({
+      ...target, x: p.config.botSizeX - target.x,
+    });
+    spring.mockRestore();
+  });
+
+  it("starts the trail at the first reported position and animates later moves",
+    () => {
+      const p = fakeProps();
+      p.config.animate = p.config.trail = true;
+      p.configPosition = { x: 0, y: 0, z: 0 };
+      const store = positionSpring.createBotPositionSnapshotStore(p.configPosition);
+      p.positionStore = store;
+      const { container, rerender } = render(<Bot {...p} positionPending={true} />);
+      const trail = () => container.querySelector("[name=tool-trail]");
+      expect(trail()).toBeFalsy();
+
+      const first = { x: 1300, y: 460, z: -120 };
+      rerender(<Bot {...p} configPosition={first} positionPending={false} />);
+      expect(store.getSnapshot()).toEqual(first);
+      expect(trail()).toBeTruthy();
+
+      const next = { ...first, x: 2300 };
+      rerender(<Bot {...p} configPosition={next} positionPending={false} />);
+      expect(store.getSnapshot()).toEqual(first);
+      const [step] = findLast((useFrame as jest.Mock).mock.calls,
+        ([, priority]) => priority === -1);
+      act(() => step({}, 1 / 60));
+      expect(store.getSnapshot().x).toBeGreaterThan(first.x);
+      expect(store.getSnapshot().x).toBeLessThan(next.x);
+    });
+
   it("exposes movement controls only for performance benchmarks", async () => {
     localStorage.setItem("FB_PERF_BENCHMARK", "true");
     const p = fakeProps();
@@ -201,7 +243,8 @@ describe("<Bot />", () => {
     });
 
     const target = { x: 100, y: 200, z: -300 };
-    const movement = benchmark?.moveTo(target);
+    let movement: Promise<void> | undefined;
+    act(() => { movement = benchmark?.moveTo(target); });
     expect(benchmark?.active()).toBeTruthy();
     demoMovement.reportDemoMovementComplete(target);
     await movement;
@@ -581,6 +624,24 @@ describe("<Bot />", () => {
       mountedToolType: "seeder",
       toolSlots: [],
     });
+
+    const otherAxes = wrapper.root.findAllByType(NativeJogControlPair)
+      .filter(node => node.props.axis != "x");
+    const states = otherAxes.map(node => node.props.previewState);
+    const { setPreview } = xControl.props.previewState;
+    actRenderer(() => setPreview((current: NativeJogDragPreview) => ({
+      ...current, distance: 70,
+    })));
+    actRenderer(() => setPreview((current: NativeJogDragPreview) => current));
+    expect(preview.props.preview.distance).toEqual(70);
+    otherAxes.forEach((node, i) =>
+      expect(node.props.previewState).toBe(states[i]));
+    const controls = wrapper.root.findAllByType(NativeJogControlPair);
+    controls.forEach(node =>
+      expect(node.props.previewState.preview).toBe(
+        node.props.axis == "x" ? preview.props.preview : undefined));
+    actRenderer(() => setPreview(undefined));
+    expect(wrapper.root.findAllByType(NativeJogWorldPreview)).toEqual([]);
     unmountRenderer(wrapper);
   });
 
@@ -720,7 +781,7 @@ describe("<Bot />", () => {
     const { container } = render(<Bot {...p} />);
 
     expect(container.querySelector("[name='bot']")).toBeNull();
-    expect(createShapesMock).not.toHaveBeenCalled();
+    expect(mockToShapes).not.toHaveBeenCalled();
     expect(useGltfMock).not.toHaveBeenCalled();
   });
 
@@ -768,6 +829,7 @@ describe("<Bot />", () => {
     p.config.trail = true;
     p.config.waterFlow = false;
     const wrapper = createRenderer(<Bot {...p} />);
+    const trail = wrapper.root.findByType(ToolTrail);
 
     actRenderer(() => {
       wrapper.update(<Bot
@@ -775,8 +837,7 @@ describe("<Bot />", () => {
         config={{ ...p.config, waterFlow: true }} />);
     });
 
-    expect(wrapper.root.findAll(node => node.props.className == "trail"))
-      .toHaveLength(1);
+    expect(wrapper.root.findByType(ToolTrail)).toBe(trail);
     unmountRenderer(wrapper);
   });
 
@@ -784,7 +845,7 @@ describe("<Bot />", () => {
     const p = fakeProps();
     p.config.trail = true;
     const wrapper = createRenderer(<Bot {...p} />);
-    const trail = wrapper.root.findByType(Trail);
+    const trail = wrapper.root.findByType(ToolTrail);
     const expectedPosition = getBotKinematics(
       p.config,
       p.configPosition,
@@ -805,7 +866,7 @@ describe("<Bot />", () => {
       scaled_encoders: { x: undefined, y: undefined, z: undefined },
     };
     const wrapper = createRenderer(<Bot {...p} />);
-    expect(wrapper.root.findByType(Trail).props.color).toEqual("yellow");
+    expect(wrapper.root.findByType(ToolTrail).props.color).toEqual("yellow");
     unmountRenderer(wrapper);
   });
 
@@ -824,14 +885,14 @@ describe("<Bot />", () => {
   it("loads shapes", () => {
     const p = fakeProps();
     render(<Bot {...p} />);
-    expect(createShapesMock).toHaveBeenCalledTimes(16);
+    expect(mockToShapes).toHaveBeenCalledTimes(16);
   });
 
   it("skips track shape loading when tracks are disabled", () => {
     const p = fakeProps();
     p.config.tracks = false;
     render(<Bot {...p} />);
-    expect(createShapesMock).toHaveBeenCalledTimes(11);
+    expect(mockToShapes).toHaveBeenCalledTimes(11);
   });
 
   it("skips X-axis carrier mount model when carriers are disabled", () => {
@@ -1007,6 +1068,6 @@ describe("<Bot />", () => {
     const second = render(<Bot {...p} />);
     second.unmount();
 
-    expect(createShapesMock).toHaveBeenCalledTimes(16);
+    expect(mockToShapes).toHaveBeenCalledTimes(16);
   });
 });

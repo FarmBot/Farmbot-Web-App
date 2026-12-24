@@ -9,7 +9,8 @@ import {
   selectAllPeripherals,
 } from "../resources/selectors";
 import { validBotLocationData } from "../util/location";
-import { UUID } from "../resources/interfaces";
+import { ResourceIndex, UUID } from "../resources/interfaces";
+import { memoizeLast } from "../util/memoize_last";
 import {
   getFwHardwareValue,
 } from "../settings/firmware/firmware_hardware_support";
@@ -26,24 +27,31 @@ const isActive = (toolSlots: ReturnType<typeof selectAllToolSlotPointers>) =>
   (toolId: number | undefined) =>
     !!(toolId && toolSlots.map(x => x.body.tool_id).includes(toolId));
 
-export const mapStateToProps = (props: Everything): ToolsProps => {
-  const peripherals = selectAllPeripherals(props.resources.index);
+const toolData = memoizeLast((index: ResourceIndex) => {
+  const toolSlots = selectAllToolSlotPointers(index);
   return {
-    tools: selectAllTools(props.resources.index),
-    toolSlots: selectAllToolSlotPointers(props.resources.index),
+    tools: selectAllTools(index),
+    toolSlots,
+    findTool: (id: number) => maybeFindToolById(index, id),
+    device: getDeviceAccountSettings(index),
+    sensors: selectAllSensors(index),
+    peripherals: selectAllPeripherals(index),
+    firmwareHardware: getFwHardwareValue(getFbosConfig(index)),
+    isActive: isActive(toolSlots),
+    groups: selectAllPointGroups(index),
+    allPoints: selectAllActivePoints(index),
+  };
+});
+
+export const mapStateToProps = (props: Everything): ToolsProps => {
+  const data = toolData(props.resources.index);
+  return {
+    ...data,
     dispatch: props.dispatch,
-    findTool: (id: number) => maybeFindToolById(props.resources.index, id),
-    device: getDeviceAccountSettings(props.resources.index),
-    sensors: selectAllSensors(props.resources.index),
-    peripherals,
     peripheralValues: selectPeripheralValues(
-      peripherals, props.bot.hardware.pins),
+      data.peripherals, props.bot.hardware.pins),
     bot: props.bot,
     hoveredToolSlot: props.resources.consumers.farm_designer.hoveredToolSlot,
-    firmwareHardware: getFwHardwareValue(getFbosConfig(props.resources.index)),
-    isActive: isActive(selectAllToolSlotPointers(props.resources.index)),
-    groups: selectAllPointGroups(props.resources.index),
-    allPoints: selectAllActivePoints(props.resources.index),
   };
 };
 

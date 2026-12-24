@@ -144,6 +144,17 @@ describe("<WeedInventoryItem /> />", () => {
     expect(crud.destroy).toHaveBeenCalledWith(p.tpp.uuid, true);
   });
 
+  it.each([
+    ["purple", "purple"],
+    ["", "red"],
+  ])("colors the radius from weed metadata (%s)", (color, expected) => {
+    const p = fakeProps();
+    p.tpp.body.meta.color = color;
+    const { container } = render(<WeedInventoryItem {...p} />);
+    const icon = container.querySelector<HTMLElement>(".weed-item-icon");
+    expect(icon?.style.color).toEqual(expected);
+  });
+
   it.each<[number, number, number]>([
     [100, 0, 1],
     [100, 100, 1],

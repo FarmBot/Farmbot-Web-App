@@ -100,6 +100,44 @@ describe Api::ImagesController do
   end
 
   describe "#index" do
+    it "lists each device photo with its own attachment or fallback URL" do
+      sign_in user
+      user.device.update!(max_images_count: 10)
+      FactoryBot.create(:image)
+      pending = FactoryBot.create(:image, device: user.device, created_at: 2.days.ago)
+      legacy = FactoryBot.create(:image, device: user.device, created_at: 1.day.ago,
+                                         attachment_file_name: "soil.jpg",
+                                         attachment_file_size: 300,
+                                         attachment_updated_at: 1.day.ago)
+      photos = [2, 1].map do |hours|
+        FactoryBot.create(:image, device: user.device, created_at: hours.hours.ago)
+      end
+      photos.each do |photo|
+        File.open(Rails.public_path.join("plant.jpg")) do |file|
+          photo.attachment.attach(io: file, filename: "plant-#{photo.id}.jpg")
+        end
+      end
+
+      [nil, "farmbot-test"].each do |bucket|
+        with_modified_env(GCS_BUCKET: bucket) do
+          get :index
+          expect(json.pluck(:id)).to eq([*photos.reverse.map(&:id), legacy.id, pending.id])
+          urls = json.to_h { |row| [row[:id], row[:attachment_url]] }
+          expect(urls.fetch(pending.id)).to eq(Image::DEFAULT_URL)
+          expect(urls.fetch(legacy.id)).to eq(legacy.legacy_url("x640"))
+          photos.each do |photo|
+            blob = photo.attachment.blob
+            expected = if bucket
+                         "https://storage.googleapis.com/#{bucket}/#{blob.key}"
+                       else
+                         Rails.application.routes.url_helpers.rails_blob_url(blob)
+                       end
+            expect(urls.fetch(photo.id)).to eq(expected)
+          end
+        end
+      end
+    end
+
     it "shows only the max images allowed" do
       sign_in user
       device = user.device
@@ -109,7 +147,8 @@ describe Api::ImagesController do
       get :index
       expect(response.status).to eq(200)
       expect(json.length).to eq(device.max_images_count)
-      expect(json.first.key?(:attachment_url)).to be_truthy
+      expect(json.first).to include(attachment_url: Image::DEFAULT_URL,
+                                    device_id: device.id, meta: { x: 1, y: 2, z: 3 })
     end
   end
 

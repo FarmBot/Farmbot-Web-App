@@ -1,7 +1,7 @@
 import React from "react";
 import { setHoveredPlant } from "../farm_designer/map/actions";
 import {
-  TaggedPointGroup, uuid, TaggedPoint, TaggedToolSlotPointer, TaggedTool,
+  TaggedPointGroup, TaggedPoint, TaggedToolSlotPointer, TaggedTool,
   TaggedPlantTemplate,
 } from "farmbot";
 import { error } from "../toast/toast";
@@ -63,8 +63,6 @@ export const genericWeedIcon = (color: string | undefined) =>
 export class PointGroupItem
   extends React.Component<PointGroupItemProps, {}> {
 
-  key = uuid();
-
   enter = () => this.props.dispatch?.(
     setHoveredPlant(this.props.point.uuid));
 
@@ -113,11 +111,11 @@ export class PointGroupItem
     }
   }
 
-  ToolSlotGraphic = () => {
+  renderToolSlot = () => {
     if (this.props.point.kind == "PlantTemplate"
       || this.props.point.body.pointer_type !== "ToolSlot"
       || !this.props.tools || !this.props.toolTransformProps) {
-      return <div className={"no-slot-icon"} />;
+      return;
     }
     const { tool_id } = this.props.point.body;
     const tool = this.props.tools.filter(tool => tool.body.id == tool_id)[0];
@@ -136,7 +134,6 @@ export class PointGroupItem
   render() {
     const size = 30;
     return <span
-      key={this.key}
       className={"group-item-icon"}
       onMouseEnter={this.enter}
       onMouseLeave={this.leave}
@@ -147,7 +144,7 @@ export class PointGroupItem
           src={FilePath.DEFAULT_WEED_ICON}
           width={size}
           height={size} />}
-      <this.ToolSlotGraphic />
+      {this.renderToolSlot()}
       <img
         style={{ background: this.props.hovered ? "lightgray" : "none" }}
         src={this.initIcon}

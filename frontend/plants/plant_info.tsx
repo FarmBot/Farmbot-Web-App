@@ -10,7 +10,7 @@ import {
 import { t } from "../i18next_wrapper";
 import { EditPlantInfoProps, PlantOptions } from "../farm_designer/interfaces";
 import { isFinite } from "lodash";
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { destroy, edit, save } from "../api/crud";
 import { BooleanSetting } from "../session_keys";
 import { Panel } from "../farm_designer/panel_header";
@@ -19,12 +19,13 @@ import { validGoButtonAxes } from "../farm_designer/move_to";
 
 export type UpdatePlant = (uuid: string, update: PlantOptions) => void;
 
-export class RawPlantInfo extends React.Component<EditPlantInfoProps, {}> {
+export class RawPlantInfo
+  extends React.Component<EditPlantInfoProps & { pathname?: string }> {
   get templates() { return isFinite(this.props.openedSavedGarden); }
   get stringyID() {
     return Path.getSlug((this.templates
       ? Path.plantTemplates
-      : Path.plants)());
+      : Path.plants)(), this.props.pathname);
   }
   get plant() { return this.props.findPlant(this.stringyID); }
   get confirmDelete() {
@@ -106,5 +107,8 @@ export class RawPlantInfo extends React.Component<EditPlantInfoProps, {}> {
   }
 }
 
-export const PlantInfo = connect(mapStateToProps)(RawPlantInfo);
+export const RoutedPlantInfo = (props: EditPlantInfoProps) =>
+  <RawPlantInfo {...props} pathname={useLocation().pathname} />;
+
+export const PlantInfo = connect(mapStateToProps)(RoutedPlantInfo);
 export default PlantInfo;

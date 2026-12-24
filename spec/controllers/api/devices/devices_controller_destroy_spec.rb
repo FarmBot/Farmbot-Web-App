@@ -27,6 +27,7 @@ describe Api::DevicesController do
 
       device.update!(name: "#{SecureRandom.hex(10)}",
                      mounted_tool_id: device.tools.first.id)
+      token_ids = device.token_issuances.ids
 
       run_jobs_now { post :reset, body: { password: password }.to_json }
 
@@ -41,7 +42,7 @@ describe Api::DevicesController do
       end
       expect(device.reload.name).to eq("FarmBot")
       expect(device.alerts.count).to eq(1)
-      expect(device.token_issuances.count).to_not be > 1
+      expect(device.token_issuances.ids).to match_array(token_ids)
     end
 
     it "can't reset a device if credentials are missing" do
@@ -51,6 +52,32 @@ describe Api::DevicesController do
       run_jobs_now { post :reset, body: {}.to_json }
       expect(response.status).to eq(422)
       expect(json.fetch(:password)).to eq("Password is required")
+    end
+
+    it "preserves files that are attached to another account" do
+      sign_in user
+      image = user.device.images.create!
+      image.attachment.attach(io: StringIO.new("shared"), filename: "shared.txt")
+      other = FactoryBot.create(:device).images.create!
+      other.attachment.attach(image.attachment.blob)
+
+      run_jobs_now { post :reset, body: { password: password }.to_json }
+      expect(response.status).to eq(200)
+      expect(other.reload.attachment.download).to eq("shared")
+      expect(Image.exists?(image.id)).to be(false)
+    end
+
+    it "removes images and their attachments during reset" do
+      sign_in user
+      image = Image.create!(device: user.device)
+      image.attachment.attach(io: StringIO.new("photo"), filename: "photo.txt")
+      attachment_id = image.attachment.id
+      blob_id = image.attachment.blob.id
+      run_jobs_now { post :reset, body: { password: password }.to_json }
+      expect(response.status).to eq(200)
+      expect(Image.exists?(image.id)).to be(false)
+      expect(ActiveStorage::Attachment.exists?(attachment_id)).to be(false)
+      expect(ActiveStorage::Blob.exists?(blob_id)).to be(false)
     end
   end
 end

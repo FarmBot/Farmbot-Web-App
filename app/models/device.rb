@@ -56,6 +56,22 @@ class Device < ApplicationRecord
   validates :fb_order_number,
             uniqueness: { message: ORDER_NUMBER_TAKEN, allow_nil: true }
   before_validation :perform_gradual_upgrade
+  # Run before the dependent callbacks, which handle the remaining records.
+  around_destroy :with_resource_cleanup, prepend: true
+
+  def with_resource_cleanup
+    AutoSyncBatchJob.transaction do
+      # Lock the device before its points and discard cached associations.
+      lock!
+      points.delete_all_and_sync(self) do |ids|
+        PointGroupItem.where(point_id: ids).delete_all
+      end
+      [plant_templates, sensor_readings, telemetries, farmware_envs].each { |rows| rows.delete_all_and_sync(self) }
+      logs.delete_all
+      images.delete_all_and_sync(self) { |ids| Image.detach_files(ids) }
+      yield
+    end
+  end
 
   def max_seq_count
     if max_sequence_count.positive?
@@ -93,7 +109,7 @@ class Device < ApplicationRecord
   def excess_logs
     Log
       .where
-      .not(id: limited_log_list.pluck(:id))
+      .not(id: limited_log_list.select(:id))
       .where(device_id: self.id)
   end
 
@@ -114,7 +130,7 @@ class Device < ApplicationRecord
   def excess_telemetry
     Telemetry
       .where
-      .not(id: limited_telemetry_list.pluck(:id))
+      .not(id: limited_telemetry_list.select(:id))
       .where(device_id: self.id)
   end
 

@@ -15,12 +15,14 @@ import { MovementState, TimeSettings } from "../../interfaces";
 import { PeripheralValues } from
   "../../farm_designer/map/layers/farmbot/bot_trail";
 import type { PanelCameraStore } from "../panel_camera";
+import type { BotPositionSnapshotStore } from "../bot/position_spring";
 
 export interface ThreeDObjectSelectionLayerProps {
   config: Config;
   resources?: ResourceIndex;
   getConfigValue?: GetWebAppConfigValue;
   configPosition: PositionConfig;
+  botPositionStore?: BotPositionSnapshotStore;
   selection: ThreeDObjectSelection | undefined;
   panelSelection?: ThreeDObjectSelection;
   panelCameraStore?: PanelCameraStore;

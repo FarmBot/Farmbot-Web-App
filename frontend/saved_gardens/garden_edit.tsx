@@ -8,6 +8,7 @@ import { edit, save } from "../api/crud";
 import { connect } from "react-redux";
 import {
   selectAllPlantPointers, maybeFindSavedGardenById, selectAllPlantTemplates,
+  isSavingPlantGrid,
 } from "../resources/selectors";
 import { Everything } from "../interfaces";
 import {
@@ -48,12 +49,14 @@ const GardenViewButton = (props: GardenViewButtonProps) => {
 const ApplyGardenButton =
   (props: {
     plantPointerCount: number,
+    savingGrid: boolean,
     gardenId: number,
     dispatch: Function,
     navigate: NavigateFunction,
   }) =>
     <button
       className="fb-button green"
+      disabled={props.savingGrid}
       title={t("apply garden")}
       onClick={() => props.plantPointerCount > 0
         ? error(trim(`${t("Please clear current garden first.")}
@@ -86,6 +89,8 @@ export const mapStateToProps = (props: Everything): EditGardenProps => {
   const savedGarden = findSavedGardenByUrl(props.resources.index);
   return {
     savedGarden,
+    savingGrid: isSavingPlantGrid(props.resources.index)
+      || isSavingPlantGrid(props.resources.index, savedGarden?.body.id),
     gardenIsOpen: !!(savedGarden?.body.id === openedSavedGarden),
     dispatch: props.dispatch,
     plantPointerCount: selectAllPlantPointers(props.resources.index).length,
@@ -124,6 +129,7 @@ export const RawEditGarden = (props: EditGardenProps) => {
           <ApplyGardenButton
             navigate={navigate}
             dispatch={props.dispatch}
+            savingGrid={props.savingGrid}
             plantPointerCount={props.plantPointerCount}
             gardenId={savedGarden.body.id || -1} />
           <DestroyGardenButton

@@ -1,4 +1,4 @@
-import { mapStateToProps } from "../state_to_props";
+import { mapStateToProps, regimenStateEqual } from "../state_to_props";
 import { fakeState } from "../../../__test_support__/fake_state";
 import { TaggedResource } from "farmbot";
 import {
@@ -10,6 +10,18 @@ import { fakeVariableNameSet } from "../../../__test_support__/fake_variables";
 import {
   fakeRegimen, fakeSequence,
 } from "../../../__test_support__/fake_state/resources";
+
+describe("regimenStateEqual()", () => {
+  it("tracks schedule inputs independently of bot telemetry", () => {
+    const state = fakeState();
+    expect(regimenStateEqual({ ...state, bot: fakeState().bot }, state))
+      .toBe(true);
+    expect(regimenStateEqual({ ...state, resources: { ...state.resources } },
+      state)).toBe(false);
+    expect(regimenStateEqual({ ...state, dispatch: jest.fn() }, state))
+      .toBe(false);
+  });
+});
 
 describe("mapStateToProps()", () => {
   it("returns props: no regimen selected", () => {

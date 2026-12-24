@@ -4,16 +4,14 @@ import { Config } from "../config";
 import { HOVER_OBJECT_MODES, RenderOrder } from "../constants";
 import {
   Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshPhongMaterial,
-  PlaneGeometry,
+  PlaneGeometry, SphereGeometry,
 } from "../components";
 import { Billboard, Sphere, useTexture } from "@react-three/drei";
 import {
-  BufferGeometry,
   DoubleSide,
   InstancedMesh as InstancedMeshType,
   Matrix4,
   Quaternion,
-  SphereGeometry,
   Vector3,
 } from "three";
 import { ThreeEvent, useFrame } from "@react-three/fiber";
@@ -28,8 +26,7 @@ import { RadiusRef, BillboardRef, ImageRef } from "../bed/objects/pointer_object
 import { clickWasDragged } from "../click_event";
 import {
   GENERIC_WEED_ICON,
-  getPlantIconTexture,
-  getPlantIconTextureUrl,
+  usePlantIconTexture,
   PLANT_ICON_ATLAS,
   type PlantIconAtlas,
 } from "./plant_icon_atlas";
@@ -37,29 +34,11 @@ import {
   ThreeDObjectHoverHandler, ThreeDObjectHoverLabelHandler,
   ThreeDObjectSelectionHandler,
 } from "../selection_types";
-import { SPREAD_SPHERE_SEGMENTS } from "./geometry_detail";
+import { createSpreadLod } from "./spread_lod";
 
 export const WEED_IMG_SIZE_FRACTION = 0.89;
 export const DEFAULT_WEED_RADIUS = 50;
 const noRaycast = () => undefined;
-
-const useWeedIconTexture = (plantIconAtlas = PLANT_ICON_ATLAS) => {
-  const baseTexture = useTexture(
-    getPlantIconTextureUrl(GENERIC_WEED_ICON, plantIconAtlas));
-  return React.useMemo(
-    () => getPlantIconTexture(baseTexture, GENERIC_WEED_ICON, plantIconAtlas),
-    [baseTexture, plantIconAtlas],
-  );
-};
-
-let weedRadiusGeometry: BufferGeometry | undefined = undefined;
-const getWeedRadiusGeometry = () => {
-  weedRadiusGeometry ||= new SphereGeometry(
-    1,
-    ...SPREAD_SPHERE_SEGMENTS,
-  );
-  return weedRadiusGeometry;
-};
 
 export interface WeedProps {
   weed: TaggedWeedPointer;
@@ -133,7 +112,7 @@ export const WeedBase = (props: WeedBaseProps) => {
   const getWorldPosition = getWorldPositionFunc(config);
   const weedSize = radius == 0 ? DEFAULT_WEED_RADIUS : radius;
   const iconSize = weedSize * WEED_IMG_SIZE_FRACTION;
-  const texture = useWeedIconTexture();
+  const texture = useTexture(GENERIC_WEED_ICON);
   return <Group
     name={"weed-" + pointName}
     position={position
@@ -268,18 +247,6 @@ const getWeedColorBuckets = (weeds: WeedInstance[]) => {
   return Object.values(buckets);
 };
 
-interface WeedIconUpdateState {
-  lastCameraQuaternion: Quaternion;
-  hasCameraQuaternion: boolean;
-  needsMatrixUpdate: boolean;
-}
-
-const newWeedIconUpdateState = (): WeedIconUpdateState => ({
-  lastCameraQuaternion: new Quaternion(),
-  hasCameraQuaternion: false,
-  needsMatrixUpdate: true,
-});
-
 const useNavigateToWeed = (
   dispatch: Function | undefined,
   visible: boolean,
@@ -307,49 +274,36 @@ interface WeedIconInstancesProps extends WeedInstancesProps {
 
 const WeedIconInstances = (props: WeedIconInstancesProps) => {
   const { weedInstances, dispatch, visible } = props;
-  const texture = useWeedIconTexture(props.plantIconAtlas || PLANT_ICON_ATLAS);
+  const texture = usePlantIconTexture(
+    GENERIC_WEED_ICON, props.plantIconAtlas || PLANT_ICON_ATLAS);
   const navigateToWeed =
     useNavigateToWeed(dispatch, visible, props.onSelectObject);
   // eslint-disable-next-line no-null/no-null
   const instancedRef = React.useRef<InstancedMeshType>(null);
-  const updateStateRef =
-    React.useRef<WeedIconUpdateState>(newWeedIconUpdateState());
-  const getUpdateState = () => {
-    const current =
-      updateStateRef.current as Partial<WeedIconUpdateState> | undefined;
-    if (!current?.lastCameraQuaternion) {
-      updateStateRef.current = newWeedIconUpdateState();
-    }
-    return updateStateRef.current;
-  };
+  const previous = React.useRef<WeedInstance[]>(undefined);
   const tempMatrix = React.useMemo(() => new Matrix4(), []);
   const tempPosition = React.useMemo(() => new Vector3(), []);
   const tempScale = React.useMemo(() => new Vector3(), []);
-  const tempQuaternion = React.useMemo(() => new Quaternion(), []);
+  const rotation = React.useMemo(() => new Quaternion(), []);
 
-  React.useEffect(() => {
-    getUpdateState().needsMatrixUpdate = true;
-  }, [weedInstances]);
-
-  useFrame(state => {
+  useFrame(({ camera }) => {
     const mesh = instancedRef.current;
-    if (!mesh?.setMatrixAt || visible === false) { return; }
-    const updateState = getUpdateState();
-    const cameraChanged = !updateState.hasCameraQuaternion
-      || !updateState.lastCameraQuaternion.equals(state.camera.quaternion);
-    if (!updateState.needsMatrixUpdate && !cameraChanged) { return; }
-    tempQuaternion.copy(state.camera.quaternion);
+    if (!mesh || visible === false) { return; }
+    const changed = previous.current !== weedInstances;
+    if (!changed && rotation.angleTo(camera.quaternion) <= 1e-6) { return; }
+    rotation.copy(camera.quaternion);
     weedInstances.forEach((weed, index) => {
       const [x, y, z] = weed.position;
       tempPosition.set(x, y, z + weed.iconSize / 2);
       tempScale.set(weed.iconSize, weed.iconSize, 1);
-      tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
+      tempMatrix.compose(tempPosition, rotation, tempScale);
       mesh.setMatrixAt(index, tempMatrix);
     });
+    if (changed) {
+      mesh.boundingSphere = null; // eslint-disable-line no-null/no-null
+    }
     mesh.instanceMatrix.needsUpdate = true;
-    updateState.lastCameraQuaternion.copy(state.camera.quaternion);
-    updateState.hasCameraQuaternion = true;
-    updateState.needsMatrixUpdate = false;
+    previous.current = weedInstances;
   });
 
   const onClick = (event: ThreeEvent<MouseEvent>) => {
@@ -399,49 +353,52 @@ interface WeedRadiusInstancesProps extends WeedInstancesProps {
 
 const WeedRadiusInstances = (props: WeedRadiusInstancesProps) => {
   const { bucket, visible } = props;
-  // eslint-disable-next-line no-null/no-null
-  const instancedRef = React.useRef<InstancedMeshType>(null);
-  const radiusGeometry = getWeedRadiusGeometry();
+  const lod = React.useMemo(() => createSpreadLod(), []);
   const tempMatrix = React.useMemo(() => new Matrix4(), []);
   const tempPosition = React.useMemo(() => new Vector3(), []);
   const noRotation = React.useMemo(() => new Quaternion(), []);
   const tempScale = React.useMemo(() => new Vector3(), []);
 
-  React.useLayoutEffect(() => {
-    const mesh = instancedRef.current;
-    if (!mesh?.setMatrixAt) { return; }
+  const previous = React.useRef<WeedInstance[]>(undefined);
+
+  useFrame(({ camera, size }) => {
+    if (!lod.begin(camera, size.height, previous.current !== bucket.weeds)) {
+      return;
+    }
+    previous.current = bucket.weeds;
     bucket.weeds.forEach((weed, index) => {
       const [x, y, z] = weed.position;
       tempPosition.set(x, y, z + weed.iconSize / 2);
+      const mesh = lod.add(index, tempPosition, weed.weedSize);
+      if (!mesh) { return; }
       tempScale.set(weed.weedSize, weed.weedSize, weed.weedSize);
       tempMatrix.compose(tempPosition, noRotation, tempScale);
-      mesh.setMatrixAt(index, tempMatrix);
+      mesh.setMatrixAt(mesh.count++, tempMatrix);
     });
-    mesh.instanceMatrix.needsUpdate = true;
-  }, [
-    bucket.weeds,
-    noRotation,
-    tempMatrix,
-    tempPosition,
-    tempScale,
-  ]);
+    lod.finish();
+  });
 
-  return <InstancedMesh
-    ref={instancedRef}
-    name={"weed-radius"}
-    args={[radiusGeometry, undefined, bucket.weeds.length]}
-    // eslint-disable-next-line no-null/no-null
-    dispose={null}
-    visible={visible}
-    raycast={noRaycast}
-    renderOrder={RenderOrder.weedSpheres}>
-    <MeshPhongMaterial
-      color={bucket.color}
-      side={DoubleSide}
-      depthWrite={false}
-      transparent={true}
-      opacity={0.5} />
-  </InstancedMesh>;
+  return <>
+    {lod.levels.map(({ ref, segments }) =>
+      <InstancedMesh
+        key={segments[0]}
+        ref={ref}
+        name={"weed-radius"}
+        args={[undefined, undefined, bucket.weeds.length]}
+        count={0}
+        frustumCulled={false}
+        visible={visible}
+        raycast={noRaycast}
+        renderOrder={RenderOrder.weedSpheres}>
+        <SphereGeometry args={[1, ...segments]} />
+        <MeshPhongMaterial
+          color={bucket.color}
+          side={DoubleSide}
+          depthWrite={false}
+          transparent={true}
+          opacity={0.5} />
+      </InstancedMesh>)}
+  </>;
 };
 
 const weedInstancesPropsEqual = (

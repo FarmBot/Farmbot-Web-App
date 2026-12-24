@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import * as screenSize from "../../screen_size";
 import * as popover from "../../ui/popover";
 const defaultMockPopover = ({ target, content }: popover.PopoverProps) =>
   <div>{target}{content}</div>;
@@ -376,10 +377,36 @@ describe("<FolderListItem />", () => {
     expect(container.textContent).toContain("my sequence*");
   });
 
+  const hoverItem = (p: FolderItemProps) => {
+    const item = render(<FolderListItem {...p} />);
+    fireEvent.mouseEnter(item.container.querySelector("li") as Element);
+    return item;
+  };
+
+  it("makes row actions available on focus", () => {
+    jest.spyOn(screenSize, "isMobile").mockReturnValue(false);
+    const { container } = render(<FolderListItem {...fakeProps()} />);
+    expect(container.querySelector(".fa-ellipsis-v")).toBeFalsy();
+    fireEvent.focus(container.querySelector("a") as Element);
+    expect(container.querySelector(".fa-ellipsis-v")).toBeTruthy();
+  });
+
+  it("shows actions without hovering at mobile widths", () => {
+    const mobile = jest.spyOn(screenSize, "isMobile").mockReturnValue(false);
+    try {
+      const { container } = render(<FolderListItem {...fakeProps()} />);
+      mobile.mockReturnValue(true);
+      fireEvent.resize(window);
+      expect(container.querySelector(".fa-question-circle")).toBeTruthy();
+    } finally {
+      mobile.mockRestore();
+    }
+  });
+
   it("renders: in use", () => {
     const p = fakeProps();
     p.inUse = true;
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.querySelectorAll(".in-use").length)
       .toBeGreaterThanOrEqual(1);
   });
@@ -390,7 +417,7 @@ describe("<FolderListItem />", () => {
     p.sequence.body.body = [
       { kind: "resource_update", args: {} } as unknown as SequenceBodyItem,
     ];
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.querySelectorAll(".in-use").length)
       .toBeGreaterThanOrEqual(1);
     expect(container.querySelectorAll(".fa-exclamation-triangle").length)
@@ -401,7 +428,7 @@ describe("<FolderListItem />", () => {
     const p = fakeProps();
     p.inUse = true;
     p.sequence.body.pinned = true;
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.querySelectorAll(".in-use").length)
       .toBeGreaterThanOrEqual(1);
     expect(container.querySelectorAll(".fa-thumb-tack").length)
@@ -413,7 +440,7 @@ describe("<FolderListItem />", () => {
     p.sequence.body.sequence_version_id = 1;
     p.sequence.body.forked = false;
     p.sequence.body.sequence_versions = [1];
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.querySelectorAll(".fa-link").length).toBeGreaterThanOrEqual(1);
   });
 
@@ -422,7 +449,7 @@ describe("<FolderListItem />", () => {
     p.sequence.body.sequence_version_id = 1;
     p.sequence.body.forked = true;
     p.sequence.body.sequence_versions = [1];
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.querySelectorAll(".fa-chain-broken").length)
       .toBeGreaterThanOrEqual(1);
   });
@@ -432,14 +459,14 @@ describe("<FolderListItem />", () => {
     p.sequence.body.sequence_version_id = undefined;
     p.sequence.body.forked = false;
     p.sequence.body.sequence_versions = [1];
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.querySelectorAll(".fa-globe").length).toBeGreaterThanOrEqual(1);
   });
 
   it("renders: no description", () => {
     const p = fakeProps();
     p.sequence.body.description = "";
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     expect(container.textContent?.toLowerCase())
       .toContain("this sequence has no description");
   });
@@ -447,7 +474,7 @@ describe("<FolderListItem />", () => {
   it("opens pop-ups", () => {
     mockPopover = ({ target, content, isOpen }: any) =>
       <div>{target}{isOpen ? content : ""}</div>;
-    const { container } = render(<FolderListItem {...fakeProps()} />);
+    const { container } = hoverItem(fakeProps());
     expect(container.querySelectorAll(".fa-copy").length).toEqual(0);
     expect(container.textContent?.toLowerCase()).not.toContain("description");
     fireEvent.click(container.querySelector(".fa-question-circle") as Element);
@@ -493,21 +520,21 @@ describe("<FolderListItem />", () => {
 
   it("starts sequence move", () => {
     const p = fakeProps();
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     fireEvent.mouseDown(container.querySelector(".fa-arrows-v") as Element);
     expect(p.startSequenceMove).toHaveBeenCalledWith(p.sequence.uuid);
   });
 
   it("toggles sequence move", () => {
     const p = fakeProps();
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     fireEvent.mouseUp(container.querySelector(".fa-arrows-v") as Element);
     expect(p.toggleSequenceMove).toHaveBeenCalledWith(p.sequence.uuid);
   });
 
   it("copies sequence", () => {
     const p = fakeProps();
-    const { container } = render(<FolderListItem {...p} />);
+    const { container } = hoverItem(p);
     fireEvent.click(container.querySelector(".fa-ellipsis-v") as Element);
     fireEvent.click(container.querySelector(".fa-copy") as Element);
     expect(sequenceActions.copySequence)

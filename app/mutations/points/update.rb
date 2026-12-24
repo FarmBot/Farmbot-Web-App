@@ -13,9 +13,9 @@ module Points
       float :y
       float :z
       float :radius
-      integer :depth
+      integer :depth, min: -2**31, max: 2**31 - 1
       string :name
-      string :openfarm_slug
+      string :openfarm_slug, max_length: 280
       integer :pullout_direction, in: ToolSlot::PULLOUT_DIRECTIONS
       string :plant_stage, in: CeleryScriptSettingsBag::PLANT_STAGES
       time :planted_at, nils: true
@@ -33,13 +33,12 @@ module Points
     def validate
       validate_tool_id
       prevent_removal_of_in_use_tools
-      validate_water_curve_id
-      validate_spread_curve_id
-      validate_height_curve_id
+      validate_curve_ids
     end
 
     def execute
-      Point.transaction { point.update!(update_params) && point }
+      point.assign_attributes(update_params)
+      save_point(point)
     end
 
     private

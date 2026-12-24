@@ -1,4 +1,5 @@
 import React from "react";
+import { ANALOG } from "farmbot";
 import { render } from "@testing-library/react";
 import {
   buildMoistureInstanceBuffers, getMoistureOpacity, moistureReadingsPropsEqual,
@@ -10,7 +11,7 @@ import {
   fakeSensor, fakeSensorReading,
 } from "../../../__test_support__/fake_state/resources";
 import * as interpolationMap from
-  "../../../farm_designer/map/layers/points/interpolation_map";
+  "../../../farm_designer/map/layers/points/interpolation_data";
 import { getMoistureColor } from
   "../../../farm_designer/map/layers/sensor_readings/sensor_readings_layer";
 
@@ -60,8 +61,20 @@ describe("<MoistureSurface />", () => {
   });
 
   it("renders the moisture map with a native instanced mesh", () => {
-    const { container } = render(<MoistureSurface {...fakeProps()} />);
-    expect(container.querySelector("instancedmesh")).toBeTruthy();
+    const p = fakeProps();
+    p.showMoistureReadings = false;
+    p.config.bedLengthOuter = 100;
+    p.config.bedWidthOuter = 100;
+    p.config.interpolationStepSize = 50;
+    const sensor = fakeSensor();
+    const reading = fakeSensorReading();
+    Object.assign(sensor.body, { pin: 1, type: "soil_moisture" });
+    Object.assign(reading.body, { pin: 1, mode: ANALOG, x: 0, y: 0, value: 200 });
+    p.sensors = [sensor];
+    p.sensorReadings = [reading];
+    const { container } = render(<MoistureSurface {...p} />);
+    expect(container.querySelector("instancedmesh")?.getAttribute("count"))
+      .toEqual("4");
     expect(container.querySelector(".instances")).toBeFalsy();
     expect(container.querySelector(".instance")).toBeFalsy();
   });

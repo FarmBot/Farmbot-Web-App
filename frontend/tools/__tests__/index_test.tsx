@@ -55,7 +55,6 @@ describe("<Tools />", () => {
     jest.spyOn(fiber, "Canvas").mockImplementation(() => <canvas />);
     jest.spyOn(pointGroupActions, "createGroup")
       .mockImplementation(jest.fn());
-    jest.spyOn(crud, "edit").mockImplementation(jest.fn());
     jest.spyOn(crud, "save").mockImplementation(jest.fn());
     jest.spyOn(mapActions, "mapPointClickAction")
       .mockImplementation(jest.fn(() => jest.fn()));
@@ -282,6 +281,7 @@ describe("<Tools />", () => {
 
   it("changes mounted tool", () => {
     const p = fakeProps();
+    p.dispatch = jest.fn().mockResolvedValue(undefined);
     p.tools = [fakeTool()];
     const ref = React.createRef<Tools>();
     renderWithContext(<Tools {...p} ref={ref} />);
@@ -292,8 +292,7 @@ describe("<Tools />", () => {
     act(() => {
       toolSelection?.props.onChange({ tool_id: 123 });
     });
-    expect(crud.edit).toHaveBeenCalledWith(p.device, { mounted_tool_id: 123 });
-    expect(crud.save).toHaveBeenCalledWith(p.device.uuid);
+    expect(crud.save).toHaveBeenCalledWith(p.device.uuid, { mounted_tool_id: 123 });
   });
 
   it("displays tool verification result: disconnected", () => {
@@ -395,7 +394,6 @@ describe("<ToolSlotInventoryItem />", () => {
     jest.clearAllMocks();
     location.pathname = originalPathname;
     jest.useRealTimers();
-    jest.spyOn(crud, "edit").mockImplementation(jest.fn());
     jest.spyOn(crud, "save").mockImplementation(jest.fn());
     jest.spyOn(mapActions, "mapPointClickAction")
       .mockImplementation(jest.fn(() => jest.fn()));
@@ -420,15 +418,15 @@ describe("<ToolSlotInventoryItem />", () => {
 
   it("changes tool", () => {
     const p = fakeProps();
+    p.dispatch = jest.fn().mockResolvedValue(undefined);
     const toolSelectionSpy = jest.spyOn(toolSlotEditComponents, "ToolSelection")
       .mockImplementation((props: ToolSelectionProps) =>
         <button onClick={() => props.onChange({ tool_id: 1 })} />);
     const { getByRole } = render(<ToolSlotInventoryItem {...p} />);
     fireEvent.click(getByRole("button"));
 
-    expect(p.dispatch).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(p.toolSlot, { tool_id: 1 });
-    expect(crud.save).toHaveBeenCalledWith(p.toolSlot.uuid);
+    expect(p.dispatch).toHaveBeenCalledTimes(1);
+    expect(crud.save).toHaveBeenCalledWith(p.toolSlot.uuid, { tool_id: 1 });
 
     toolSelectionSpy.mockRestore();
   });

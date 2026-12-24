@@ -60,6 +60,17 @@ describe("<RegimenRows />", () => {
       expect(container.textContent).toContain(string));
   });
 
+  it("sizes each day for its own events", () => {
+    const p = fakeProps();
+    const { items } = p.calendar[0];
+    items[0].variables = [];
+    p.calendar.push({ day: "2", items: [...items, ...items] });
+    const { container } = render(<RegimenRows {...p} />);
+    const days = container.querySelectorAll<HTMLElement>(".regimen-day");
+    expect(Array.from(days, day => day.style.getPropertyValue("--events")))
+      .toEqual(["1", "2"]);
+  });
+
   it("removes regimen item", () => {
     const keptItem = { sequence_id: 1, time_offset: 1000 };
     const p = fakeProps();

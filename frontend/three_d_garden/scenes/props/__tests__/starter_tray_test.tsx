@@ -1,4 +1,5 @@
 import React from "react";
+import { useTexture } from "@react-three/drei";
 import { render } from "@testing-library/react";
 import {
   StarterTray, StarterTrays, starterTraysPropsEqual,
@@ -23,6 +24,7 @@ describe("<StarterTray />", () => {
     const { container } = render(<StarterTray size={[700, 250, 90]} />);
 
     expect(container).toContainHTML("starter-tray");
+    expect(useTexture).toHaveBeenCalledWith("/crops/icons/generic-plant.avif");
     expect(container).toContainHTML("starter-trays");
     expect(container.querySelectorAll("instancedmesh").length).toEqual(2);
   });

@@ -1,7 +1,8 @@
 import React from "react";
 import { render } from "@testing-library/react";
+import { range } from "lodash";
 import {
-  MotorPositionPlot, MotorPositionHistory, MotorPositionPlotProps,
+  MotorPositionPlot, MotorPositionHistory,
   updateMotorHistoryArray,
 } from "../motor_position_plot";
 import { BotPosition } from "../../../devices/interfaces";
@@ -28,14 +29,32 @@ describe("<MotorPositionPlot />", () => {
     jest.useRealTimers();
   });
 
-  const fakeProps = (): MotorPositionPlotProps => ({
-    locationData: fakeLocationData(),
-  });
-
   it("renders", () => {
-    const { container } = render(<MotorPositionPlot {...fakeProps()} />);
+    const { container } = render(<MotorPositionPlot />);
     ["x", "y", "z", "position", "seconds ago", "120", "100"].map(string =>
       expect(container.textContent?.toLowerCase()).toContain(string));
+  });
+
+  it("follows new samples, encoder visibility and session resets", () => {
+    sessionStorage.clear();
+    const location = fakeLocationData();
+    location.position.x = 50;
+    location.scaled_encoders.x = 200;
+    updateMotorHistoryArray(location);
+    const { container, rerender } = render(<MotorPositionPlot />);
+    const traces = () => container.querySelectorAll("#plot_lines #x-axis path");
+    expect(traces()).toHaveLength(1);
+    expect(traces()[0]).toHaveAttribute("d", "M 120,-12.5 L 120,-12.5 ");
+    rerender(<MotorPositionPlot encoders={true} />);
+    expect(traces()).toHaveLength(2);
+    expect(container.querySelector("#y_axis_labels")).toHaveTextContent("300");
+
+    sessionStorage.clear();
+    rerender(<MotorPositionPlot />);
+    expect(traces()[0]).toHaveAttribute("d", "");
+    updateMotorHistoryArray(fakeLocationData());
+    rerender(<MotorPositionPlot />);
+    expect(traces()[0]).toHaveAttribute("d", "M 120,0 L 120,0 ");
   });
 
   it("renders motor position", () => {
@@ -46,10 +65,36 @@ describe("<MotorPositionPlot />", () => {
       { timestamp: 1000000, locationData: location1 },
       { timestamp: 1010000, locationData: location2 },
     ]));
-    const { container } = render(<MotorPositionPlot {...fakeProps()} />);
+    const { container } = render(<MotorPositionPlot />);
     expect(container.innerHTML).toContain("M 120,-12.5 L 120,-12.5 L 110,0");
     expect(container.innerHTML).toContain("M 120,0 L 120,0 L 110,0");
   });
+
+  it("shares the encoder scale with the axis labels and skips missing samples",
+    () => {
+      const start = fakeLocationData();
+      const middle = fakeLocationData();
+      const end = fakeLocationData();
+      start.position.y = 100;
+      middle.position.y = undefined;
+      middle.scaled_encoders.y = 350;
+      end.position.y = 200;
+      end.scaled_encoders.y = 250;
+      sessionStorage.setItem(MotorPositionHistory.array, JSON.stringify([
+        { timestamp: 1000000, locationData: start },
+        { timestamp: 1001000, locationData: middle },
+        { timestamp: 1002000, locationData: end },
+      ]));
+      const { container } = render(
+        <MotorPositionPlot encoders={true} />);
+      const labels = container.querySelector("#y_axis_labels");
+      expect(labels).toHaveTextContent("400");
+      const traces = container.querySelectorAll("#plot_lines #y-axis path");
+      expect(traces[0]).toHaveAttribute("d",
+        "M 120,-12.5 L 120,-12.5 L 118,-6.25 ");
+      expect(traces[1]).toHaveAttribute("d",
+        "M 120,-15.625 L 120,-15.625 L 119,-21.875 L 118,0 ");
+    });
 
   it("renders motor load", () => {
     const location1 = fakeLocationData();
@@ -62,13 +107,13 @@ describe("<MotorPositionPlot />", () => {
       { timestamp: 1000000, locationData: location1 },
       { timestamp: 1010000, locationData: location2 },
     ]));
-    const p = fakeProps();
-    p.load = true;
-    p.firmwareSettings = bot.hardware.mcu_params;
-    p.firmwareSettings.encoder_missed_steps_max_x = 100;
-    p.firmwareSettings.encoder_missed_steps_max_y = 100;
-    p.firmwareSettings.encoder_missed_steps_max_z = 100;
-    const { container } = render(<MotorPositionPlot {...p} />);
+    const { container } = render(
+      <MotorPositionPlot load={true} firmwareSettings={{
+        ...bot.hardware.mcu_params,
+        encoder_missed_steps_max_x: 100,
+        encoder_missed_steps_max_y: 100,
+        encoder_missed_steps_max_z: 100,
+      }} />);
     expect(container.innerHTML).toContain("M 120,-25 L 120,-50 L 110,0");
     expect(container.innerHTML).toContain("M 120,0 L 120,0 L 110,0");
     expect(container.innerHTML).toContain("line x1=\"0\" y1=\"-50\" x2=\"120\"");
@@ -82,7 +127,7 @@ describe("<MotorPositionPlot />", () => {
       { timestamp: 1000000, locationData: location1 },
       { timestamp: 1010000, locationData: location2 },
     ]));
-    const { container } = render(<MotorPositionPlot {...fakeProps()} />);
+    const { container } = render(<MotorPositionPlot />);
     expect(container.innerHTML).not.toContain("M 120,-12.5 L 120,-12.5 L 110,0");
     expect(container.innerHTML).toContain("M 120,0 L 120,0 L 110,0");
   });
@@ -108,6 +153,27 @@ describe("updateMotorHistoryArray()", () => {
     expect(result).toEqual(expected);
     expect(JSON.parse("" + sessionStorage.getItem(MotorPositionHistory.array)))
       .toEqual(expected);
+  });
+
+  it("keeps up to 200 samples within two minutes of the latest position", () => {
+    const locationData = fakeLocationData();
+    const store = (times: number[]) => sessionStorage.setItem(
+      MotorPositionHistory.array,
+      JSON.stringify(times.map(timestamp => ({ timestamp, locationData }))));
+    store([899999, 900000]);
+    expect(updateMotorHistoryArray(locationData).map(x => x.timestamp))
+      .toEqual([900000, 1020000]);
+    store(range(1000000, 1000200));
+    const entries = updateMotorHistoryArray(locationData);
+    expect(entries).toHaveLength(200);
+    expect(entries[0].timestamp).toEqual(1000001);
+    expect(entries[199].timestamp).toEqual(1020000);
+  });
+
+  it("waits for a valid motor position", () => {
+    const locationData = fakeLocationData();
+    locationData.position.x = undefined;
+    expect(updateMotorHistoryArray(locationData)).toEqual([]);
   });
 
   it("doesn't add duplicate data to array", () => {

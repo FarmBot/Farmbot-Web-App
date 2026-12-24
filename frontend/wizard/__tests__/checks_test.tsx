@@ -1068,6 +1068,26 @@ describe("<SlotDropdownRows />", () => {
     expect(container.textContent).toContain("Slot 1");
   });
 
+  it("offers only tools available across all slots", async () => {
+    const p = fakeProps();
+    const assigned = fakeTool();
+    assigned.body.id = 1;
+    assigned.body.name = "Seeder";
+    const available = fakeTool();
+    available.body.id = 2;
+    available.body.name = "Soil Sensor";
+    const other = fakeToolSlot();
+    other.body.tool_id = assigned.body.id;
+    const first = fakeToolSlot();
+    first.body.id = 1;
+    other.body.id = 2;
+    p.resources = buildResourceIndex([first, other, assigned, available]).index;
+    const view = render(<SlotDropdownRows {...p} />);
+    fireEvent.click(view.getByText("None"));
+    expect(await view.findByText("Soil Sensor")).toBeInTheDocument();
+    expect(view.queryByText("Seeder")).not.toBeInTheDocument();
+  });
+
   it("handles missing slots", () => {
     const p = fakeProps();
     p.indexValues = [0, 1];

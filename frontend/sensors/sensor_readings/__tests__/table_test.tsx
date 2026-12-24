@@ -1,24 +1,13 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react";
+import { act, render, fireEvent } from "@testing-library/react";
+import { range } from "lodash";
 import { SensorReadingsTable } from "../table";
 import { SensorReadingsTableProps } from "../interfaces";
 import {
   fakeSensorReading, fakeSensor,
 } from "../../../__test_support__/fake_state/resources";
 import { fakeTimeSettings } from "../../../__test_support__/fake_time_settings";
-import { destroy } from "../../../api/crud";
-import * as crud from "../../../api/crud";
-
-let destroySpy: jest.SpyInstance;
-
-beforeEach(() => {
-  destroySpy = jest.spyOn(crud, "destroy")
-    .mockImplementation(jest.fn());
-});
-
-afterEach(() => {
-  destroySpy.mockRestore();
-});
+import * as readings from "../../../api/delete_readings";
 
 describe("<SensorReadingsTable />", () => {
   const fakeProps = (sr = fakeSensorReading()): SensorReadingsTableProps => ({
@@ -79,14 +68,62 @@ describe("<SensorReadingsTable />", () => {
     expect(p.hover).toHaveBeenCalledWith(undefined);
   });
 
-  it("selects row", () => {
-    const sr = fakeSensorReading();
-    const p = fakeProps(sr);
-    p.hovered = sr.uuid;
-    const { container } = render(<SensorReadingsTable {...p} />);
-    const rows = container.querySelectorAll("tr");
-    const row = rows.item(rows.length - 1);
-    expect(row.classList.contains("selected")).toEqual(true);
+  it("moves the selection between readings and clears it on leave", () => {
+    const a = fakeSensorReading();
+    const b = fakeSensorReading();
+    const p = fakeProps();
+    p.readingsForPeriod = period => period == "current" ? [a, b] : [];
+    const { container, rerender } =
+      render(<SensorReadingsTable {...p} hovered={a.uuid} />);
+    const rows = container.querySelectorAll(".table-row");
+    const selected = () => Array.from(rows, row => row.matches(".selected"));
+    expect(selected()).toEqual([false, true]);
+    rerender(<SensorReadingsTable {...p} hovered={b.uuid} />);
+    expect(selected()).toEqual([true, false]);
+    rerender(<SensorReadingsTable {...p} />);
+    expect(selected()).toEqual([false, false]);
+  });
+
+  it("sizes offscreen pages from the first page and loads them on scroll", () => {
+    const original = window.IntersectionObserver;
+    let reveal: () => void;
+    let resize: () => void;
+    const disconnect = jest.fn();
+    window.IntersectionObserver = jest.fn(callback => {
+      reveal = () => callback([{ isIntersecting: true }]);
+      return { observe: jest.fn(), disconnect };
+    }) as unknown as typeof IntersectionObserver;
+    const sizeObserver = jest.spyOn(globalThis, "ResizeObserver")
+      .mockImplementation(callback => ({
+        observe: () => {
+          resize = () => callback([
+            { contentRect: { height: 900 } } as ResizeObserverEntry,
+          ], {} as ResizeObserver);
+        },
+        unobserve: jest.fn(),
+        disconnect,
+      }));
+    try {
+      const p = fakeProps();
+      const current = range(26).map(() => fakeSensorReading());
+      p.readingsForPeriod = period =>
+        period == "current" ? current : [fakeSensorReading()];
+      const { container, unmount } = render(<SensorReadingsTable {...p} />);
+      const table = container.querySelector(".sensor-history-table-contents");
+      expect(table).toHaveAttribute("aria-rowcount", "27");
+      expect(table?.querySelectorAll(".table-row")).toHaveLength(25);
+      act(() => resize());
+      expect(table?.getAttribute("style")).toContain("--reading-height: 36px");
+      act(() => reveal());
+      expect(table?.querySelectorAll(".table-row")).toHaveLength(27);
+      expect(table?.querySelector(".previous")).toHaveAttribute(
+        "aria-rowindex", "27");
+      unmount();
+      expect(disconnect).toHaveBeenCalledTimes(2);
+    } finally {
+      window.IntersectionObserver = original;
+      sizeObserver.mockRestore();
+    }
   });
 
   it("deletes reading", () => {
@@ -97,7 +134,9 @@ describe("<SensorReadingsTable />", () => {
     const rows = container.querySelectorAll("tr");
     const row = rows.item(rows.length - 1);
     expect(row.classList.contains("selected")).toEqual(true);
+    const remove = jest.spyOn(readings, "deleteReadings");
     fireEvent.click(container.querySelector(".fa-trash") as Element);
-    expect(destroy).toHaveBeenCalledWith(sr.uuid);
+    expect(remove).toHaveBeenCalledWith([sr]);
+    remove.mockRestore();
   });
 });

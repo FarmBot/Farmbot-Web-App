@@ -1329,3 +1329,127 @@
         job("Retracting sensor", 90)
         move{z = approach.z, speed = 50}
         job("Complete", 100)
+
+:STRESS_TEST: # ===================================
+  :args:
+    :locals:
+      :kind: scope_declaration
+      :args: {}
+      :body:
+      - :kind: variable_declaration
+        :args:
+          :label: Water (mL)
+          :data_value:
+            :kind: numeric
+            :args:
+              :number: 50
+  :color: orange
+  :name: Stress test
+  :description: |
+    Demo only. Run on a freshly seeded garden to test motion, tool changes,
+    seeding, watering, sensors, the rotary tool, and the camera. Adds photos,
+    weeds, a soil height point, and a moisture reading. When the garden is full,
+    camera points last until reload. Ends with a simulated E-STOP. Unlock to repeat.
+  :body:
+  - :kind: lua
+    :args:
+      :lua: |
+        if type(is_demo) ~= "function" or not is_demo() then return end
+        if read_status("informational_settings", "locked") then return end
+
+        local job = "Stress test"
+        local function stage(percent, status)
+            set_job(job, {percent = percent, status = status})
+        end
+
+        local plants = sort(get_plants(), "nn")
+        local plant = plants[1]
+        if not plant or not plant.water_curve_id then
+            toast("Plant a crop with a water curve.", "error")
+            return
+        end
+
+        local group_id = ALL_PLANTS_ID
+        local home = json.decode('{"x":0,"y":0,"z":0}')
+        print(utc(), local_time(), inspect({current_year(), current_month(), current_day(),
+            current_hour(), current_minute(), current_second()}))
+        debug(inspect({
+            firmware = firmware_version(), os = fbos_version(), size = garden_size(),
+            safe_height = get_fbos_config("safe_height"), position = get_xyz(),
+            last_job = get_job_progress(job), scale = fwe("coord_scale"),
+            plants = #get_group(group_id), ids = #group(group_id),
+            weeds = #get_weeds(), points = #get_generic_points()
+        }))
+
+        emergency_unlock()
+        stage(0, "Homing")
+        on(7)
+        if get_mounted_tool() then dismount_tool() end
+        find_home("all")
+        find_axis_length("z")
+        if not check_position(home, 1) then error("Homing failed") end
+        print("Home", inspect(get_position()))
+
+        stage(10, "Seeding")
+        mount_tool("Seeder")
+        local cell = get_seed_tray_cell(get_slot_for_tool{name = "Seed Tray"}, "A1")
+        move_absolute(cell.x, cell.y, safe_z())
+        move(cell)
+        on(9)
+        wait_ms(300)
+        _move(json.encode(move_body{z = safe_z()}))
+        move_with_tool{name = "Seeder", x = 400, y = 350}
+        move_relative(0, 0, -150)
+        off(9)
+        move{z = safe_z()}
+        dismount_tool()
+
+        stage(30, "Watering")
+        mount_tool("Watering Nozzle")
+        water(plant)
+        move{x = 500, y = 500, offset = {x = 25}, speed = 80, grouping = "xyz"}
+        dispense(variable("Water (mL)"))
+        dismount_tool()
+
+        stage(50, "Reading moisture")
+        mount_tool("Soil Sensor")
+        move_absolute(500, 500, safe_z())
+        move{z = round(soil_height(500, 500)) + 50}
+        read_pin(get_sensor{pin = 59}.pin, "analog")
+        move{z = safe_z()}
+        dismount_tool()
+
+        stage(65, "Rotary tool")
+        mount_tool("Rotary Tool")
+        watch_pin(60, function() off(2) end)
+        on(2)
+        grid{start = coordinate(350, 800, -250), spacing = coordinate(200, 0, 0),
+            grid_points = coordinate(2, 1, 1)}.each(move)
+        off(2)
+        on(3)
+        wait(500)
+        off(3)
+        move{z = safe_z()}
+        dismount_tool()
+
+        stage(80, "Camera and soil")
+        calibrate_camera()
+        local photos = photo_grid()
+        move_absolute(photos.x_grid_start_mm, photos.y_grid_start_mm, photos.z)
+        take_photo()
+        detect_weeds()
+        measure_soil_height()
+        sequence(PHOTO_SEQUENCE_ID, {parent = {kind = "coordinate",
+            args = coordinate(plant.x, plant.y, safe_z())}})
+
+        stage(95, "Returning home")
+        for _, pin in ipairs({10, 12}) do
+            toggle_pin(pin)
+            wait_ms(250)
+            off(pin)
+        end
+        off(7)
+        go_to_home("all")
+        complete_job(job)
+        toast("Test complete. Unlock to repeat.", "success")
+        emergency_lock()
