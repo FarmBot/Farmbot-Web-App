@@ -13,5 +13,11 @@ module Api
         token: raw_json[:id],
       )
     end
+
+    private
+
+    def mutation_log_params
+      {}
+    end
   end
 end

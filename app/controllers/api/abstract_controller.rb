@@ -207,12 +207,16 @@ module Api
           puts format(
             TPL,
             e.to_json,
-            params.to_json,
+            mutation_log_params.to_json,
             self.class.inspect,
           )
         end
         render options.merge(json: e, status: 422)
       end
+    end
+
+    def mutation_log_params
+      request.filtered_parameters
     end
 
     EXPECTED_VER = Gem::Version.new(GlobalConfig.dump["MINIMUM_FBOS_VERSION"])

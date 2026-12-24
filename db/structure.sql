@@ -1143,6 +1143,15 @@ ALTER SEQUENCE public.nodes_id_seq OWNED BY public.nodes.id;
 
 
 --
+-- Name: password_reset_redemptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.password_reset_redemptions (
+    jti character varying NOT NULL
+);
+
+
+--
 -- Name: peripherals; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2747,6 +2756,14 @@ ALTER TABLE ONLY public.nodes
 
 
 --
+-- Name: password_reset_redemptions password_reset_redemptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.password_reset_redemptions
+    ADD CONSTRAINT password_reset_redemptions_pkey PRIMARY KEY (jti);
+
+
+--
 -- Name: peripherals peripherals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3863,6 +3880,7 @@ ALTER TABLE ONLY public.users
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261223172507'),
 ('20261001190657'),
 ('20260820233810'),
 ('20260729150407'),

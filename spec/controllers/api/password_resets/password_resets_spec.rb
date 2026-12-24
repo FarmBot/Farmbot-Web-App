@@ -34,6 +34,68 @@ describe Api::PasswordResetsController do
       expect(json.keys).to include(:user)
     end
 
+    it "rejects a reset token after it has been used" do
+      token = PasswordResetToken.issue_to(user).encoded
+      params = { id: token, password: "first-password", password_confirmation: "first-password" }
+
+      put :update, body: params.to_json, format: :json
+      expect(response.status).to eq(200)
+
+      params.merge!(password: "second-password", password_confirmation: "second-password")
+      simulate_fbos_request("999.9.9")
+      request.headers["Content-Type"] = "application/json"
+      expect(controller).to receive(:puts) do |message|
+        expect(message.include?(PasswordResets::Update::USED_TOKEN)).to be(true)
+        expect(message.include?(params[:password])).to be(false)
+        expect(message.include?(token)).to be(false)
+      end
+
+      put :update, body: params.to_json, format: :json
+
+      expect(response.status).to eq(422)
+      expect(json[:reset]).to eq(PasswordResets::Update::USED_TOKEN)
+      expect(user.reload.valid_password?("first-password")).to be(true)
+    end
+
+    it "allows a retry when the password update fails" do
+      token = PasswordResetToken.issue_to(user).encoded
+      params = { id: token, password: "new-password", password_confirmation: "new-password" }
+      allow(User).to receive(:find_by!).and_call_original
+      allow(User).to receive(:find_by!).with(email: user.email).and_return(user)
+      allow(user).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(user))
+
+      put :update, body: params.to_json, format: :json
+      expect(response.status).to eq(422)
+      expect(user.reload.valid_password?(params[:password])).to be(false)
+
+      allow(user).to receive(:update!).and_call_original
+      put :update, body: params.to_json, format: :json
+      expect(response.status).to eq(200)
+      expect(user.reload.valid_password?(params[:password])).to be(true)
+    end
+
+    it "allows only one concurrent redemption" do
+      token = PasswordResetToken.issue_to(user).encoded
+      start = Queue.new
+      attempts = ["first-password", "second-password"].map do |password|
+        Thread.new do
+          start.pop
+          User.connection_pool.with_connection do
+            outcome = PasswordResets::Update.run(
+              token: token, password: password, password_confirmation: password,
+            )
+            [password, outcome.success?]
+          end
+        end
+      end
+      attempts.size.times { start.push(true) }
+
+      results = attempts.map(&:value)
+      expect(results.map(&:last)).to contain_exactly(true, false)
+      winning_password, = results.find(&:last)
+      expect(user.reload.valid_password?(winning_password)).to be(true)
+    end
+
     it "disallows short passwords" do
       params = { password: "xpass",
                 password_confirmation: "xpass",
