@@ -1,5 +1,5 @@
 class ImageSerializer < ApplicationSerializer
-  attributes :device_id, :attachment_processed_at, :attachment_url, :meta
+  attributes :device_id, :attachment_processed_at, :attachment_url, :meta, :attachment_info
 
   def self.collection(images)
     # URL generation only needs the blob, not one Attachment per image.
@@ -11,8 +11,19 @@ class ImageSerializer < ApplicationSerializer
   end
 
   def attachment_url
-    return object.attachment_url unless instance_options.key?(:blob)
+    object.attachment_url(file: blob)
+  end
 
-    object.attachment_url(file: instance_options[:blob])
+  def attachment_info
+    file = blob
+    return unless file
+
+    file.metadata.slice("width", "height").merge(content_type: file.content_type)
+  end
+
+  private
+
+  def blob
+    instance_options.fetch(:blob) { object.attachment.blob }
   end
 end

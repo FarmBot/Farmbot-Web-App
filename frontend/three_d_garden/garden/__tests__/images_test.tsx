@@ -167,8 +167,9 @@ describe("<ImageTexture />", () => {
       const image = fakeImage();
       Object.assign(image.body, {
         id, attachment_url: `/${id}.jpg`, created_at: `2025-01-0${id}`,
+        attachment_info: { width: 640, height: 480, content_type: "image/jpeg" },
       });
-      image.body.meta.y = id * 1000;
+      image.body.meta.y = id == 2 ? 1000 : 0;
       return image;
     });
     const ap = fakeAddPlantProps();
@@ -179,11 +180,15 @@ describe("<ImageTexture />", () => {
       }} />;
   };
 
-  it("prioritizes new photos across layers", async () => {
+  it("prioritizes new photos across layers and loads revealed photos", async () => {
     const layer = stack();
-    render(layer([], 3));
+    const { rerender } = render(layer([], 3));
+    await flushPhotos();
+    expect(loader.mock.calls).toEqual([["/3.jpg"], ["/2.jpg"]]);
+    rerender(layer([3]));
     await flushPhotos();
     expect(loader.mock.calls).toEqual([["/3.jpg"], ["/2.jpg"], ["/1.jpg"]]);
+    expect(screen.getAllByText("image")).toHaveLength(2);
   });
 
   it("reveals focused photos when the selection changes", async () => {
@@ -200,6 +205,17 @@ describe("<ImageTexture />", () => {
     rerender(layer([image.body.id || 0]));
     await flushPhotos();
     expect(screen.getByText("image")).toBeInTheDocument();
+  });
+
+  it("shows the layer below a failed download", async () => {
+    const layer = stack();
+    loader.mockRejectedValueOnce(new Error("missing"));
+    const warn = jest.spyOn(console, "error").mockImplementation(jest.fn());
+    render(layer());
+    await flushPhotos();
+    warn.mockRestore();
+    expect(loader.mock.calls).toEqual([["/3.jpg"], ["/2.jpg"], ["/1.jpg"]]);
+    expect(screen.getAllByText("image")).toHaveLength(2);
   });
 
   it("reuses sampled levels across filters and frees deleted photos", async () => {

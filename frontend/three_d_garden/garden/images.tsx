@@ -19,10 +19,13 @@ import {
   filterImages, TaggedImagePlus,
 } from "../../farm_designer/map/layers/images/image_layer";
 import { PhotoQueue } from "../../farm_designer/map/layers/images/photo_queue";
+import {
+  CIRCLE_MASK_SIZE, visibleImages,
+} from "../../farm_designer/map/layers/images/visible_images";
 import { AddPlantProps } from "../bed";
 import { BooleanSetting, StringSetting } from "../../session_keys";
 import {
-  cropAmount, imageSizeCheck, isRotated, largeCrop,
+  cropAmount, imageSizeCheck, isRotated, largeCrop, sizeChanged,
 } from "../../farm_designer/map/layers/images/map_image";
 import { forceOnline } from "../../devices/must_be_online";
 import { MoistureSurface } from "./moisture_texture";
@@ -309,10 +312,26 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const getConfigValue = addPlantProps?.getConfigValue;
   const visible = !!getConfigValue?.(BooleanSetting.show_images);
   const calibrationZ = props.env?.["CAMERA_CALIBRATION_camera_z"];
+  const [failed, setFailed] = React.useState<ReadonlySet<string>>(() => new Set());
+  const [queue] = React.useState(() => new PhotoQueue(setFailed));
+  const { cropImages, imgRotation, imgCenterX, imgCenterY, imgScale, imgOrigin,
+    lightsDebug, mirrorX, mirrorY } = props.config;
   const { imageArray, lastImageArray } = React.useMemo(() =>
-    perfMeasure("imageTextureSetupMs", () => splitFilteredImages(filterImages({
-      visible, designer, images, getConfigValue, calibrationZ,
-    }))), [visible, designer, images, getConfigValue, calibrationZ]);
+    perfMeasure("imageTextureSetupMs", () => {
+      const filtered = filterImages({
+        visible, designer, images, getConfigValue, calibrationZ,
+      });
+      if (lightsDebug) { return splitFilteredImages(filtered); }
+      const photos = visibleImages(filtered, {
+        centerX: imgCenterX, centerY: imgCenterY, imageScale: imgScale,
+        imageRotation: imgRotation, crop: cropImages,
+        turn: Math.abs(extraRotation({ imgOrigin })) == 90,
+        mirrored: mirrorX != mirrorY,
+      }, failed);
+      return splitFilteredImages(photos);
+    }), [visible, designer, images, getConfigValue, calibrationZ, failed,
+    cropImages, imgRotation, imgCenterX, imgCenterY, imgScale, imgOrigin,
+    lightsDebug, mirrorX, mirrorY]);
   // Remounting a formerly highlighted photo must preserve its stacking order.
   const [requests] = React.useState<PhotoRequests>(() => new Map());
   // Count from the oldest photo so a new capture leaves existing meshes
@@ -326,8 +345,6 @@ const ImageTextureBase = (props: ImageTextureProps) => {
   const { config, xOffset, yOffset, z } = props;
   const placement = { config, xOffset, yOffset, z };
   const mirrorTextureProps = getMirrorTextureProps(props.config);
-  const { cropImages, imgRotation, imgCenterX, imgCenterY } = props.config;
-  const [queue] = React.useState(() => new PhotoQueue());
   // Rebuild cached maps only when the sampled levels or cropping change.
   return <SoilTexture
     queue={queue}
@@ -477,7 +494,6 @@ export const getImageClippingPlanes = (
     ]
     : undefined;
 
-const CIRCLE_MASK_SIZE = 64;
 const IMAGE_HIGHLIGHT_BORDER_WIDTH = 10;
 
 export const createCircleCropMask = () => {
@@ -574,6 +590,9 @@ const usePhoto = ({ image, config }: ImageWrapperProps) => {
         if (!active) { return; }
         const result = maps.get(url) ?? preparePhoto(gl, texture,
           usesDemoSoilTexture(image) ? 0 : mip, config, image.highlighted);
+        const source = texture.image as HTMLImageElement;
+        layer.queue.report(image, !!result?.matchesCamera &&
+          !sizeChanged(image, source));
         if (result) {
           maps.set(url, result);
           refresh();
@@ -582,6 +601,7 @@ const usePhoto = ({ image, config }: ImageWrapperProps) => {
       }).catch(reason => {
         if (requests.get(url) === request) { requests.delete(url); }
         if (active) {
+          layer.queue.report(image, false);
           setError(reason instanceof Error
             ? reason
             : new Error("Photo load failed"));

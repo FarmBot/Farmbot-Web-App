@@ -75,8 +75,10 @@ class Image < ApplicationRecord
   def set_attachment_by_url(url)
     io = URI.parse(url).open
     fname = "image_#{self.id}"
-    params = { io: io, filename: fname }
-    attachment.attach(**params)
+    # Read the header while the upload is local. Map clients can then
+    # determine a photo's footprint without downloading it.
+    width, height = FastImage.size(io)
+    attachment.attach(io: io, filename: fname, metadata: { width: width, height: height })
     self.attachment_processed_at = Time.now
     self
   end

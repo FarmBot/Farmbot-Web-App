@@ -4,8 +4,11 @@ import {
   CameraCalibrationData, DesignerState, ThreeDDesignerState,
 } from "../../../interfaces";
 import { TaggedImage } from "farmbot";
-import { cameraZCheck, MapImage } from "./map_image";
+import {
+  cameraZCheck, MapImage, parseCalibrationData,
+} from "./map_image";
 import { PhotoQueue } from "./photo_queue";
+import { visibleImages } from "./visible_images";
 import { some } from "lodash";
 import { equals } from "../../../../util";
 import { BooleanSetting, StringSetting } from "../../../../session_keys";
@@ -71,14 +74,17 @@ export interface ImageLayerProps {
   designer: DesignerState;
 }
 
-export class ImageLayer extends React.Component<ImageLayerProps> {
+export class ImageLayer extends React.Component<ImageLayerProps, {
+  failed: ReadonlySet<string>;
+}> {
+  state = { failed: new Set<string>() };
+  private queue = new PhotoQueue(failed => this.setState({ failed }));
 
-  private queue = new PhotoQueue();
-
-  shouldComponentUpdate(nextProps: ImageLayerProps) {
+  shouldComponentUpdate(nextProps: ImageLayerProps, nextState: typeof this.state) {
     const configsChanged = some(IMAGE_LAYER_CONFIG_KEYS.map(key =>
       this.props.getConfigValue(key) != nextProps.getConfigValue(key)));
-    return !equals(this.props, nextProps) || configsChanged;
+    return this.state.failed !== nextState.failed ||
+      !equals(this.props, nextProps) || configsChanged;
   }
 
   render() {
@@ -92,9 +98,18 @@ export class ImageLayer extends React.Component<ImageLayerProps> {
       visible, designer, images, getConfigValue,
       calibrationZ: cameraCalibrationData.calibrationZ,
     });
+    const calibration = parseCalibrationData(cameraCalibrationData);
+    // A 3D highlight can override Z, while the SVG image must match the camera.
+    const drawable = filtered.filter(img => !img.highlighted ||
+      cameraZCheck(img.body.meta.z, cameraCalibrationData.calibrationZ));
+    const photos = visibleImages(drawable, {
+      ...calibration,
+      mirrored: ["TOP_LEFT", "BOTTOM_RIGHT"].includes(calibration.imageOrigin),
+      crop: cropImages, svgSwap: mapTransformProps.xySwap,
+    }, this.state.failed, designer.hoveredMapImage);
     return <g id="image-layer"
       clipPath={clipImageLayer ? "url(#map-grid-clip-path)" : undefined}>
-      {filtered.map(img =>
+      {photos.map(img =>
         <MapImage
           image={img}
           key={`${img.uuid}:${img.body.attachment_url}`}

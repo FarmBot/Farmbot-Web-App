@@ -39,6 +39,11 @@ describe Image do
     image.save!
     expect(image.attachment.attached?).to be true
     expect(image.attachment_processed_at).to be_truthy
+    expect(image.attachment.download).to eq(image_data.b)
+    expect(ImageSerializer.new(image.reload).attributes[:attachment_info])
+      .to include("width" => 930, "height" => 616, content_type: "image/jpeg")
+    expect(ImageSerializer.collection([image]).first[:attachment_info])
+      .to eq(ImageSerializer.new(image).attributes[:attachment_info])
   end
 
   it "generates legacy URLs for images generated via (deprecated) PaperClip" do

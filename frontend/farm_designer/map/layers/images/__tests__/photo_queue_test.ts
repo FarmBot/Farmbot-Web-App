@@ -3,7 +3,7 @@ import { PhotoQueue } from "../photo_queue";
 
 describe("PhotoQueue", () => {
   it("orders by time, breaks ties by id and skips canceled photos", async () => {
-    const queue = new PhotoQueue();
+    const queue = new PhotoQueue(jest.fn());
     const started: number[] = [];
     const add = (id: number, created_at: string) => {
       const image = fakeImage();
