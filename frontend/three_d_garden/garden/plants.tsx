@@ -239,13 +239,13 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
       mirrorY,
     ]);
   const get3DPosition = React.useMemo(() =>
-    get3DPositionFunc(positionConfig as Config), [positionConfig]);
+    get3DPositionFunc(positionConfig), [positionConfig]);
   // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
   const boundsCenter = React.useMemo(getBoundsCenter(config), []);
   // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
   const halfSize = React.useMemo(getHalfSize(config), []);
   const zBase = React.useMemo(() =>
-    zZeroFunc(positionConfig as Config), [positionConfig]);
+    zZeroFunc(positionConfig), [positionConfig]);
   const staticInstances = React.useMemo<StaticPlantSpreadInstance[]>(() =>
     plants.map(plant => {
       const position = get3DPosition({ x: plant.x, y: plant.y });

@@ -26,7 +26,7 @@ const electronicsBoxPosition = (container: HTMLElement) => {
   if (!element) {
     throw new Error("electronics-box group missing");
   }
-  const propsKey = Object.keys(element as ReactPropsElement)
+  const propsKey = Object.keys(element)
     .find(key => key.startsWith("__reactProps"));
   const props = propsKey
     ? (element as ReactPropsElement)[propsKey]
