@@ -99,6 +99,17 @@ describe("<FilterSearch />", () => {
     expect(container.textContent).not.toContain("Planned");
   });
 
+  it("updates the selected label when the value stays the same", () => {
+    const p = fakeProps();
+    p.selectedItem = fakeItem({ label: "Morning watering", value: "1" });
+    const { container, rerender } = render(<FilterSearch {...p} />);
+    expect(container.textContent).toContain("Morning watering");
+    rerender(<FilterSearch {...p}
+      selectedItem={{ ...p.selectedItem, label: "Evening watering" }} />);
+    expect(container.textContent).toContain("Evening watering");
+    expect(container.textContent).not.toContain("Morning watering");
+  });
+
   it("keeps a picked item while selectedItem is unchanged", () => {
     const p = fakeProps();
     const instance = createInstance(p);
