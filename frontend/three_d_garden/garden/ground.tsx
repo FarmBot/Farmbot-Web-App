@@ -1,4 +1,5 @@
 import React from "react";
+import { useFont, useTexture } from "@react-three/drei";
 import { Config } from "../config";
 import { Mesh, MeshPhongMaterial } from "../components";
 import { ASSETS, BigDistance } from "../constants";
@@ -155,6 +156,21 @@ const getGroundProperties = (groundTexture: string) => {
         lowDetailColor: "darkgreen",
       };
   }
+};
+
+// Request scene materials before garden photos can fill the browser queue.
+export const usePreloadGarden = (
+  { lowDetail, groundTexture, bot, clouds }: Config, enabled = true,
+) => {
+  React.useLayoutEffect(() => {
+    if (!enabled || lowDetail) { return; }
+    useTexture.preload(getGroundProperties(groundTexture).texture);
+    useTexture.preload(ASSETS.textures.wood);
+    useTexture.preload(ASSETS.textures.soil + "?=soilT");
+    if (bot) { useTexture.preload(ASSETS.textures.aluminum); }
+    if (bot || clouds) { useTexture.preload(ASSETS.textures.cloud); }
+    useFont.preload(ASSETS.fonts.cabinBold);
+  }, [enabled, lowDetail, groundTexture, bot, clouds]);
 };
 
 interface TexturedGroundMaterialProps {

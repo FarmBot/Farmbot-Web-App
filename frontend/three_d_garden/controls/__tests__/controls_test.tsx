@@ -5,7 +5,7 @@ import * as springCore from "@react-spring/core";
 import { Mesh, Ray, Vector3 } from "three";
 import {
   axisConstraint,
-  ControlArrow,
+  ControlArrow, ControlLabel,
   ControlCursorProvider,
   ControlHandle,
   ControlPillButton,
@@ -20,6 +20,9 @@ import {
   actRenderer, createRenderer, unmountRenderer,
 } from "../../../__test_support__/test_renderer";
 import { ControlPointerEvent } from "../types";
+import * as drei from "@react-three/drei";
+import * as components from "../../components";
+import { ASSETS } from "../../constants";
 import { Cone, Cylinder } from "@react-three/drei";
 import {
   MeshBasicMaterial, MeshPhongMaterial,
@@ -39,6 +42,49 @@ const pointerEvent = (
     releasePointerCapture: jest.fn(),
   },
 }) as unknown as ControlPointerEvent;
+
+describe("<ControlLabel />", () => {
+  it("spaces signed coordinates and releases their glyphs on unmount", () => {
+    const font = drei.useFont(ASSETS.fonts.cabinBold);
+    const getFont = jest.spyOn(drei, "useFont").mockReturnValue(font);
+    const meshes = jest.spyOn(components, "Mesh");
+    const label = (n: number | string) =>
+      <ControlLabel fontSize={28} enabled={false}>{n}</ControlLabel>;
+    const { rerender, unmount } = render(label(-22));
+    const [minus, first, second] = meshes.mock.calls.map(([mesh]) => mesh);
+    expect(minus.position).toEqual([0, 0, 0]);
+    expect(first.position).toEqual([
+      font.data.glyphs["-"].ha * 28 / font.data.resolution, 0, 0,
+    ]);
+    expect(first.geometry).toBe(second.geometry);
+    expect(first.raycast).toBe(noControlRaycast);
+    const dispose = jest.spyOn(first.geometry!, "dispose");
+    meshes.mockClear();
+    rerender(label("23mm"));
+    expect(meshes.mock.calls).toHaveLength(4);
+    expect(meshes.mock.calls[2][0].geometry)
+      .toBe(meshes.mock.calls[3][0].geometry);
+    expect(meshes.mock.calls[0][0].geometry).toBe(first.geometry);
+    meshes.mockClear();
+    rerender(label("X 2mm"));
+    expect(meshes.mock.calls).toHaveLength(4);
+    const { glyphs, resolution } = font.data;
+    expect(meshes.mock.calls[1][0].position).toEqual([
+      glyphs.X.ha * 28 / resolution + glyphs[" "].ha * 28 / resolution, 0, 0,
+    ]);
+    expect(meshes.mock.calls[1][0].geometry).toBe(first.geometry);
+    meshes.mockClear();
+    rerender(label("-22°"));
+    expect(meshes.mock.calls).toHaveLength(4);
+    expect(meshes.mock.calls[1][0].geometry).toBe(first.geometry);
+    expect(meshes.mock.calls[2][0].geometry).toBe(first.geometry);
+    expect(dispose).not.toHaveBeenCalled();
+    unmount();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    meshes.mockRestore();
+    getFont.mockRestore();
+  });
+});
 
 describe("<ControlHandle />", () => {
   beforeEach(() => {
@@ -430,7 +476,10 @@ describe("3D control visuals", () => {
         labelRenderOrder={1002} />,
     );
     expect(wrapper.root.findAllByType(Cone)).toHaveLength(2);
-    expect(wrapper.root.findAllByType(Cylinder)).toHaveLength(1);
+    expect(wrapper.root.findByType(Cylinder).props.scale)
+      .toEqual([10, 40, 10]);
+    wrapper.root.findAllByType(Cone).forEach(cone =>
+      expect(cone.props.scale).toEqual([10, 30, 10]));
     expect(wrapper.root.findAllByType(MeshPhongMaterial).length)
       .toBeGreaterThan(0);
     const label = wrapper.root.findByProps({ name: "arrow-label" });
@@ -484,13 +533,15 @@ describe("3D control visuals", () => {
       node.props.name == "on-top"
       && node.props.renderOrder == 1001)[0]
       .props.renderOrder).toEqual(1001);
-    const onTopLabel = onTop.root.findAll(node =>
-      node.props.name == "on-top-label"
-      && node.props.depthTest == false
-      && node.props.renderOrder == 1001)[0];
-    expect(onTopLabel.props.depthTest).toEqual(false);
-    expect(onTopLabel.props.depthWrite).toEqual(false);
+    const onTopLabel = onTop.root.findByType(drei.Center);
+    expect(onTopLabel.props.name).toEqual("on-top-label");
     expect(onTopLabel.props.renderOrder).toEqual(1001);
+    const glyphs = onTopLabel.findAllByType(MeshBasicMaterial);
+    expect(glyphs).toHaveLength(5);
+    glyphs.forEach(glyph => {
+      expect(glyph.props.depthTest).toBe(false);
+      expect(glyph.props.depthWrite).toBe(false);
+    });
     expect(onTop.root.findAll(node =>
       node.props.color == "blue" &&
       node.props.depthTest == false &&

@@ -3,8 +3,9 @@ import { TaggedImage } from "farmbot";
 import { CameraCalibrationData, BotOriginQuadrant } from "../../../interfaces";
 import { MapTransformProps } from "../../interfaces";
 import { transformXY } from "../../util";
-import { isNumber, round, last } from "lodash";
+import { isNumber, round, last, noop } from "lodash";
 import { equals } from "../../../../util";
+import type { PhotoQueue } from "./photo_queue";
 import { Color } from "../../../../ui";
 
 const PRECISION = 3; // Number of decimals for image placement coordinates
@@ -51,14 +52,20 @@ export const imageSizeCheck =
           && Math.abs(size.width / 2 - calibrationCenter.y) < 5));
   };
 
-/* Get the size of the image at the URL. */
-const getImageSize = (
-  url: string,
-  onLoad: (img: HTMLImageElement) => () => void,
-): void => {
-  const imageData = new Image();
-  imageData.src = url;
-  imageData.onload = onLoad(imageData);
+interface AttachmentInfo {
+  width?: number;
+  height?: number;
+  content_type: string;
+}
+
+export const attachmentInfo = (image: TaggedImage) =>
+  (image.body as { attachment_info?: AttachmentInfo }).attachment_info;
+
+export const sizeChanged = (image: TaggedImage,
+  { width, height }: Pick<HTMLImageElement, "width" | "height">) => {
+  const info = attachmentInfo(image);
+  return !!(info?.width && info.height
+    && (width != info.width || height != info.height));
 };
 
 /* Flip (mirror) image based on orientation of camera. */
@@ -204,6 +211,7 @@ export interface MapImageProps {
   cropImage: boolean;
   mapTransformProps: MapTransformProps;
   callback?: (img: HTMLImageElement) => void;
+  queue?: PhotoQueue;
   disableTranslation?: boolean;
 }
 
@@ -221,6 +229,39 @@ interface MapImageState {
  */
 export class MapImage extends React.Component<MapImageProps, MapImageState> {
   state: MapImageState = { imageWidth: 0, imageHeight: 0 };
+  private cancelLoad = noop;
+
+  componentDidMount() { this.load(); }
+
+  componentDidUpdate(prev: MapImageProps) {
+    if (prev.image.body.attachment_url != this.props.image.body.attachment_url) {
+      this.cancelLoad();
+      this.load();
+    } else if (this.state.imageWidth && !equals(prev.cameraCalibrationData.center,
+      this.props.cameraCalibrationData.center)) {
+      this.report(this.state.imageWidth, this.state.imageHeight);
+    }
+  }
+
+  componentWillUnmount() { this.cancelLoad(); }
+
+  private load() {
+    const { image, queue } = this.props;
+    const url = image.body.attachment_url;
+    if (url.includes("placehold")) { return; }
+    const start = () => {
+      const source = new Image();
+      source.onload = this.imageCallback(source);
+      source.onerror = () => queue?.report(image, false);
+      this.cancelLoad = () => { source.onload = source.onerror = noop; };
+      source.src = url;
+    };
+    if (queue) {
+      this.cancelLoad = queue.add(image, start);
+    } else {
+      start();
+    }
+  }
 
   shouldComponentUpdate(nextProps: MapImageProps, nextState: MapImageState) {
     const propsChanged = !equals(this.props, nextProps);
@@ -230,9 +271,18 @@ export class MapImage extends React.Component<MapImageProps, MapImageState> {
 
   imageCallback = (img: HTMLImageElement) => () => {
     const { width, height } = img;
+    this.cancelLoad = noop;
     this.setState({ imageWidth: width, imageHeight: height });
     this.props.callback?.(img);
+    this.report(width, height);
   };
+
+  private report(width: number, height: number) {
+    const { image, cameraCalibrationData, queue } = this.props;
+    const size = { width, height };
+    queue?.report(image, !sizeChanged(image, size) &&
+      imageSizeCheck(size, cameraCalibrationData.center));
+  }
 
   render() {
     const { imageWidth, imageHeight } = this.state;
@@ -247,8 +297,6 @@ export class MapImage extends React.Component<MapImageProps, MapImageState> {
 
     if (!image.body.attachment_url.includes("placehold")) {
       const imageUrl = image.body.attachment_url;
-      getImageSize(imageUrl, this.imageCallback);
-
       /* Verify camera calibration data is valid for the image. */
       if (cameraZCheck(z, calibrationZ)
         && imageSizeCheck({ width: imageWidth, height: imageHeight }, center)) {
@@ -350,6 +398,11 @@ const verifyData = (props: VerifyDataProps): VerifiedData | undefined => {
   }
 };
 
+export const mapImageSize = (width: number, height: number, scale: number) => ({
+  x: round(width * scale, PRECISION),
+  y: round(height * scale, PRECISION),
+});
+
 export const mapImagePositionData = (props: MapImagePositionDataProps):
   MapImagePositionData | undefined => {
   const { cameraCalibrationData, alreadyRotated, noRotation } = props;
@@ -366,10 +419,7 @@ export const mapImagePositionData = (props: MapImagePositionDataProps):
       x, y, width, height, imageScale, imageOffsetX, imageOffsetY, imageOrigin
     } = verifiedData;
     /* Use pixel to coordinate scale to scale image. */
-    const size = {
-      x: round(width * imageScale, PRECISION),
-      y: round(height * imageScale, PRECISION),
-    };
+    const size = mapImageSize(width, height, imageScale);
     const center = { x: size.x / 2, y: size.y / 2 };
     const tOrigin = {
       x: round(center.x),

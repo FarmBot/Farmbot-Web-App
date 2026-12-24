@@ -1,4 +1,6 @@
 import React from "react";
+import { render } from "@testing-library/react";
+import * as drei from "@react-three/drei";
 import { clone } from "lodash";
 import { Ray, Vector3 } from "three";
 import { INITIAL } from "../config";
@@ -250,8 +252,9 @@ describe("section controls", () => {
     ]);
     centerArrows.map(node => {
       expect(node.props.position).toEqual([0, 0, 0]);
-      expect(node.findByProps({ className: "cylinder" }).props.args)
-        .toEqual([10, 10, 190, 16]);
+      const shaft = node.findByProps({ className: "cylinder" });
+      expect(shaft.props.args).toEqual([0.5, 0.5, 1, 16]);
+      expect(shaft.props.scale).toEqual([20, 190, 20]);
       node.findAll(item => item.type == "div" && !!item.props.color)
         .map(material =>
           expect(material.props.color).toEqual("dodgerblue"));
@@ -419,6 +422,31 @@ describe("section controls", () => {
     unmountRenderer(wrapper);
   });
 
+  it("reuses guide buffers and refreshes dashes for a different span", () => {
+    const p = props();
+    const lines = jest.spyOn(drei, "Line");
+    const { rerender } = render(<SectionControls {...p} />);
+    const guide = (id: string) => lines.mock.calls
+      .find(([line]) => line.name == `section-${id}-line`)![0];
+    const points = guide("follow").points;
+    expect(points).toEqual([[-300, -400, -292.5], [-300, 400, -292.5]]);
+    const center = guide("center").points;
+    expect(center).toEqual([[0, -500, -292.5], [0, 500, -292.5]]);
+    lines.mockClear();
+    rerender(<SectionControls {...p}
+      configPosition={{ ...position, x: 600 }} center={600} />);
+    expect(guide("follow").points).toBe(points);
+    expect(guide("center").points).toBe(center);
+    const planes = getSectionClippingPlanes(p.config, "y", 300, 100);
+    lines.mockClear();
+    rerender(<SectionControls {...p}
+      axis={"y"} center={300} nearPlane={planes[1]} farPlane={planes[0]} />);
+    expect(guide("center").points).toEqual([
+      [-700, 0, -292.5], [700, 0, -292.5],
+    ]);
+    lines.mockRestore();
+  });
+
   it("applies animated opacity to all section controls", () => {
     const controlProps = props();
     controlProps.opacity = 0.4;
@@ -471,7 +499,7 @@ describe("section controls", () => {
       .props.onPointerMove(event(100, 500)));
     expect(wrapper.root.findAllByProps({
       name: "section-center-handle-label",
-    }).length).toBeGreaterThan(0);
+    })[0].props.children).toEqual("X 600mm");
     expect(controlProps.dispatch).toHaveBeenLastCalledWith({
       type: Actions.SET_3D_SECTION_CENTER,
       payload: { x: 600, y: 300 },

@@ -25,12 +25,11 @@ module Regimens
     end
 
     def execute
-      Regimen.auto_sync_debounce do
-        ActiveRecord::Base.transaction do
-          inputs[:regimen_items].map! do |i|
-            RegimenItem.new(i)
-          end
-          wrap_fragment_with(Regimen.create!(inputs.except(:body)))
+      Regimen.transaction do
+        Regimen.auto_sync_debounce do
+          regimen = Regimen.create!(inputs.except(:body, :regimen_items))
+          insert_items!(regimen)
+          wrap_fragment_with(regimen)
         end
       end
     end

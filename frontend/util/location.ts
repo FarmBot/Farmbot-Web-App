@@ -1,7 +1,22 @@
+import { shallowEqual } from "react-redux";
+import type { Everything } from "../interfaces";
 import { AxisState, Xyz } from "farmbot";
 import { BotLocationData } from "../devices/interfaces";
 import { forceOnline } from "../devices/must_be_online";
 import { fullLocationData } from "./util";
+
+export const equalExceptBotProgress = (next: Everything, prev: Everything) =>
+  shallowEqual({ ...next, bot: prev.bot }, prev) &&
+  shallowEqual({
+    ...next.bot,
+    hardware: prev.bot.hardware,
+    demoQueueLength: prev.bot.demoQueueLength,
+  }, prev.bot) &&
+  shallowEqual({
+    ...next.bot.hardware,
+    location_data: prev.bot.hardware.location_data,
+    jobs: prev.bot.hardware.jobs,
+  }, prev.bot.hardware);
 
 type NumberRecord = Record<Xyz, number | undefined>;
 

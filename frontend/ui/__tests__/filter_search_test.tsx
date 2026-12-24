@@ -1,5 +1,8 @@
+import React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { range } from "lodash";
 import {
-  allMatchedItems, FilterSearch, FilterSearchProps,
+  filterItems, FilterSearch, FilterSearchProps,
 } from "../filter_search";
 import { DropDownItem } from "../fb_select";
 import type { ItemRendererProps } from "@blueprintjs/select";
@@ -86,6 +89,37 @@ describe("<FilterSearch />", () => {
     expect(itemListFilter).toHaveBeenLastCalledWith(p.items, "stress");
   });
 
+  it("shows a new selectedItem passed in after mount", () => {
+    const p = fakeProps();
+    p.selectedItem = fakeItem({ label: "Planned", value: "planned" });
+    const { container, rerender } = render(<FilterSearch {...p} />);
+    expect(container.textContent).toContain("Planned");
+    rerender(<FilterSearch {...p}
+      selectedItem={fakeItem({ label: "Planted", value: "planted" })} />);
+    expect(container.textContent).toContain("Planted");
+    expect(container.textContent).not.toContain("Planned");
+  });
+
+  it("updates the selected label when the value stays the same", () => {
+    const p = fakeProps();
+    p.selectedItem = fakeItem({ label: "Morning watering", value: "1" });
+    const { container, rerender } = render(<FilterSearch {...p} />);
+    expect(container.textContent).toContain("Morning watering");
+    rerender(<FilterSearch {...p}
+      selectedItem={{ ...p.selectedItem, label: "Evening watering" }} />);
+    expect(container.textContent).toContain("Evening watering");
+    expect(container.textContent).not.toContain("Morning watering");
+  });
+
+  it("keeps a picked item while selectedItem is unchanged", () => {
+    const p = fakeProps();
+    const instance = createInstance(p);
+    const picked = fakeItem({ label: "picked", value: "picked" });
+    instance["handleValueChange"](picked);
+    instance.componentDidUpdate({ ...p, selectedItem: fakeItem() });
+    expect(instance.state.item).toEqual(picked);
+  });
+
   it("updates the search query", () => {
     const instance = createInstance();
     instance["handleQueryChange"]("mint");
@@ -99,42 +133,100 @@ describe("<FilterSearch />", () => {
     expect(element.props.popoverProps.matchTargetWidth).toBeTruthy();
   });
 
-  it("shows section headings only when a child item matches", () => {
-    const instance = createInstance();
-    const items = [
-      fakeItem({ label: "--- Plants", heading: true, headingId: "Plant" }),
-      fakeItem({ label: "Mint", headingId: "Plant" }),
-    ];
-    const filter = instance["filter"](items);
+  it("selects a matching location from the filtered choices", async () => {
+    const p = fakeProps();
+    const mint = fakeItem({ label: "Mint (110, 230, 0)", value: 1 });
+    const basil = fakeItem({ label: "Basil (20, 50, 0)", value: 2 });
+    const other = fakeItem({ label: "Mint (230, 20, 0)", value: 3 });
+    p.items = [mint, basil, other, p.nullChoice];
+    p.itemListFilter = (items, query) =>
+      query ? items.filter(item => item !== other) : items;
+    render(<FilterSearch {...p} />);
+    fireEvent.click(screen.getByText(p.selectedItem.label));
+    const search = await screen.findByRole("combobox");
+    fireEvent.change(search, { target: { value: "230" } });
+    expect(screen.queryByText(basil.label)).not.toBeInTheDocument();
+    expect(screen.queryByText(other.label)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText(mint.label));
+    expect(p.onChange).toHaveBeenCalledWith(mint);
+  });
 
-    expect(filter("plants", items[0])).toBeTruthy();
-    expect(filter("tools", items[0])).toBeFalsy();
+  const manyOptions = () => {
+    const p = fakeProps();
+    p.items = range(180).map(value => fakeItem({ value, label: `Item ${value}` }));
+    return p;
+  };
+
+  it("searches every page and skips the heading on Enter", async () => {
+    const p = manyOptions();
+    p.items[0] = fakeItem({ heading: true, headingId: "Plant", label: "Plants" });
+    p.items[118].headingId = "Plant";
+    render(<FilterSearch {...p} />);
+    fireEvent.click(screen.getByText(p.selectedItem.label));
+    const search = await screen.findByRole("combobox");
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.getByText("No results.")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Item 118" } });
+    expect(screen.getByText("Plants")).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.keyUp(search, { key: "Enter" });
+    expect(p.onChange).toHaveBeenCalledWith(p.items[118]);
+  });
+
+  it("loads options for scrolling and keyboard wraparound", async () => {
+    const original = window.IntersectionObserver;
+    const notify: IntersectionObserverCallback[] = [];
+    const observer = (callback: IntersectionObserverCallback) => {
+      notify.push(callback);
+      return { observe: jest.fn(), disconnect: jest.fn() };
+    };
+    window.IntersectionObserver =
+      jest.fn(observer) as unknown as typeof IntersectionObserver;
+    try {
+      const p = manyOptions();
+      p.items[75].heading = true;
+      render(<FilterSearch {...p} />);
+      fireEvent.click(screen.getByText(p.selectedItem.label));
+      const search = await screen.findByRole("combobox");
+      expect(screen.queryByText("Item 60")).toBeNull();
+      expect(screen.queryByText("Item 179")).toBeNull();
+      act(() => notify[0]([{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver));
+      expect(screen.getByText("Item 60")).toBeInTheDocument();
+      fireEvent.keyDown(search, { key: "ArrowUp" });
+      expect(screen.queryByText("Item 110")).toBeNull();
+      expect(screen.getByText("Item 179")).toBeInTheDocument();
+      fireEvent.keyDown(search, { key: "Enter" });
+      fireEvent.keyUp(search, { key: "Enter" });
+      expect(p.onChange).toHaveBeenCalledWith(p.items[179]);
+    } finally {
+      window.IntersectionObserver = original;
+    }
   });
 });
 
-describe("allMatchedItems()", () => {
-  it("matches singulars with plural query", () => {
-    expect(allMatchedItems([
-      { label: "--- Plants", value: "", headingId: "Plant", heading: true },
-      { label: "plant", value: "", headingId: "Plant" },
-      { label: "mint", value: "", headingId: "Plant" },
-      { label: "--- Tools", value: "", headingId: "Tool", heading: true },
-      { label: "tool", value: "", headingId: "Tool" },
-      { label: "for plants", value: "", headingId: "Tool" },
-    ], "plants")).toEqual([
-      { label: "plant", value: "", headingId: "Plant" },
-      { label: "mint", value: "", headingId: "Plant" },
-      { label: "for plants", value: "", headingId: "Tool" },
-    ]);
+describe("filterItems()", () => {
+  const plants = { heading: true, headingId: "Plant", label: "Plants", value: "" };
+  const mint = { headingId: "Plant", label: "Mint", value: 1 };
+  const basil = { headingId: "Plant", label: "Basil", value: 2 };
+  const tools = { heading: true, headingId: "Tool", label: "Tools", value: "" };
+  const planter = { headingId: "Tool", label: "Planter", value: 3 };
+  const items = [plants, mint, basil, tools, planter];
+
+  it("matches plural section names and labels in the original order", () => {
+    expect(filterItems("PLANTS", items)).toEqual(items);
   });
 
-  it("handles missing headingId and uppercase", () => {
-    expect(allMatchedItems([
-      { label: "Easy", value: "" },
-      { label: "easy", value: "" },
-    ], "Easy")).toEqual([
-      { label: "Easy", value: "" },
-      { label: "easy", value: "" },
-    ]);
+  it("shows only the headings of matching options", () => {
+    expect(filterItems("mint", items)).toEqual([plants, mint]);
+    expect(filterItems("Tools", items)).toEqual([tools, planter]);
+    expect(filterItems("carrot", items)).toEqual([]);
+  });
+
+  it("includes ungrouped options and excludes empty sections", () => {
+    const none = { label: "None", value: "" };
+    const choices = [none, plants, mint, tools];
+    expect(filterItems("NONE", choices)).toEqual([none]);
+    expect(filterItems("", choices)).toEqual([none, plants, mint]);
   });
 });

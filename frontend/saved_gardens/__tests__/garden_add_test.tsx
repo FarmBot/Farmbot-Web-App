@@ -6,12 +6,15 @@ import { fakeState } from "../../__test_support__/fake_state";
 import {
   buildResourceIndex,
 } from "../../__test_support__/resource_index_builder";
-import { fakeSavedGarden } from "../../__test_support__/fake_state/resources";
+import {
+  fakePlant, fakeSavedGarden,
+} from "../../__test_support__/fake_state/resources";
 
 import * as savedGardenActions from "../actions";
 
 describe("<AddGarden />", () => {
   const fakeProps = (): GardenSnapshotProps => ({
+    savingGrid: false,
     currentSavedGarden: undefined,
     plantTemplates: [],
     dispatch: jest.fn(),
@@ -70,6 +73,16 @@ describe("mapStateToProps()", () => {
   it("returns props", () => {
     const props = mapStateToProps(fakeState());
     expect(props.currentSavedGarden).toEqual(undefined);
+  });
+
+  it("only blocks snapshots while the current garden is saving", () => {
+    const state = fakeState();
+    state.resources.index.savingGrids = { grid: [fakePlant()] };
+    const { container } = render(<AddGarden {...mapStateToProps(state)} />);
+    const [snapshot, add] = container.querySelectorAll(
+      ".add-new-garden-buttons button");
+    expect(snapshot).toBeDisabled();
+    expect(add).toBeEnabled();
   });
 
   it("finds saved garden", () => {

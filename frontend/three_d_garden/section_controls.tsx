@@ -1,9 +1,8 @@
 import React from "react";
-import { Billboard, Line } from "@react-three/drei";
+import { SectionLine } from "./section_line";
 import { Plane, Shape } from "three";
 import { Config, PositionConfig } from "./config";
 import { Group, Mesh, MeshBasicMaterial } from "./components";
-import { Text } from "./elements";
 import {
   get3DPositionFunc, getGardenPositionFunc,
 } from "./helpers";
@@ -19,8 +18,9 @@ import {
   sectionWidthMax, SECTION_WIDTH_MIN, toggleSectionAxis,
 } from "../farm_designer/three_d_section";
 import {
-  ControlArrow, ControlDragEvent, ControlHandle, ControlPillButton,
-  ControlSphere, CONTROL_SIZE_ARROW_WIDTH, noControlRaycast, planeConstraint,
+  ControlArrow, ControlDragEvent, ControlHandle, ControlLabel,
+  ControlPillButton, ControlSphere, CONTROL_SIZE_ARROW_WIDTH, noControlRaycast,
+  planeConstraint,
 } from "./controls";
 import { clickWasDragged } from "./click_event";
 import { t } from "../i18next_wrapper";
@@ -586,10 +586,8 @@ export const SectionControls = (props: SectionControlsProps) => {
   return <Group name={"section-controls"}
     userData={{ [SECTION_CLIPPING_EXEMPT]: true }}>
     <Group name={"section-follow-controls"}>
-      <Line name={"section-follow-line"}
-        points={layout.followLine} color={"white"} lineWidth={2}
-        transparent={true} opacity={props.opacity}
-        raycast={sectionControlNoRaycast} />
+      <SectionLine id={"section-follow-line"}
+        points={layout.followLine} color={"white"} opacity={props.opacity} />
       {SECTION_CONTROL_SIDES.map((side, index) =>
         <SectionPill
           key={side}
@@ -606,11 +604,9 @@ export const SectionControls = (props: SectionControlsProps) => {
           })} />)}
     </Group>
     <Group name={"section-center-controls"}>
-      <Line name={"section-center-line"}
-        points={layout.centerLine} color={"white"} lineWidth={2}
-        dashed={true} dashSize={25} gapSize={25}
-        transparent={true} opacity={props.opacity}
-        raycast={sectionControlNoRaycast} />
+      <SectionLine id={"section-center-line"}
+        dashed={true}
+        points={layout.centerLine} color={"white"} opacity={props.opacity} />
       {SECTION_CONTROL_SIDES.map((side, index) =>
         <SectionCenterControl
           key={side}
@@ -702,35 +698,28 @@ export const SectionControls = (props: SectionControlsProps) => {
             payload: false,
           })} />)}
       {centerDragPosition &&
-        <Billboard follow={true} position={[
-          centerDragPosition[0],
-          centerDragPosition[1],
-          layout.z + SECTION_CONTROL_MARKER_RADIUS * 2,
-        ]}>
-          <Text
-            name={"section-center-handle-label"}
-            fontSize={SECTION_CONTROL_LABEL_SIZE}
-            color={SECTION_CONTROL_COLOR}
-            depthTest={true}
-            renderOrder={SECTION_CONTROL_RENDER_ORDER}
-            rotation={[0, 0, 0]}
-            position={[0, 0, 0]}>
-            {`${axis.toUpperCase()} ${center.toFixed(0)}mm`}
-          </Text>
-        </Billboard>}
+        <ControlLabel
+          name={"section-center-handle-label"}
+          fontSize={SECTION_CONTROL_LABEL_SIZE}
+          color={SECTION_CONTROL_COLOR}
+          depthTest={true}
+          renderOrder={SECTION_CONTROL_RENDER_ORDER}
+          position={[
+            centerDragPosition[0],
+            centerDragPosition[1],
+            layout.z + SECTION_CONTROL_MARKER_RADIUS * 2,
+          ]}>
+          {`${axis.toUpperCase()} ${center.toFixed(0)}mm`}
+        </ControlLabel>}
     </Group>
     <Group name={"section-near-plane-controls"}>
-      <Line name={"section-near-plane-line"}
-        points={layout.nearLine} color={"white"} lineWidth={2}
-        transparent={true} opacity={props.opacity}
-        raycast={sectionControlNoRaycast} />
+      <SectionLine id={"section-near-plane-line"}
+        points={layout.nearLine} color={"white"} opacity={props.opacity} />
       {renderWidthControl(nearWidthControl)}
     </Group>
     <Group name={"section-far-plane-controls"}>
-      <Line name={"section-far-plane-line"}
-        points={layout.farLine} color={"white"} lineWidth={2}
-        transparent={true} opacity={props.opacity}
-        raycast={sectionControlNoRaycast} />
+      <SectionLine id={"section-far-plane-line"}
+        points={layout.farLine} color={"white"} opacity={props.opacity} />
       {renderWidthControl(farWidthControl)}
     </Group>
   </Group>;

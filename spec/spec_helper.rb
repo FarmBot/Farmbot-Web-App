@@ -95,6 +95,8 @@ RSpec.configure do |config|
   config.backtrace_exclusion_patterns = [/gems/]
   config.filter_run_excluding type: :feature unless DO_INTEGRATION
   config.include Helpers
+  # Controller and mutation specs can set the current device outside Rack.
+  config.after { RequestStore.clear! }
   config.infer_spec_type_from_file_location!
   config.order = "random"
 end

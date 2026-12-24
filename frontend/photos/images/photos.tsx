@@ -1,9 +1,7 @@
 import React from "react";
 import moment from "moment";
 import { success, error } from "../../toast/toast";
-import {
-  getIndexOfUuid, getNextIndexes, ImageFlipper, selectNextImage,
-} from "./image_flipper";
+import { getIndexOfUuid, ImageFlipper, selectNextImage } from "./image_flipper";
 import {
   PhotosProps, PhotoButtonsProps, PhotoFooterProps, PhotosComponentState,
   MoveToLocationProps,
@@ -16,7 +14,8 @@ import { t } from "../../i18next_wrapper";
 import { ImageShowMenu, ImageShowMenuTarget } from "./image_show_menu";
 import { setShownMapImages } from "./actions";
 import { TaggedImage } from "farmbot";
-import { MarkedSlider, Popover, Overlay } from "../../ui";
+import { Classes, Slider } from "@blueprintjs/core";
+import { Popover, Overlay } from "../../ui";
 import {
   botPositionLabel,
 } from "../../farm_designer/map/layers/farmbot/bot_position_label";
@@ -114,7 +113,7 @@ export const MoveToLocation = (props: MoveToLocationProps) => {
 
 export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
   state: PhotosComponentState = {
-    crop: true, rotate: true, fullscreen: false,
+    crop: true, rotate: true, fullscreen: false, scrubbing: false,
   };
 
   fullscreenFlipperRef = React.createRef<ImageFlipper>();
@@ -157,7 +156,7 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
       dispatch(destroy(currentImageUuid))
         .then(() => {
           success(t("Image Deleted."));
-          const { nextIndex } = getNextIndexes(images, currentImageUuid, 1);
+          const nextIndex = getIndexOfUuid(images, currentImageUuid) + 1;
           this.props.dispatch(selectNextImage(images, nextIndex));
         })
         .catch(() => error(t("Could not delete image.")));
@@ -176,6 +175,7 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
   ImageFlipper = ({ id }: { id: string }) =>
     <ImageFlipper id={id}
       ref={id == "fullscreen-flipper" ? this.fullscreenFlipperRef : undefined}
+      preload={!this.state.scrubbing}
       autoFocus={true}
       currentImage={this.props.currentImage}
       dispatch={this.props.dispatch}
@@ -199,10 +199,14 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
     return "";
   };
 
-  onSliderChange = (index: number) =>
+  stopScrubbing = () => this.setState({ scrubbing: false });
+
+  onSliderChange = (index: number) => {
+    if (!this.state.scrubbing) { this.setState({ scrubbing: true }); }
     this.props.dispatch(selectNextImage(
       this.props.images,
       this.highestIndex - Math.min(index, this.highestIndex)));
+  };
 
   render() {
     return <div className="photos">
@@ -234,15 +238,26 @@ export class Photos extends React.Component<PhotosProps, PhotosComponentState> {
           canCrop={this.canCrop} />
       </PhotoFooter>
       {this.props.images.length > 1 &&
-        <MarkedSlider
-          min={0}
-          max={this.highestIndex}
-          labelStepSize={Math.max(this.props.images.length, 2) - 1}
-          labelRenderer={this.renderLabel}
-          value={this.getImageIndex(this.props.currentImage)}
-          onChange={this.onSliderChange}
-          items={this.props.images}
-          itemValue={this.getImageIndex} />}
+        <div className={"sliders"}
+          onTouchCancel={this.stopScrubbing}
+          onBlur={this.stopScrubbing}>
+          <div aria-hidden={true}
+            className={`${Classes.SLIDER} ${Classes.SLIDER}-unlabeled data-slider`}>
+            <span className="photo-marks"
+              style={{ backgroundSize: `${100 / this.highestIndex}% 100%` }} />
+          </div>
+          <Slider
+            className={"input-slider"}
+            handleHtmlProps={{ "aria-label": t("Photos") }}
+            min={0}
+            max={this.highestIndex}
+            labelStepSize={this.highestIndex}
+            labelRenderer={this.renderLabel}
+            value={this.getImageIndex(this.props.currentImage)}
+            onChange={this.onSliderChange}
+            onRelease={this.stopScrubbing}
+            showTrackFill={false} />
+        </div>}
     </div>;
   }
 }

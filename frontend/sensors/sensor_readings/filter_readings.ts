@@ -1,8 +1,10 @@
 import { TaggedSensorReading, Xyz } from "farmbot";
 import { SensorReadingsState } from "./interfaces";
 import { every, isNumber } from "lodash";
-import moment from "moment";
 import { XYZ } from "../../devices/constants";
+
+export const readingTime = (reading: TaggedSensorReading) =>
+  Math.floor(Date.parse(reading.body.read_at) / 1000);
 
 /** One day in seconds. */
 const oneDay = 3600 * 24;
@@ -34,7 +36,7 @@ export const filterSensorReadings =
       return sensorReadings
         // Filter by date
         .filter(x => {
-          const readingCreatedAt = moment(x.body.read_at).unix();
+          const readingCreatedAt = readingTime(x);
           return (readingCreatedAt >= begin && readingCreatedAt < end);
         })
         // Filter by sensor pin

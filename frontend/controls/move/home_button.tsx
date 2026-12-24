@@ -3,7 +3,7 @@ import { t } from "../../i18next_wrapper";
 import { HomeButtonProps } from "./interfaces";
 import { findHome, moveToHome } from "../../devices/actions";
 import { lockedClass } from "../locked_class";
-import { Popover } from "../../ui";
+import { MovementMessage } from "./direction_button";
 import { setMovementStateFromPosition } from "../../connectivity/log_handlers";
 import { awayFromHome } from "../../farm_designer/map/layers/logs/logs_layer";
 import {
@@ -56,13 +56,8 @@ export const HomeButton = (props: HomeButtonProps) => {
       <i className={"fa fa-home fa-stack-2x"} />
       <i className={`fa ${icon} fa-stack-1x`} style={style} />
     </div>
-    <Popover
-      isOpen={props.popover == icon && popoverOpen}
-      popoverClassName={"help movement-message"}
-      target={<i />}
-      content={<div className={"help-text-content"}>
-        {t(popoverText)}
-      </div>} />
+    <MovementMessage open={props.popover == icon && popoverOpen}
+      text={popoverText} />
   </button>;
 };
 

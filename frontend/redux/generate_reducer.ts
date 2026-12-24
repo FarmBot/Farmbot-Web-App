@@ -9,7 +9,10 @@ export interface ActionHandler<State, Payload = unknown> {
   (state: State, action: ReduxAction<Payload>): State;
 }
 
-export function generateReducer<State>(initialState: State) {
+export function generateReducer<State>(
+  initialState: State,
+  cloneState: ActionHandler<State> = defensiveClone,
+) {
   /** A function that is passed the state, action and action handler.
    * This is useful if you have custom business logic that needs to exit early
    * or trigger alternative action handlers. Example: Not triggering
@@ -69,7 +72,7 @@ export function generateReducer<State>(initialState: State) {
       // Defensively clone only when this reducer handles the action directly.
       // Child reducers in afterEach can still return updated references.
       const nextState = (hasHandler || currentState === undefined)
-        ? defensiveClone(state)
+        ? cloneState(state, action)
         : state;
       // Run main action handler
       const beforeState = priv.beforeEach(nextState, action, handler);

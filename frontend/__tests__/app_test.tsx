@@ -1,12 +1,5 @@
-let mockSatisfies = true;
-jest.mock("bowser", () => ({
-  getParser: () => ({ satisfies: () => mockSatisfies }),
-}));
-jest.mock("../nav", () => ({
-  NavBar: () => <div>fake NavBar</div>,
-}));
-
 import React from "react";
+import * as nav from "../nav";
 import { RawApp as App, AppProps, mapStateToProps } from "../app";
 import { render, screen } from "@testing-library/react";
 import * as hotkeysModule from "../hotkeys";
@@ -25,6 +18,7 @@ import {
   fakeHelpState,
 } from "../__test_support__/fake_designer_state";
 import { Path } from "../internal_urls";
+import { Actions } from "../constants";
 import { fakeApp } from "../__test_support__/fake_state/app";
 
 const FULLY_LOADED: ResourceName[] = [
@@ -45,8 +39,11 @@ const fakeProps = (): AppProps => ({
 });
 
 let hotKeysSpy: jest.SpyInstance;
+let navSpy: jest.SpyInstance;
 
 beforeEach(() => {
+  navSpy = jest.spyOn(nav, "NavBar")
+    .mockImplementation(() => <div />);
   hotKeysSpy = jest.spyOn(hotkeysModule, "HotKeys")
     .mockImplementation(() => <div />);
 });
@@ -57,6 +54,7 @@ afterEach(() => {
   } catch { /* noop */ }
   jest.useRealTimers();
   hotKeysSpy.mockRestore();
+  navSpy.mockRestore();
 });
 
 describe("<App />: Loading", () => {
@@ -119,16 +117,39 @@ describe("<App />: Loading", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it("checks browser compatibility: ok", () => {
-    mockSatisfies = true;
-    const { container } = render(<App {...fakeProps()} />);
-    expect(container.firstChild).toBeTruthy();
+  describe("CSS :has() support", () => {
+    const original = Object.getOwnPropertyDescriptor(window, "CSS")!;
+    afterEach(() => {
+      Object.defineProperty(window, "CSS", original);
+    });
+
+    it.each([true, false])("checks selector support: %s", supported => {
+      const supports = jest.fn(() => supported);
+      Object.defineProperty(window, "CSS", { value: { supports } });
+      render(<App {...fakeProps()} />);
+      expect(supports).toHaveBeenCalledWith("selector(:has(*))");
+      expect(warning).toHaveBeenCalledTimes(supported ? 0 : 1);
+    });
+
+    it("warns when feature detection is unavailable", () => {
+      Object.defineProperty(window, "CSS", { value: undefined });
+      render(<App {...fakeProps()} />);
+      expect(warning).toHaveBeenCalledWith(
+        expect.stringContaining("Your web browser"));
+    });
   });
 
-  it("checks browser compatibility: no", () => {
-    mockSatisfies = false;
-    render(<App {...fakeProps()} />);
-    expect(warning).toHaveBeenCalled();
+  it("closes the panel once when landing on the map", () => {
+    const p = fakeProps();
+    p.getConfigValue = () => "map";
+    const dispatch = jest.fn();
+    p.dispatch = (action: Function) => action(dispatch);
+    const { rerender } = render(<App {...p} />);
+    rerender(<App {...p} />);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.SET_PANEL_OPEN, payload: false,
+    });
   });
 
   it("navigates to landing page", () => {

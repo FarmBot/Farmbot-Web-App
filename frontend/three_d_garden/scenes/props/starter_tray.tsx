@@ -18,12 +18,7 @@ import {
   PlaneGeometry,
 } from "../../components";
 import { range } from "lodash";
-import {
-  GENERIC_PLANT_ICON,
-  getPlantIconTexture,
-  getPlantIconTextureUrl,
-  type PlantIconAtlas,
-} from "../../garden/plant_icon_atlas";
+import { GENERIC_PLANT_ICON } from "../../garden/plant_icon_atlas";
 
 const cellSize = 50;
 const seedlingSize = 40;
@@ -37,7 +32,6 @@ interface StarterTrayDimensions {
 
 export interface StarterTraysProps {
   positions: [number, number, number][];
-  plantIconAtlas?: PlantIconAtlas;
   dimensions: StarterTrayDimensions;
 }
 
@@ -66,7 +60,6 @@ export const starterTraysPropsEqual = (
   next: StarterTraysProps,
 ) =>
   samePositions(prev.positions, next.positions) &&
-  prev.plantIconAtlas === next.plantIconAtlas &&
   sameDimensions(prev.dimensions, next.dimensions);
 
 const tileCells = (dimensions: StarterTrayDimensions) => {
@@ -90,14 +83,7 @@ const EnabledStarterTrays = (props: StarterTraysProps) => {
   const trayRef = React.useRef<InstancedMeshType>(null);
   // eslint-disable-next-line no-null/no-null
   const seedlingRef = React.useRef<InstancedMeshType>(null);
-  const plantTextureUrl = getPlantIconTextureUrl(
-    GENERIC_PLANT_ICON, props.plantIconAtlas);
-  const basePlantTexture = useTexture(plantTextureUrl);
-  const plantTexture = React.useMemo(() =>
-    getPlantIconTexture(basePlantTexture, GENERIC_PLANT_ICON,
-      props.plantIconAtlas), [
-    basePlantTexture, props.plantIconAtlas,
-  ]);
+  const plantTexture = useTexture(GENERIC_PLANT_ICON);
   const matrix = React.useMemo(() => new Matrix4(), []);
   const position = React.useMemo(() => new Vector3(), []);
   const scaleVector = React.useMemo(() => new Vector3(), []);
@@ -212,7 +198,6 @@ export const StarterTrays = React.memo(
 );
 
 export interface StarterTrayProps {
-  plantIconAtlas?: PlantIconAtlas;
   size: [number, number, number];
 }
 
@@ -235,7 +220,6 @@ export const StarterTray = (props: StarterTrayProps) => {
     <Group position={[0, 0, -centerOffset]}>
       <StarterTrays
         positions={[[0, 0, 0]]}
-        plantIconAtlas={props.plantIconAtlas}
         dimensions={dimensions} />
     </Group>
   </Group>;

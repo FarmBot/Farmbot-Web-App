@@ -1,8 +1,11 @@
 import React from "react";
+import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { render } from "@testing-library/react";
 import {
-  Grid, gridLineOffsets, gridLinePositions, gridPropsEqual, GridProps,
+  Grid, GridLines, gridLineOffsets, gridLinePositions, gridPropsEqual, GridProps,
 } from "../grid";
+import * as components from "../../components";
+import { noControlRaycast } from "../../controls";
 import { INITIAL, PRESETS } from "../../config";
 import { clone } from "lodash";
 import {
@@ -27,6 +30,39 @@ describe("gridLinePositions()", () => {
     const positions = gridLinePositions(config, () => 0);
     expect(positions.outerPositions.length).toEqual(2400);
     expect(positions.innerPositions.length).toEqual(600);
+  });
+});
+
+describe("<GridLines />", () => {
+  it("moves a non-interactive line without replacing its geometry", () => {
+    const primitive = jest.spyOn(components, "Primitive");
+    const positions = [0, 0, 0, 600, 0, 0];
+    const line = (y: number, points = positions) => <GridLines
+      name={"crosshair"}
+      raycast={noControlRaycast}
+      positions={points}
+      position={[0, y, 6]}
+      color={"white"}
+      opacity={0.75}
+      linewidth={1.5} />;
+    const { rerender, unmount } = render(line(100));
+    const first = primitive.mock.calls[0][0].object as LineSegments2;
+    rerender(line(200));
+    const moved = primitive.mock.calls[1][0];
+    expect(moved.position).toEqual([0, 200, 6]);
+    expect(moved.raycast).toBe(noControlRaycast);
+    expect(moved.object).toBe(first);
+    expect(first.geometry.dispose).not.toHaveBeenCalled();
+    expect(first.material.dispose).not.toHaveBeenCalled();
+    rerender(line(200, [0, 0, 0, 1200, 0, 0]));
+    const resized = primitive.mock.calls[2][0].object as LineSegments2;
+    expect(resized.material).toBe(first.material);
+    expect(first.geometry.dispose).toHaveBeenCalledTimes(1);
+    expect(first.material.dispose).not.toHaveBeenCalled();
+    unmount();
+    expect(resized.geometry.dispose).toHaveBeenCalledTimes(1);
+    expect(first.material.dispose).toHaveBeenCalledTimes(1);
+    primitive.mockRestore();
   });
 });
 

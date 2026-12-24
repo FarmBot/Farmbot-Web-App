@@ -207,7 +207,7 @@ const BoundsComponent = (props: BoundsProps) => {
         pillYOffset={120}
         onClick={() => props.onSelectObject?.({ kind: "soilHeight", id: 0 })} />
     </Highlight>}
-    <Group visible={props.config.zDimension}>
+    {props.config.zDimension &&
       <DistanceIndicator
         start={{
           x: threeSpace(0, bedLengthOuter),
@@ -218,9 +218,8 @@ const BoundsComponent = (props: BoundsProps) => {
           x: threeSpace(0, bedLengthOuter),
           y: threeSpace(bedWidthOuter, bedWidthOuter),
           z: zero.z - z + zAxisLength,
-        }} />
-    </Group>
-    <Group visible={props.config.distanceIndicator == "beamLength"}>
+        }} />}
+    {props.config.distanceIndicator == "beamLength" &&
       <DistanceIndicator
         start={{
           x: get3DPosition({ x: x + 100,
@@ -235,9 +234,8 @@ const BoundsComponent = (props: BoundsProps) => {
           y: get3DPosition({ x: x + 100,
             y: bedWidthOuter / 2 + beamLength / 2 - bedYOffset }).y,
           z: columnLength + 200,
-        }} />
-    </Group>
-    <Group visible={props.config.distanceIndicator == "columnLength"}>
+        }} />}
+    {props.config.distanceIndicator == "columnLength" &&
       <DistanceIndicator
         start={{
           x: get3DPosition({ x: x + 100,
@@ -252,9 +250,8 @@ const BoundsComponent = (props: BoundsProps) => {
           y: get3DPosition({ x: x + 100,
             y: bedWidthOuter + 200 - bedYOffset }).y,
           z: 30 + columnLength,
-        }} />
-    </Group>
-    <Group visible={props.config.distanceIndicator == "zAxisLength"}>
+        }} />}
+    {props.config.distanceIndicator == "zAxisLength" &&
       <DistanceIndicator
         start={{
           x: get3DPosition({ x: x + 100, y }).x,
@@ -265,8 +262,7 @@ const BoundsComponent = (props: BoundsProps) => {
           x: get3DPosition({ x: x + 100, y }).x,
           y: get3DPosition({ x: x + 100, y }).y,
           z: zero.z - zDir * z + zAxisLength,
-        }} />
-    </Group>
+        }} />}
   </Group>;
 };
 

@@ -1,9 +1,10 @@
 import React from "react";
-import { render } from "@testing-library/react";
-import { useTexture } from "@react-three/drei";
+import { render, renderHook } from "@testing-library/react";
+import { useFont, useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 import {
   Ground, groundPropsEqual, GroundProps, GroundTexturePreloader,
-  GROUND_TEXTURE_URLS,
+  GROUND_TEXTURE_URLS, usePreloadGarden,
 } from "../ground";
 import { INITIAL } from "../../config";
 import { clone } from "lodash";
@@ -15,11 +16,49 @@ import {
 import { SECTION_CLIPPING_EXEMPT } from "../../section";
 import { DoubleSide } from "three";
 
+describe("usePreloadGarden", () => {
+  it("requests the materials used by the bot and clouds", () => {
+    const preload = useTexture.preload as jest.Mock;
+    preload.mockClear();
+    const { rerender } = renderHook(
+      props => usePreloadGarden({ ...INITIAL, ...props }),
+      { initialProps: { bot: false, clouds: false } });
+    expect(preload).not.toHaveBeenCalledWith(ASSETS.textures.aluminum);
+    expect(preload).not.toHaveBeenCalledWith(ASSETS.textures.cloud);
+    rerender({ bot: false, clouds: true });
+    expect(preload).toHaveBeenCalledWith(ASSETS.textures.cloud);
+    preload.mockClear();
+    rerender({ bot: true, clouds: false });
+    expect(preload).toHaveBeenCalledWith(ASSETS.textures.aluminum);
+    expect(preload).toHaveBeenCalledWith(ASSETS.textures.cloud);
+  });
+
+  it("loads the selected ground, bed materials and font for a 3D view", () => {
+    (useFont.preload as jest.Mock).mockClear();
+    (useTexture.preload as jest.Mock).mockClear();
+    const config = { ...INITIAL, groundTexture: "bricks" };
+    const { rerender } = renderHook(
+      ({ enabled, lowDetail }) =>
+        usePreloadGarden({ ...config, lowDetail }, enabled),
+      { initialProps: { enabled: false, lowDetail: false } });
+    rerender({ enabled: true, lowDetail: true });
+    expect(useFont.preload).not.toHaveBeenCalled();
+    expect(useTexture.preload).not.toHaveBeenCalled();
+
+    rerender({ enabled: true, lowDetail: false });
+    expect(useFont.preload).toHaveBeenCalledWith(ASSETS.fonts.cabinBold);
+    expect(useTexture.preload).toHaveBeenCalledWith(ASSETS.textures.bricks);
+    expect(useTexture.preload).toHaveBeenCalledWith(ASSETS.textures.wood);
+    expect(useTexture.preload).toHaveBeenCalledWith(
+      ASSETS.textures.soil + "?=soilT");
+  });
+});
+
 describe("<Ground />", () => {
   const mountedWrappers: ReturnType<typeof createRenderer>[] = [];
 
   beforeEach(() => {
-    (useTexture as unknown as jest.Mock).mockClear();
+    (useLoader as unknown as jest.Mock).mockClear();
   });
 
   afterEach(() => {
@@ -120,7 +159,7 @@ describe("<Ground />", () => {
 
     expect(material.props.color).toEqual("darkgreen");
     expect(material.props.side).toEqual(DoubleSide);
-    expect(useTexture).not.toHaveBeenCalled();
+    expect(useLoader).not.toHaveBeenCalled();
   });
 
   it("compares ground-relevant config fields", () => {
@@ -157,15 +196,15 @@ describe("<Ground />", () => {
       const p = fakeProps();
       p.config.groundTexture = groundTexture;
       render(<Ground {...p} />);
-      const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-        .map(([url]) => url);
+      const loadedTextures = (useLoader as unknown as jest.Mock).mock.calls
+        .map(([, url]) => url);
       expect(loadedTextures).toContain(expectedTexture);
     });
 
   it("preloads all selectable ground textures", () => {
     render(<GroundTexturePreloader config={fakeProps().config} />);
-    const loadedTextures = (useTexture as unknown as jest.Mock).mock.calls
-      .map(([url]) => url);
+    const loadedTextures = (useLoader as unknown as jest.Mock).mock.calls
+      .map(([, url]) => url);
     expect(loadedTextures).toEqual(GROUND_TEXTURE_URLS);
     expect(new Set(GROUND_TEXTURE_URLS).size).toEqual(8);
   });

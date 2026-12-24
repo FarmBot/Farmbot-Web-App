@@ -81,11 +81,14 @@ describe("<HomeButton />", () => {
 
   it("is busy", () => {
     const p = fakeProps();
+    p.popover = "fa-arrow-right";
     p.arduinoBusy = true;
     const { container } = render(<HomeButton {...p} />);
     const button = container.querySelector("button");
     button && fireEvent.click(button);
     expect(deviceActions.moveToHome).not.toHaveBeenCalled();
+    expect(document.querySelector(".movement-message"))
+      .toHaveTextContent("FarmBot is busy");
   });
 
   it("is offline", () => {

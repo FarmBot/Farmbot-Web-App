@@ -152,9 +152,14 @@ class DashboardController < ApplicationController
   end
 
   def load_js_assets
-    # Every DashboardController has a JS SBundle.
-    @js_assets ||=
-      [JS_OUTPUTS.fetch(action_name)].map { |x| x + CACHE_BUST_STRING }
+    asset = JS_OUTPUTS.fetch(action_name)
+    version = CACHE_BUST_STRING
+    # Local rebuilds can reuse the same release revision.
+    if Rails.env.development?
+      file = Rails.public_path.join(asset.delete_prefix("/"))
+      version += "&mtime=#{file.mtime.to_f}" if file.file?
+    end
+    @js_assets = [asset + version]
   end
 
   def set_global_config

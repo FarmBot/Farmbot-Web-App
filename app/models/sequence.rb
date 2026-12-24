@@ -20,8 +20,8 @@ class Sequence < ApplicationRecord
   has_one :sequence_usage_report
   has_many :farm_events, as: :executable
   has_many :regimen_items
-  has_many :primary_nodes, dependent: :destroy
-  has_many :edge_nodes, dependent: :destroy
+  has_many :primary_nodes, dependent: :delete_all
+  has_many :edge_nodes, dependent: :delete_all
   has_one :sequence_publication, foreign_key: :author_sequence_id
   belongs_to :sequence_version, optional: true
 
@@ -33,22 +33,15 @@ class Sequence < ApplicationRecord
 
   # http://stackoverflow.com/a/5127684/1064917
   before_validation :set_defaults
-  around_destroy :delete_nodes_too
 
   def set_defaults
     self.color ||= "gray"
   end
 
-  def delete_nodes_too
-    Sequence.transaction do
-      PrimaryNode.transaction do
-        EdgeNode.transaction do
-          PrimaryNode.where(sequence_id: self.id).destroy_all
-          EdgeNode.where(sequence_id: self.id).destroy_all
-          yield
-        end
-      end
-    end
+  # Nodes are internal to the sequence. Only the full sequence is synced.
+  def clear_nodes
+    edge_nodes.delete_all
+    primary_nodes.delete_all
   end
 
   def self.if_still_using(pin)
@@ -67,12 +60,6 @@ class Sequence < ApplicationRecord
     destroyed?
   end
 
-  # Eagerly load edge_node, primary_node and usage_report. This is a big deal
-  # for performance when serializing sequences.
-  def self.with_usage_reports
-    self.includes(:sequence_usage_report, :edge_nodes, :primary_nodes)
-  end
-
   # THIS IS AN OVERRIDE - Special serialization required for auto sync.
   # When a sequence is created, we save it to the database to create a primary
   # key, then we iterate over `EdgeNode` and `PrimaryNode`s, assigning that
@@ -82,6 +69,12 @@ class Sequence < ApplicationRecord
   # "linked" with sequence nodes before it can be broadcasted.
   def body_as_json
     return destroyed? ? nil : Sequences::Show.run!(sequence: self)
+  end
+
+  def sync_and_serialize
+    payload = body_as_json
+    broadcast! { payload }
+    payload
   end
 
   def fancy_name

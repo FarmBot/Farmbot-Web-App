@@ -34,7 +34,7 @@ const mockRotaryRef = () => {
 };
 
 import { fireEvent, render } from "@testing-library/react";
-import { useGLTF, useTexture } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import { INITIAL, INITIAL_POSITION } from "../../../config";
 import { ASSETS, LIB_DIR } from "../../../constants";
 import * as components from "../../../components";
@@ -213,6 +213,31 @@ describe("<Tools />", () => {
   it("renders promo tools", () => {
     const { container } = render(<Tools {...fakeProps()} />);
     expect(container).toContainHTML("toolbay5");
+  });
+
+  it("moves a tool past another without reattaching their models", () => {
+    const p = fakeProps();
+    p.toolSlots = savedToolSlots(["seeder", "weeder"]);
+    p.mountedToolId = 1;
+    const { container, rerender } = render(<Tools {...p} />);
+    const slots = () => container.querySelectorAll("[name='slot']");
+    const [seeder, weeder] = Array.from(slots());
+    const seederMesh = seeder.querySelector("[name='seeder']");
+    const weederMesh = weeder.querySelector("[name='weeder']");
+    expect(seederMesh).toBeTruthy();
+    expect(weederMesh).toBeTruthy();
+    const position = seeder.getAttribute("position");
+    const moved = savedToolSlots(["seeder", "weeder"]);
+    moved[0].toolSlot.body.y = 200;
+    rerender(<Tools {...p} toolSlots={moved} />);
+    expect(slots()).toHaveLength(2);
+    expect(slots()[0]).toBe(seeder);
+    expect(slots()[1]).toBe(weeder);
+    expect(seeder.querySelector("[name='seeder']")).toBe(seederMesh);
+    expect(weeder.querySelector("[name='weeder']")).toBe(weederMesh);
+    expect(seeder.getAttribute("position")).not.toEqual(position);
+    rerender(<Tools {...p} toolSlots={moved.slice(1)} />);
+    expect(slots()[0]).toBe(weeder);
   });
 
   it("hides offset markers by default and updates the debug toggle", () => {
@@ -502,7 +527,8 @@ describe("<Tools />", () => {
       expect(block.closest("[name=bay]")?.getAttribute("rotation"))
         .toEqual([0, 0, rotation * Math.PI / 2].join(","));
       expect(block.closest("[name=opacity-filter]")).toBeNull();
-      expect(useTexture).toHaveBeenCalledWith(ASSETS.textures.wood);
+      expect(threeFiber.useLoader)
+        .toHaveBeenCalledWith(THREE.TextureLoader, ASSETS.textures.wood);
     });
 
   it("matches the bed wood brightness and updates it with the bed", () => {
@@ -1140,17 +1166,16 @@ describe("<Tools />", () => {
     })).toBeFalsy();
   });
 
-  it("doesn't render watering animations when water not flowing", () => {
+  it("keeps the dry nozzle ready without sampling the soil", () => {
     const p = fakeProps();
     p.config.waterFlow = false;
-    const tool = fakeTool();
-    tool.body.name = "watering nozzle";
-    tool.body.type = "watering_nozzle";
     p.toolSlots = [];
     p.mountedToolId = 1;
     p.mountedToolType = "watering_nozzle";
     render(<Tools {...p} />);
-    expect(wateringAnimationsSpy).not.toHaveBeenCalled();
+    expect(wateringAnimationsSpy).toHaveBeenCalledTimes(1);
+    expect(wateringAnimationsSpy.mock.calls[0][0].waterFlow).toBe(false);
+    expect(p.getZ).not.toHaveBeenCalled();
   });
 
   it("keeps the fallback when a UTM nozzle is stored in the toolbay", () => {

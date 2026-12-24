@@ -1,6 +1,8 @@
 import { API } from "../api";
-import { ResourceName } from "farmbot";
-import { fakePlant } from "../../__test_support__/fake_state/resources";
+import { ResourceName, SpecialStatus } from "farmbot";
+import {
+  fakePlant, fakePlantTemplate,
+} from "../../__test_support__/fake_state/resources";
 import { Actions } from "../../constants";
 
 const loadCrud = (): Partial<typeof import("../crud")> => {
@@ -15,6 +17,25 @@ const loadCrud = (): Partial<typeof import("../crud")> => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+it("settles every save before reporting a batch failure", async () => {
+  const items = [fakePlantTemplate(), fakePlantTemplate()];
+  items.forEach(item => item.specialStatus = SpecialStatus.DIRTY);
+  const failure = new Error("failed");
+  const onError = jest.fn();
+  const onSuccess = jest.fn();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const dispatch = jest.fn().mockRejectedValueOnce(failure)
+    .mockReturnValueOnce(pending);
+  const result = loadCrud().saveAll!(items, onSuccess, onError)(dispatch);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(onError).not.toHaveBeenCalled();
+  finish();
+  await result;
+  expect(onError).toHaveBeenCalledWith(failure);
+  expect(onSuccess).not.toHaveBeenCalled();
 });
 
 describe("urlFor()", () => {

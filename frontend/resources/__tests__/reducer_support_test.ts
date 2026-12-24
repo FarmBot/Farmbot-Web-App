@@ -1,11 +1,37 @@
-import { beforeEach, reindexFolders } from "../reducer_support";
+import { beforeEach, indexUpsert, reindexFolders } from "../reducer_support";
+import { selectAllPointGroups } from "../selectors";
 import { ReduxAction } from "../../redux/interfaces";
 import { Actions } from "../../constants";
 import {
-  fakeFolder, fakeWebAppConfig,
+  fakeFolder, fakeLog, fakePlant, fakePointGroup, fakeWebAppConfig,
 } from "../../__test_support__/fake_state/resources";
 import { buildResourceIndex } from "../../__test_support__/resource_index_builder";
 import { cloneDeep } from "lodash";
+
+describe("indexUpsert()", () => {
+  it("updates membership in every group after a point edit", () => {
+    const west = fakePointGroup();
+    west.body.criteria.number_lt = { x: 500 };
+    const east = fakePointGroup();
+    east.body.criteria.number_gt = { x: 500 };
+    const plant = fakePlant();
+    plant.body.x = 10;
+    const { index } = buildResourceIndex([plant, west, east]);
+    const counts = () =>
+      selectAllPointGroups(index).map(g => g.body.member_count);
+    expect(counts()).toEqual([1, 0]);
+    plant.body.x = 900;
+    indexUpsert(index, [plant], "ongoing");
+    expect(counts()).toEqual([0, 1]);
+  });
+
+  it("replaces the log collection on an initial load", () => {
+    const { index } = buildResourceIndex([fakeLog()]);
+    const log = fakeLog();
+    indexUpsert(index, [log], "initial");
+    expect(Object.keys(index.byKind.Log)).toEqual([log.uuid]);
+  });
+});
 
 describe("beforeEach()", () => {
   const emptyHandler = <T>(s: T, _a: ReduxAction<unknown>): T => s;
@@ -42,6 +68,7 @@ describe("beforeEach()", () => {
     const entryList: [Actions, boolean][] = [
       [Actions.SAVE_RESOURCE_START, true],
       [Actions.REFRESH_RESOURCE_OK, true],
+      [Actions.GRID_PREVIEW, false],
       [Actions.BATCH_INIT, false],
       [Actions.INIT_RESOURCE, false],
       [Actions.OVERWRITE_RESOURCE, false],

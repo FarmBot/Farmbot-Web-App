@@ -7,7 +7,7 @@ module FarmEvents
     module ClassMethods; end
 
     def has_body?
-      !!body
+      body.present?
     end
 
     def create_fragment_for(owner)
@@ -42,7 +42,10 @@ module FarmEvents
     end
 
     def destroy_fragment
-      owner.fragment.destroy! if owner.fragment
+      return unless owner.fragment
+
+      owner.fragment.destroy!
+      owner.reset_fragment
     end
 
     def replace_fragment

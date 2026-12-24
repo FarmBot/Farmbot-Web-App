@@ -62,11 +62,6 @@ interface SceneObjectFormField {
   label?: string;
   field: SceneObjectNumberField;
   originField?: SceneObjectOriginField;
-  update?: (
-    values: SceneObjectFormValues,
-    value: number,
-    onValueChange: SceneObjectFormFieldsProps["onValueChange"],
-  ) => void;
 }
 
 const centerFields = (): SceneObjectFormField[] => [
@@ -89,11 +84,6 @@ const rotationFields = (): SceneObjectFormField[] => [
 const combinedSizeField: SceneObjectFormField = {
   id: "size",
   field: "x_size",
-  update: (_values, value, onValueChange) => {
-    onValueChange("x_size", value);
-    onValueChange("y_size", value);
-    onValueChange("z_size", value);
-  },
 };
 
 const fieldRows = () => [
@@ -136,15 +126,9 @@ const SceneObjectFieldInput = (props: SceneObjectFieldInputProps) => {
     max={100000}
     onFocus={() => onFocusChange?.(field.id)}
     onBlur={() => onFocusChange?.(undefined)}
-    onCommit={e => {
-      const inputValue = e.currentTarget.value;
-      const nextValue = field.update
-        ? parseFloat(inputValue) || 0
-        : parseInt(inputValue) || 0;
-      field.update
-        ? field.update(values, nextValue, onValueChange)
-        : onValueChange(field.field, nextValue);
-    }} />;
+    onCommit={e =>
+      onValueChange(field.field,
+        Math.trunc(Number(e.currentTarget.value)) || 0)} />;
   return <div className={"grid half-gap"}
     key={field.id}>
     {field.label &&
@@ -263,14 +247,8 @@ export const SceneObjectFormFields = (props: SceneObjectFormFieldsProps) => {
                   type={"checkbox"}
                   disabled={preservedAxes.length > 0}
                   checked={showUnifiedSize}
-                  onChange={e => {
-                    const checked = e.currentTarget.checked;
-                    props.onUnifiedSizeChange?.(checked);
-                    if (checked) {
-                      onValueChange("y_size", values.x_size);
-                      onValueChange("z_size", values.x_size);
-                    }
-                  }} />
+                  onChange={e => props.onUnifiedSizeChange?.(
+                    e.currentTarget.checked)} />
                 <span>{t("Cube")}</span>
               </label>}
             </div>}

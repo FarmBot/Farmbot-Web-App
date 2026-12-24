@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { range } from "lodash";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import {
   RawSelectPlants as SelectPlants, SelectPlantsProps, mapStateToProps,
   getFilteredPoints, GetFilteredPointsProps, validPointTypes, SelectModeLink,
-  pointGroupSubset,
+  pointGroupSubset, selectionStateEqual,
   uncategorizedGroupSubset,
   SelectModeLinkProps,
 } from "../select_plants";
@@ -15,7 +16,7 @@ import {
   fakePointGroup,
 } from "../../__test_support__/fake_state/resources";
 import { Actions, Content } from "../../constants";
-import * as crud from "../../api/crud";
+import * as deletes from "../../api/delete_points";
 import * as pointGroupActions from "../../point_groups/actions";
 import { fakeState } from "../../__test_support__/fake_state";
 import { error } from "../../toast/toast";
@@ -69,15 +70,16 @@ afterEach(() => {
 
 describe("<SelectPlants />", () => {
   let createGroupSpy: jest.SpyInstance;
-  let destroySpy: jest.SpyInstance;
+  const remove = jest.fn();
+  let deleteSelected: jest.SpyInstance;
   let savePointsSpy: jest.SpyInstance;
   let unselectPlantSpy: jest.SpyInstance;
 
   beforeEach(() => {
     createGroupSpy = jest.spyOn(pointGroupActions, "createGroup")
       .mockImplementation(jest.fn());
-    destroySpy = jest.spyOn(crud, "destroy")
-      .mockImplementation(() => Promise.resolve() as never);
+    deleteSelected = jest.spyOn(deletes, "deleteSelectedPoints")
+      .mockReturnValue(remove);
     savePointsSpy = jest.spyOn(plantActions, "savePoints")
       .mockImplementation(jest.fn());
     unselectPlantSpy = jest.spyOn(mapActions, "unselectPlant")
@@ -86,7 +88,7 @@ describe("<SelectPlants />", () => {
 
   afterEach(() => {
     createGroupSpy.mockRestore();
-    destroySpy.mockRestore();
+    deleteSelected.mockRestore();
     savePointsSpy.mockRestore();
     unselectPlantSpy.mockRestore();
   });
@@ -213,12 +215,15 @@ describe("<SelectPlants />", () => {
     });
   });
 
-  it("displays multiple selected plants", () => {
+  it("displays matching plants in selection order", () => {
     const p = fakeProps();
-    p.selected = ["plant.1", "plant.2"];
+    const point = fakePoint();
+    p.allPoints = [point];
+    p.selected = ["plant.2", point.uuid, "missing", "plant.1"];
     render(<SelectPlants {...p} />);
-    expect(screen.getByText("Strawberry")).toBeInTheDocument();
-    expect(screen.getByText("Blueberry")).toBeInTheDocument();
+    expect(screen.getAllByText(/^(Strawberry|Blueberry)$/)
+      .map(row => row.textContent)).toEqual(["Blueberry", "Strawberry"]);
+    expect(screen.queryByText(point.body.name)).not.toBeInTheDocument();
     expect(screen.getByTitle("Delete")).toBeInTheDocument();
   });
 
@@ -227,6 +232,43 @@ describe("<SelectPlants />", () => {
     p.selected = ["plant.1", "plant.2"];
     render(<SelectPlants {...p} />);
     expect(screen.getByText("2 plants selected")).toBeInTheDocument();
+  });
+
+  it("keeps mixed selections in order across inventory pages", () => {
+    const p = fakeProps();
+    const point = fakePoint();
+    point.body.name = "Marker";
+    const mint = fakePlant();
+    mint.body.name = "Mint";
+    p.allPoints = [point];
+    p.plants = range(30).map(i => {
+      const plant = fakePlant();
+      plant.body.name = `Carrot ${i}`;
+      return plant;
+    });
+    p.selected = [...p.plants.map(plant => plant.uuid), point.uuid, mint.uuid];
+    p.plants.push(mint);
+    p.selectionPointType = ["Plant", "GenericPointer"];
+    const original = window.IntersectionObserver;
+    let notify: (entries: Partial<IntersectionObserverEntry>[]) => void;
+    window.IntersectionObserver = jest.fn(callback => {
+      notify = callback;
+      return { observe: jest.fn(), disconnect: jest.fn() };
+    }) as unknown as typeof IntersectionObserver;
+    try {
+      render(<SelectPlants {...p} />);
+      expect(screen.getByText("32 items selected")).toBeInTheDocument();
+      expect(screen.queryByText("Carrot 29")).toBeNull();
+      fireEvent.click(screen.getByTitle("Create group"));
+      expect(createGroupSpy).toHaveBeenCalledWith(expect.objectContaining({
+        pointUuids: p.selected,
+      }));
+      act(() => notify([{ isIntersecting: true }]));
+      expect(screen.getAllByText(/^(Carrot 29|Marker|Mint)$/)
+        .map(row => row.textContent)).toEqual(["Carrot 29", "Marker", "Mint"]);
+    } finally {
+      window.IntersectionObserver = original;
+    }
   });
 
   it("displays selected plant count: none", () => {
@@ -383,33 +425,20 @@ describe("<SelectPlants />", () => {
 
   it("deletes selected plants", () => {
     const p = fakeProps();
-    destroySpy.mockImplementation(() => Promise.resolve() as never);
     p.selected = ["plant.1", "plant.2"];
     render(<SelectPlants {...p} />);
     window.confirm = () => true;
     fireEvent.click(screen.getByTitle("Delete"));
-    expect(crud.destroy).toHaveBeenCalledWith("plant.1", true);
-    expect(crud.destroy).toHaveBeenCalledWith("plant.2", true);
+    expect(deleteSelected).toHaveBeenCalledWith(p.selected);
+    expect(p.dispatch).toHaveBeenCalledWith(remove);
   });
 
   it("does not delete if selection is empty", () => {
     const p = fakeProps();
-    destroySpy.mockImplementation(() => Promise.resolve() as never);
     p.selected = undefined;
     render(<SelectPlants {...p} />);
     fireEvent.click(screen.getByTitle("Delete"));
-    expect(crud.destroy).not.toHaveBeenCalled();
-  });
-
-  it("errors when deleting selected plants", async () => {
-    const p = fakeProps();
-    destroySpy.mockImplementation(() => Promise.reject() as never);
-    p.selected = ["plant.1", "plant.2"];
-    render(<SelectPlants {...p} />);
-    window.confirm = () => true;
-    fireEvent.click(screen.getByTitle("Delete"));
-    await expect(crud.destroy).toHaveBeenCalledWith("plant.1", true);
-    await expect(crud.destroy).toHaveBeenCalledWith("plant.2", true);
+    expect(deleteSelected).not.toHaveBeenCalled();
   });
 
   it("shows other buttons", () => {
@@ -423,29 +452,67 @@ describe("<SelectPlants />", () => {
     expect(pointGroupActions.createGroup).toHaveBeenCalled();
   });
 
-  it("doesn't create group", () => {
+  it("shows a saved garden template and blocks group creation", () => {
     const p = fakeProps();
     p.gardenOpenId = 1;
+    const template = fakePlantTemplate();
+    p.plants = [template];
+    p.selected = [template.uuid];
     render(<SelectPlants {...p} />);
+    expect(screen.getByText(template.body.name)).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Create group"));
     expect(pointGroupActions.createGroup).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(Content.ERROR_PLANT_TEMPLATE_GROUP);
   });
 
-  it("saves points", () => {
+  it("saves only selected dirty points in selection order", () => {
     const p = fakeProps();
     const point0 = fakePoint();
     point0.specialStatus = SpecialStatus.DIRTY;
     const point1 = fakePoint();
     point1.specialStatus = SpecialStatus.DIRTY;
-    p.selected = [point0.uuid, point1.uuid];
-    p.allPoints = [point0, point1];
+    const saved = fakePoint();
+    saved.specialStatus = SpecialStatus.SAVED;
+    const unselected = fakePoint();
+    unselected.specialStatus = SpecialStatus.DIRTY;
+    p.selected = [point1.uuid, "missing", saved.uuid, point0.uuid];
+    p.allPoints = [point0, saved, unselected, point1];
     render(<SelectPlants {...p} />);
     fireEvent.click(screen.getByTitle("Save"));
     expect(plantActions.savePoints).toHaveBeenCalledWith({
       dispatch: p.dispatch,
-      points: p.allPoints,
+      points: [point1, point0],
     });
+  });
+});
+
+describe("selectionStateEqual()", () => {
+  it("tracks resources and selection inputs independently of bot motion", () => {
+    const state = fakeState();
+    const next = { ...state, bot: fakeState().bot };
+    expect(selectionStateEqual(next, state)).toBeTruthy();
+    expect(selectionStateEqual({ ...next, dispatch: jest.fn() }, state))
+      .toBeFalsy();
+    expect(selectionStateEqual({
+      ...next, resources: buildResourceIndex([fakePlant()]),
+    }, state)).toBeFalsy();
+    const { consumers } = state.resources;
+    const designer = consumers.farm_designer;
+    const withDesigner = (changes: Partial<typeof designer>) => ({
+      ...next,
+      resources: {
+        ...state.resources,
+        consumers: { ...consumers, farm_designer: { ...designer, ...changes } },
+      },
+    });
+    expect(selectionStateEqual(withDesigner({ selectedPoints: ["a"] }), state))
+      .toBeFalsy();
+    expect(selectionStateEqual(withDesigner({ selectionPointType: ["Weed"] }),
+      state)).toBeFalsy();
+    expect(selectionStateEqual(withDesigner({ openedSavedGarden: 1 }), state))
+      .toBeFalsy();
+    expect(selectionStateEqual(withDesigner({ bulkPlantSlug: "beet" }), state))
+      .toBeFalsy();
   });
 });
 

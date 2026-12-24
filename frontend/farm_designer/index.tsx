@@ -1,10 +1,12 @@
 import React from "react";
+import { GardenHidden } from "../three_d_garden/visibility";
 import { connect } from "react-redux";
 import { GardenMap } from "./map/garden_map";
 import {
   FarmDesignerProps, State, BotOriginQuadrant, isBotOriginQuadrant,
 } from "./interfaces";
-import { mapStateToProps } from "./state_to_props";
+import { designerStateEqual, mapStateToProps } from "./state_to_props";
+import { memoizeLast } from "../util/memoize_last";
 import { GardenMapLegend } from "./map/legend/garden_map_legend";
 import { NumericSetting, BooleanSetting } from "../session_keys";
 import { isUndefined, isFinite, isEqual, filter } from "lodash";
@@ -63,8 +65,16 @@ export const getGridSize = (
 
 export const gridOffset: AxisNumberProperty = { x: 50, y: 50 };
 
+const legendConfig = memoizeLast((
+  dispatch: Function, envs: FarmDesignerProps["farmwareEnvs"],
+) => ({
+  get3DConfigValue: get3DConfigValueFunction(envs),
+  set3DConfigValue: findOrCreate3DConfigFunction(dispatch, envs),
+}));
+const imageAgeInfo = memoizeLast(calculateImageAgeInfo);
+
 export class RawFarmDesigner
-  extends React.Component<FarmDesignerProps, Partial<State>> {
+  extends React.Component<FarmDesignerProps & { hidden?: boolean }, Partial<State>> {
 
   private toolScenePreview: ToolScenePreviewBridge = {};
 
@@ -181,13 +191,13 @@ export class RawFarmDesigner
     const padHeightOffset = mapPadding.top - mapPadding.top / zoom_level;
 
     const threeDGarden = !!this.props.getConfigValue(BooleanSetting.three_d_garden);
-    const get3DConfigValue = get3DConfigValueFunction(this.props.farmwareEnvs);
-    const set3DConfigValue = findOrCreate3DConfigFunction(
-      this.props.dispatch, this.props.farmwareEnvs);
 
-    const designer = <div className="farm-designer">
+    const hidden = !!this.props.hidden;
+    if (hidden && !threeDGarden) { return undefined; }
+    const controlsVisible = threeDGarden && !hidden;
+    const designer = <div className="farm-designer" inert={hidden}>
 
-      {threeDGarden &&
+      {controlsVisible &&
         <StargazingControls
           mode={this.props.designer.threeDViewMode}
           fov={this.props.designer.threeDStargazingFov}
@@ -213,15 +223,14 @@ export class RawFarmDesigner
         dispatch={this.props.dispatch}
         timeSettings={this.props.timeSettings}
         getConfigValue={this.props.getConfigValue}
-        get3DConfigValue={get3DConfigValue}
-        set3DConfigValue={set3DConfigValue}
+        {...legendConfig(this.props.dispatch, this.props.farmwareEnvs)}
         allPoints={this.props.allPoints}
         sourceFbosConfig={this.props.sourceFbosConfig}
         firmwareConfig={this.props.botMcuParams}
         botLocationData={this.props.botLocationData}
         botSize={this.props.botSize}
         gardenSize={this.mapTransformProps.gridSize}
-        imageAgeInfo={calculateImageAgeInfo(this.props.latestImages)} />
+        imageAgeInfo={imageAgeInfo(this.props.latestImages)} />
 
       <DesignerNavTabs
         designer={this.props.designer}
@@ -230,7 +239,8 @@ export class RawFarmDesigner
           MapPanelStatus.closed,
           MapPanelStatus.mobileClosed,
         ].includes(getPanelStatus(this.props.designer))} />
-      <div className={`farm-designer-panels ${this.mapPanelClassName}`}>
+      <div className={`farm-designer-panels ${this.mapPanelClassName}`}
+        inert={!this.props.designer.panelOpen}>
         <ErrorBoundary>
           <React.Suspense>
             <Outlet />
@@ -267,16 +277,13 @@ export class RawFarmDesigner
             timeSettings={this.props.timeSettings}
             botOnline={this.props.botOnline}
             arduinoBusy={this.props.arduinoBusy}
-            currentBotLocation={this.props.currentBotLocation}
             movementState={this.props.movementState}
             defaultAxes={this.props.defaultAxes}
             noUTM={this.props.mountedToolInfo.noUTM}
             toolSlots={this.props.toolSlots}
             mountedToolId={this.props.mountedToolInfo.id}
             mountedToolType={this.props.mountedToolInfo.type}
-            botPosition={this.props.botLocationData.position}
             peripheralValues={this.props.peripheralValues}
-            peripherals={this.props.peripherals}
             allPoints={this.props.allPoints}
             groups={this.props.groups}
             images={this.props.latestImages}
@@ -343,7 +350,7 @@ export class RawFarmDesigner
         && (isDesktop() || !this.props.designer.panelOpen) &&
         <SavedGardenHUD dispatch={this.props.dispatch} />}
 
-      {threeDGarden &&
+      {controlsVisible &&
         <ThreeDCameraControls
           designer={this.props.designer}
           dispatch={this.props.dispatch} />}
@@ -368,10 +375,14 @@ export class RawFarmDesigner
       ? this.toolScenePreview
       : undefined;
     return <ToolScenePreviewContext.Provider value={toolPreview}>
-      {designer}
+      <GardenHidden.Provider value={hidden}>
+        {designer}
+      </GardenHidden.Provider>
     </ToolScenePreviewContext.Provider>;
   }
 }
 
-export const FarmDesigner = connect(mapStateToProps)(RawFarmDesigner);
+export const FarmDesigner = connect(
+  mapStateToProps, undefined, undefined, { areStatesEqual: designerStateEqual },
+)(RawFarmDesigner);
 export default FarmDesigner;

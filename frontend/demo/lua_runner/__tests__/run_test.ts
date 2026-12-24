@@ -8,6 +8,7 @@ import {
 } from "../../../__test_support__/fake_state/resources";
 import { store } from "../../../redux/store";
 import * as stubs from "../stubs";
+import * as toast from "../../../toast/toast";
 import { fakeState } from "../../../__test_support__/fake_state";
 
 describe("runLua()", () => {
@@ -26,6 +27,18 @@ describe("runLua()", () => {
 
   afterEach(() => {
     (store as unknown as { getState: Function }).getState = originalGetState;
+  });
+
+  it("plans absolute XYZ moves as axis overwrites with configured routing", () => {
+    const [move] = runLua(0, 'type = "Plant"; move{x = 1.5, y = 0, z = -2}', []);
+    expect(move.type).toEqual("_move");
+    expect(JSON.parse(String(move.args[0]))).toEqual(
+      ["x", "y", "z"].map((axis, i) => ({
+        kind: "axis_overwrite",
+        args: {
+          axis, axis_operand: { kind: "numeric", args: { number: [1.5, 0, -2][i] } },
+        },
+      })));
   });
 
   it.each([undefined, { x: 10, y: 20, z: 0 }])(
@@ -57,6 +70,22 @@ describe("runLua()", () => {
         { type: "read_pin", args: [13, "digital"] },
       ]);
     });
+
+  it("keeps repeated fields in decoded rows independent", () => {
+    const rows = [{ meta: { "苺": "red" } }, { meta: { "苺": "green" } }];
+    const result = executeLua(0, `
+      local rows = json.decode([=[${JSON.stringify(rows)}]=])
+      rows[1].meta["苺"] = "ripe"
+      return rows
+    `, []);
+    expect(result.returnValue).toEqual([{ meta: { "苺": "ripe" } }, rows[1]]);
+  });
+
+  it("decodes deeply nested objects and arrays", () => {
+    let data: unknown = "seed";
+    for (let i = 0; i < 12; i++) { data = { items: [data] }; }
+    expect(evalLua(`json.decode([=[${JSON.stringify(data)}]=])`)).toEqual(data);
+  });
 
   it("captures positional and table move speed percentages", () => {
     expect(runLua(0, `
@@ -191,6 +220,32 @@ describe("Lua return values", () => {
       });
   });
 
+  it("identifies the helper and line in a Lua error", () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(jest.fn());
+    try {
+      executeLua(0, "grid({})", []);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringMatching(/Lua call error: helpers\.lua:\d+:/));
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("binds helpers to each script's own globals and position", () => {
+    const run = (code: string, x: number) =>
+      executeLua(0, code, [], { x, y: 0, z: 0 });
+    expect(run(`wait = function() wait_ms(75) end
+      wait(20)
+      return get_position("x")`, 100)).toEqual({
+      actions: [{ type: "wait_ms", args: [75] }],
+      returnValue: 100,
+    });
+    expect(run('wait(20)\nreturn get_position("x")', 200)).toEqual({
+      actions: [{ type: "wait_ms", args: [20] }],
+      returnValue: 200,
+    });
+  });
+
   it.each([
     ["2 + 3", 5],
     ["return 2 + 3", 5],
@@ -314,6 +369,19 @@ describe("Lua device helpers", () => {
     expect(result.returnValue).toEqual({ x: 15, y: 30, z: 0 });
     expect(store.getState().bot.hardware.location_data.position)
       .toEqual({ x: 10, y: 20, z: 0 });
+  });
+
+  it("reads positions between Lua moves with offsets", () => {
+    const result = executeLua(0, `
+      move{ x = 40, offset = { y = 5 } }
+      local first = get_position()
+      move{ y = 50, offset = { x = 2 } }
+      return {first, get_position()}
+    `, []);
+    expect(result.returnValue).toEqual([
+      { x: 40, y: 25, z: 0 },
+      { x: 42, y: 50, z: 0 },
+    ]);
   });
 
   it("uses the supplied starting position for status table paths", () => {

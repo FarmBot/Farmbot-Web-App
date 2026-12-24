@@ -23,9 +23,19 @@ describe("<Help />", () => {
     text: "tip",
   });
 
-  it("returns help", () => {
+  it("opens a click tip on the first click", () => {
     const { container } = render(<Help {...fakeProps()} />);
+    expect(popoverSpy).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector(".help-icon") as Element);
+    expect(popoverSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultIsOpen: true }), undefined);
     expect(container.textContent).toContain("tip");
+  });
+
+  it("renders externally managed tips on mount", () => {
+    render(<Help {...fakeProps()} isOpen={false} />);
+    expect(popoverSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ isOpen: false }), undefined);
   });
 
   it("opens help on hover when requested", () => {
@@ -42,11 +52,13 @@ describe("<Help />", () => {
     p.enableMarkdown = true;
     p.text = "# title";
     const { container } = render(<Help {...p} />);
+    fireEvent.click(container.querySelector(".help-icon") as Element);
     expect(container.textContent?.toLowerCase()).toContain("title");
   });
 
   it("forwards portal configuration", () => {
-    render(<Help {...fakeProps()} usePortal={false} />);
+    const { getByRole } = render(<Help {...fakeProps()} usePortal={false} />);
+    fireEvent.click(getByRole("tooltip"));
     expect(popoverSpy).toHaveBeenCalledWith(
       expect.objectContaining({ usePortal: false }),
       undefined,

@@ -7,6 +7,7 @@ import {
   fakeWebAppConfig,
   fakeFbosConfig,
   fakeFarmwareEnv,
+  fakePeripheral,
   fakePoint,
   fakeSequence, fakeTool,
   fakeToolSlot,
@@ -35,7 +36,7 @@ import * as lodash from "lodash";
 import { TOAST_OPTIONS } from "../../../toast/constants";
 import * as crud from "../../../api/crud";
 import * as runModule from "../run";
-import { setCurrent } from "../actions";
+import { eStop, setCurrent } from "../actions";
 import { API } from "../../../api";
 
 API.setBaseUrl("");
@@ -104,6 +105,25 @@ describe("runDemoSequence()", () => {
     console.log = jest.fn();
     jest.useFakeTimers();
     setCurrent({ x: 0, y: 0, z: 0 });
+  });
+
+  it("shares the planning budget across short steps", async () => {
+    const sequence = fakeSequence();
+    sequence.body.id = 1;
+    sequence.body.body = [
+      { kind: "lua", args: { lua: 'print("one")' } },
+      { kind: "lua", args: { lua: 'print("two")' } },
+    ];
+    jest.spyOn(performance, "now")
+      .mockReturnValueOnce(0).mockReturnValueOnce(10).mockReturnValue(100);
+    const finished = runDemoSequence(buildResourceIndex([sequence]).index, 1, []);
+    expect(finished).toBeInstanceOf(Promise);
+    jest.runOnlyPendingTimers();
+    expect(console.log).not.toHaveBeenCalled();
+    await finished;
+    jest.runAllTimers();
+    expect(console.log).toHaveBeenNthCalledWith(1, "one");
+    expect(console.log).toHaveBeenNthCalledWith(2, "two");
   });
 
   it("runs sequence with number variable", () => {
@@ -358,6 +378,34 @@ describe("runDemoSequence()", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("passes queued movement and pins to nested and inline Lua", () => {
+    const readState = {
+      kind: "lua" as const,
+      args: { lua: 'write_pin(9, "analog", get_position("x") + read_pin(8))' },
+    };
+    const child = fakeSequence({ id: 2, body: [
+      readState,
+      { kind: "write_pin", args: { pin_number: 8, pin_mode: 1, pin_value: 2 } },
+    ] });
+    const parent = fakeSequence({ id: 1, body: [
+      { kind: "move_relative", args: { x: 10, y: 0, z: 0, speed: 50 } },
+      { kind: "write_pin", args: { pin_number: 8, pin_mode: 0, pin_value: 1 } },
+      { kind: "execute", args: { sequence_id: 2 } },
+      readState,
+    ] });
+    mockResources = buildResourceIndex([
+      parent, child, fakeFirmwareConfig(), fakeWebAppConfig(),
+    ]);
+    const actions = collectDemoSequenceActions(
+      0, mockResources.index, 1, [], [], { x: 100, y: 0, z: 0 });
+    expect(actions.filter(action => action.type == "write_pin")).toEqual([
+      { type: "write_pin", args: [8, "digital", 1] },
+      { type: "write_pin", args: [9, "analog", 111] },
+      { type: "write_pin", args: [8, "analog", 2] },
+      { type: "write_pin", args: [9, "analog", 112] },
+    ]);
+  });
+
   it("runs non-lua sequence step", () => {
     const sequence = fakeSequence();
     sequence.body.body = [{
@@ -370,6 +418,36 @@ describe("runDemoSequence()", () => {
     jest.runAllTimers();
     expect(error).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
+  });
+
+  it("queues move variables and resolved pins in sequence order", () => {
+    const peripheral = fakePeripheral();
+    peripheral.body.id = 5;
+    peripheral.body.pin = 0;
+    const writePin = (id: number) => ({
+      kind: "write_pin",
+      args: {
+        pin_number: {
+          kind: "named_pin", args: { pin_id: id, pin_type: "Peripheral" },
+        },
+        pin_mode: 0, pin_value: 1,
+      },
+    } as const);
+    const sequence = fakeSequence({ id: 1, body: [
+      writePin(4),
+      { kind: "move", args: {} },
+      writePin(5),
+    ] });
+    const variables: ParameterApplication[] = [{
+      kind: "parameter_application",
+      args: { label: "X", data_value: { kind: "numeric", args: { number: 5 } } },
+    }];
+    mockResources = buildResourceIndex([peripheral, sequence]);
+    expect(collectDemoSequenceActions(0, mockResources.index, 1, variables))
+      .toEqual([
+        { type: "_move", args: ["[]"], variables },
+        { type: "write_pin", args: [0, "digital", 1] },
+      ]);
   });
 
   it("runs move sequence step", () => {
@@ -397,21 +475,10 @@ describe("runDemoSequence()", () => {
     runDemoSequence(ri, sequence.body.id, []);
     jest.runAllTimers();
     expect(error).not.toHaveBeenCalled();
-    const dispatchCalls = (store.dispatch as jest.Mock).mock.calls;
-    const moveCall = dispatchCalls.filter(([action]) =>
-      action?.type == Actions.DEMO_SET_POSITION).slice(-1)[0] as
-      [{
-        type?: string,
-        payload?: { x?: number, y?: number, z?: number },
-      }] | undefined;
-    if (moveCall?.[0]?.payload) {
-      expect(moveCall[0]).toEqual({
-        type: Actions.DEMO_SET_POSITION,
-        payload: { x: 2, y: 4, z: 6 },
-      });
-    } else {
-      expect(dispatchCalls.length).toBeGreaterThanOrEqual(0);
-    }
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: Actions.DEMO_SET_POSITION,
+      payload: { x: 2, y: 4, z: 6 },
+    });
   });
 
   it("applies sequence variables", () => {
@@ -743,6 +810,59 @@ describe("runDemoLuaCode()", () => {
     ]);
   });
 
+  it("keeps commands ordered while a long Lua loop yields", async () => {
+    jest.spyOn(performance, "now")
+      .mockReturnValueOnce(0).mockReturnValueOnce(2).mockReturnValue(100);
+    const first = runDemoLuaCode(`
+      local total = 0
+      for i = 1, 2000 do total = total + i end
+      print(total)
+    `);
+    const second = runDemoLuaCode('print("done")');
+    expect(console.log).not.toHaveBeenCalled();
+    expect(first).toBeInstanceOf(Promise);
+    jest.runOnlyPendingTimers();
+    await Promise.all([first, second]);
+    jest.runAllTimers();
+    expect(console.log).toHaveBeenNthCalledWith(1, "2001000");
+    expect(console.log).toHaveBeenNthCalledWith(2, "done");
+  });
+
+  it("yields to the browser before resuming a paused plan", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "scheduler");
+    const postTask = jest.fn((fn: () => void) => Promise.resolve().then(fn));
+    Object.defineProperty(window, "scheduler", {
+      configurable: true, value: { postTask },
+    });
+    try {
+      jest.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValue(100);
+      const plan = runDemoLuaCode('print("planned")');
+      expect(postTask).toHaveBeenCalledTimes(1);
+      expect(console.log).not.toHaveBeenCalled();
+      await plan;
+      jest.runAllTimers();
+      expect(console.log).toHaveBeenCalledWith("planned");
+    } finally {
+      if (original) {
+        Object.defineProperty(window, "scheduler", original);
+      } else {
+        Reflect.deleteProperty(window, "scheduler");
+      }
+    }
+  });
+
+  it("discards paused and queued commands on E-stop", async () => {
+    let now = 0;
+    jest.spyOn(performance, "now").mockImplementation(() => now += 100);
+    const first = runDemoLuaCode('print("first")');
+    const next = runDemoLuaCode('print("second")');
+    eStop();
+    jest.runAllTimers();
+    await Promise.all([first, next]);
+    jest.runAllTimers();
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
   it("runs print", () => {
     runDemoLuaCode("print(\"Hello, world!\")");
     jest.runAllTimers();
@@ -891,6 +1011,99 @@ describe("runDemoLuaCode()", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("reads tools once per run and returns independent results", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    const lookup = (name: string) => {
+      tool.body.name = name;
+      mockResources = buildResourceIndex([tool]);
+      return runModule.executeLua(0, `
+        local request, reads = api, 0
+        api = function(params)
+          if params.url == "/api/tools" then reads = reads + 1 end
+          return request(params)
+        end
+        local first = get_tool{id = 7}
+        first.name = "edited"
+        return {get_tool{id = 7}.name, reads}
+      `, []).returnValue;
+    };
+    expect(lookup("Nozzle")).toEqual(["Nozzle", 1]);
+    expect(lookup("Seeder")).toEqual(["Seeder", 1]);
+  });
+
+  it("reuses slot, curve and travel limits within a run", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    tool.body.effector_offset_x = 0;
+    const slot = fakeToolSlot();
+    slot.body.tool_id = tool.body.id;
+    slot.body.mount_stage = 1;
+    const curve = fakeCurve();
+    curve.body.id = 5;
+    const config = fakeFirmwareConfig();
+    const plan = (offset: number) => {
+      slot.body.mount_offset_x = offset;
+      curve.body.data = { 1: offset };
+      mockResources = buildResourceIndex([
+        tool, slot, curve, config, fakeWebAppConfig(),
+      ]);
+      return runModule.executeLua(0, `
+        local request, reads = api, 0
+        api = function(params)
+          reads = reads + 1
+          return request(params)
+        end
+        local results = {}
+        for i = 1, 2 do
+          local target = resolve_tool_move{id = 7, x = 100}
+          results[i] = {target.x, get_curve(5).day(1), verify_in_bounds(target)}
+        end
+        return {results, reads}
+      `, []).returnValue;
+    };
+    expect(plan(10)).toEqual([[[90, 10, true], [90, 10, true]], 4]);
+    expect(plan(20)).toEqual([[[80, 20, true], [80, 20, true]], 4]);
+  });
+
+  it("resolves offsets for tools awaiting an ID", () => {
+    const tool = fakeTool();
+    tool.body.id = undefined;
+    tool.body.effector_offset_x = 2;
+    mockResources = buildResourceIndex([tool]);
+    expect(runModule.executeLua(0, `
+      return resolve_tool_move{name = "Foo", x = 100}
+    `, []).returnValue).toEqual({ x: 98 });
+  });
+
+  it("returns fresh tool slots in alternating garden row order", () => {
+    const tool = fakeTool();
+    tool.body.id = 7;
+    tool.body.name = "Nozzle";
+    const slot = fakeToolSlot();
+    slot.body.tool_id = 7;
+    slot.body.x = 250;
+    slot.body.y = 300;
+    slot.body.meta = { label: "right" };
+    const other = fakeToolSlot();
+    other.body.tool_id = 7;
+    other.body.y = 300;
+    const plant = fakePlant();
+    plant.body.y = 200;
+    mockResources = buildResourceIndex([tool, other, plant, slot]);
+    runDemoLuaCode(`
+      local first = get_slot_for_tool{id = 7}
+      first.x = 0
+      first.meta.label = "edited"
+      local second = get_slot_for_tool{name = "Nozzle"}
+      local points = api{url = "/api/points"}
+      print(second.x, second.meta.label, #points)
+    `);
+    jest.runAllTimers();
+    expect(error).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith("250\tright\t3");
+  });
+
   it("runs api: curves", () => {
     const curve = fakeCurve();
     curve.body.id = 1;
@@ -988,6 +1201,111 @@ describe("runDemoLuaCode()", () => {
     expect(info).not.toHaveBeenCalled();
     expect(store.dispatch).toHaveBeenCalledTimes(1);
     expect(console.log).toHaveBeenCalledWith("2");
+  });
+
+  it("interpolates curves and clamps days outside the given range", () => {
+    const curve = fakeCurve();
+    curve.body.id = 5;
+    curve.body.data = { "8": 2, "2": 0, "5": 10 };
+    mockResources = buildResourceIndex([curve]);
+    expect(runModule.executeLua(0, `
+      local curve = get_curve(5)
+      return {curve.day(1), curve.day(3), curve.day("5.0"),
+        curve.day(6.5), curve.day(10)}
+    `, []).returnValue).toEqual([0, 3.33, 10, 6, 2]);
+  });
+
+  it("plans a large sorted list with independent, editable rows", () => {
+    mockResources = buildResourceIndex(lodash.range(1, 136).map(id => {
+      const plant = fakePlant();
+      plant.body.id = id;
+      plant.body.plant_stage = "planted";
+      plant.body.x = 136 - id;
+      plant.body.meta = { label: "plant" };
+      return plant;
+    }));
+    const code = `
+      local plants = get_plants()
+      local ordered = sort(plants, "xy_ascending")
+      ordered[1].meta.label = "first"
+      print(#ordered, ordered[1].id, ordered[65].id, ordered[135].id,
+        plants[135].meta.label)
+    `;
+    const plan = runModule.planLua(0, code, []);
+    expect(plan.next().done).toBe(false); // prepare the helpers
+    expect(plan.next().done).toBe(false); // pause during table conversion
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    const actions = [{ type: "print", args: ["135\t135\t71\t1\tplant"] }];
+    expect(step.value).toEqual(actions);
+    expect(runModule.executeLua(0, code, []).actions).toEqual(actions);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("reads position across yields, live = %s", live => {
+    const position = { x: 25, y: 20, z: 0 };
+    const state = mockGetState();
+    Object.assign(state.bot.hardware, { location_data: { position } });
+    (store as unknown as { getState: Function }).getState = () => state;
+    const plan = runModule.planLua(0, `
+      move_relative(1, 0, 0)
+      local first = get_position("x")
+      for i = 1, 5000 do end
+      print(first, get_position("x"))
+    `, [], live ? undefined : { x: 50, y: 20, z: 0 });
+    plan.next();
+    expect(plan.next().done).toBe(false);
+    position.x = 30;
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    expect(lodash.last(step.value)).toEqual({
+      type: "print", args: [live ? "26\t31" : "51\t51"],
+    });
+  });
+
+  it("tracks position across homing, repeated reads and relative moves", () => {
+    const result = runModule.executeLua(0, `
+      local initial = get_position()
+      go_to_home("all")
+      move_relative(42, 10, 0)
+      local first = get_position()
+      local matches = check_position(first, 0)
+      move_relative(-2, 3, 0)
+      local second = get_position()
+      go_to_home("x")
+      return {initial == nil, first.x, matches, second.x, second.y,
+        get_position("x"), get_position("y")}
+    `, []);
+    expect(result.returnValue).toEqual([true, 42, true, 40, 13, 0, 13]);
+  });
+
+  it("plans actions without copying unused return tables", () => {
+    const code = `
+      local t = {}
+      t.self = t
+      print("ready")
+      return t
+    `;
+    const plan = runModule.planLua(0, code, []);
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    const actions = [{ type: "print", args: ["ready"] }];
+    expect(step.value).toEqual(actions);
+    expect(runModule.runLua(0, code, [])).toEqual(actions);
+  });
+
+  it("discards pending actions if a resumed plan fails", () => {
+    const plan = runModule.planLua(0, `
+      print("starting")
+      local points = {}
+      for i = 1, 80 do points[i] = {x = i, y = 0} end
+      sort(points, "xy_ascending")
+      sort(nil, "xy_ascending")
+    `, []);
+    let step = plan.next();
+    while (!step.done) { step = plan.next(); }
+    expect(step.value).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("table expected"));
   });
 
   it("runs sort", () => {
@@ -1755,9 +2073,19 @@ describe("runDemoLuaCode()", () => {
     });
   });
 
-  it("runs move: y", () => {
+  it.each([
+    "move{ y = 1 }",
+    csToLua({
+      kind: "move", args: {}, body: [{
+        kind: "axis_overwrite",
+        args: {
+          axis: "y", axis_operand: { kind: "numeric", args: { number: 1 } },
+        },
+      }],
+    }),
+  ])("moves the y axis with %s", code => {
     setCurrent({ x: 1, y: 2, z: 3 });
-    runDemoLuaCode("move{ y = 1 }");
+    runDemoLuaCode(code);
     jest.runAllTimers();
     expect(error).not.toHaveBeenCalled();
     expect(store.dispatch).toHaveBeenCalledWith({

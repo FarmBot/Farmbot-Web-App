@@ -52,19 +52,15 @@
 #   3. Convert flat IR back into canonical nested form.
 class Fragment < ApplicationRecord
   # Avoid N+1s: Fragment.includes(Fragment::EVERYTHING)
-  EVERYTHING = { nodes: Node::EVERYTHING }
+  EVERYTHING = [:nodes, :arg_sets, :primitives, :primitive_pairs, :standard_pairs].freeze
   belongs_to :device
   belongs_to :owner, polymorphic: true, inverse_of: :fragment
-  has_many :primitives, dependent: :destroy
-  has_many :nodes
-  has_many :primitive_pairs
-  has_many :standard_pairs
-  has_many :arg_sets
-  before_destroy :clean_nodes
-
-  def clean_nodes
-    Node.where(fragment_id: self.id).destroy_all
-  end
+  # Internal graph rows belong exclusively to this fragment and never sync.
+  has_many :primitive_pairs, dependent: :delete_all
+  has_many :standard_pairs, dependent: :delete_all
+  has_many :arg_sets, dependent: :delete_all
+  has_many :primitives, dependent: :delete_all
+  has_many :nodes, dependent: :delete_all
 
   def serialize(*)
     Rails
@@ -89,6 +85,8 @@ class Fragment < ApplicationRecord
   end
 
   def self.remove_old_fragments_for_device(dev)
-    dev.fragments.select { |x| x.owner.nil? }.map(&:destroy!)
+    dev.fragments.preload(:owner).find_each do |fragment|
+      fragment.destroy! unless fragment.owner
+    end
   end
 end

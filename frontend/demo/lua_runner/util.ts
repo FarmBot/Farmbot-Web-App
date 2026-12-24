@@ -1,6 +1,6 @@
-import { lua, to_jsstring, to_luastring } from "fengari-web";
+import { lauxlib, lua, to_jsstring, to_luastring } from "fengari-web";
 import { Action } from "./interfaces";
-import { RpcRequestBodyItem } from "farmbot";
+import { Move, ParameterApplication, RpcRequestBodyItem, WritePin } from "farmbot";
 import { maybeFindPeripheralById } from "../../resources/selectors_by_id";
 import { store } from "../../redux/store";
 import {
@@ -63,17 +63,34 @@ export const flattenLuaPath = (path: unknown[]): string[] =>
       ? flattenLuaPath(item)
       : ["" + item]);
 
-const luaTableToJs = (L: unknown, idx: number): unknown => {
+// Lua count hooks cannot interrupt a JavaScript helper. A continuation
+// lets the planner return to the browser between batches of table entries.
+const pauseRows = (L: unknown, count: number) =>
+  count % 64 === 0 && lua.lua_isyieldable(L);
+
+export const luaTableToJs = (
+  L: unknown, idx: number, done?: (rows: unknown) => number,
+): unknown => {
+  lauxlib.luaL_checkstack(L, 2); // key, value
   const absIndex = lua.lua_absindex(L, idx);
   const keyVals: [string | number, unknown][] = [];
-
   lua.lua_pushnil(L);
-  while (lua.lua_next(L, absIndex)) {
-    const key = luaToJs(L, -2) as (string | number);
-    const val = luaToJs(L, -1);
-    keyVals.push([key, val]);
-    lua.lua_pop(L, 1);
-  }
+  const read = (): unknown => {
+    while (lua.lua_next(L, absIndex)) {
+      const key = luaToJs(L, -2) as (string | number);
+      keyVals.push([key, luaToJs(L, -1)]);
+      lua.lua_pop(L, 1);
+      if (done && pauseRows(L, keyVals.length)) {
+        return lua.lua_yieldk(L, 0, 0, read);
+      }
+    }
+    const result = tableValues(keyVals);
+    return done ? done(result) : result;
+  };
+  return read();
+};
+
+const tableValues = (keyVals: [string | number, unknown][]) => {
   const isArrayLike =
     keyVals.every(([k]) => typeof k === "number");
   if (isArrayLike) {
@@ -90,7 +107,32 @@ const luaTableToJs = (L: unknown, idx: number): unknown => {
   }
 };
 
-export const jsToLua = (L: unknown, value: unknown): void => {
+export const jsToLua = (L: unknown, value: unknown): void =>
+  pushLuaValue(L, value, new Map());
+
+type LuaProxy = (state: unknown) => void;
+
+export const returnLuaRows = (L: unknown, rows: unknown[]): number => {
+  const keys = new Map<string, LuaProxy>();
+  lauxlib.luaL_checkstack(L, 2);
+  lua.lua_newtable(L);
+  let i = 0;
+  const write = (): number => {
+    while (i < rows.length) {
+      pushLuaValue(L, rows[i], keys);
+      lua.lua_rawseti(L, -2, ++i);
+      if (pauseRows(L, i)) { return lua.lua_yieldk(L, 0, 0, write); }
+    }
+    return 1;
+  };
+  return write();
+};
+
+const pushLuaValue = (
+  L: unknown,
+  value: unknown,
+  keys: Map<string, LuaProxy>,
+): void => {
   if (value === undefined) {
     lua.lua_pushnil(L);
   } else if (typeof value === "boolean") {
@@ -98,22 +140,51 @@ export const jsToLua = (L: unknown, value: unknown): void => {
   } else if (typeof value === "number") {
     lua.lua_pushnumber(L, value);
   } else if (typeof value === "string") {
-    lua.lua_pushstring(L, to_luastring(value));
+    lua.lua_pushliteral(L, value);
   } else if (Array.isArray(value)) {
+    lauxlib.luaL_checkstack(L, 2);
     lua.lua_newtable(L);
     for (let i = 0; i < value.length; i++) {
-      jsToLua(L, value[i]);
+      pushLuaValue(L, value[i], keys);
       lua.lua_rawseti(L, -2, i + 1);
     }
   } else if (typeof value === "object") {
+    lauxlib.luaL_checkstack(L, 3); // table, key, value
     lua.lua_newtable(L);
+    // Reuse immutable field names across rows, keeping each table independent.
     for (const key in value) {
-      jsToLua(L, (value as Record<string, unknown>)[key]);
-      lua.lua_setfield(L, -2, to_luastring(key));
+      const field = (value as Record<string, unknown>)[key];
+      if (field === undefined) { continue; }
+      const pushKey = keys.get(key);
+      if (pushKey) {
+        pushKey(L);
+      } else {
+        lua.lua_pushliteral(L, key);
+        keys.set(key, lua.lua_toproxy(L, -1) as LuaProxy);
+      }
+      pushLuaValue(L, field, keys);
+      lua.lua_rawset(L, -3);
     }
   } else {
-    jsToLua(L, `<${typeof value}>`);
+    pushLuaValue(L, `<${typeof value}>`, keys);
   }
+};
+
+export const moveAction = (
+  move: Move,
+  variables: ParameterApplication[],
+): Action => ({
+  type: "_move", args: [JSON.stringify(move.body || [])], variables,
+});
+
+export const writePinAction = (args: WritePin["args"]): Action | undefined => {
+  const pin = typeof args.pin_number == "object"
+    ? maybeFindPeripheralById(
+      store.getState().resources.index, args.pin_number.args.pin_id)?.body.pin
+    : args.pin_number;
+  if (pin === undefined) { return undefined; }
+  const mode = args.pin_mode ? "analog" : "digital";
+  return { type: "write_pin", args: [pin, mode, args.pin_value] };
 };
 
 // eslint-disable-next-line complexity
@@ -155,17 +226,10 @@ export const csToLua = (command: RpcRequestBodyItem): string => {
       const jsonString = JSON.stringify(JSON.stringify(body || []));
       return `_move(${jsonString})`;
     case "write_pin":
-      if (typeof args.pin_number == "object") {
-        const namedPin = maybeFindPeripheralById(
-          store.getState().resources.index,
-          args.pin_number.args.pin_id);
-        if (!namedPin) { return ""; }
-        const mode = args.pin_mode ? "analog" : "digital";
-        return `write_pin(${namedPin.body.pin}, "${mode}", ${args.pin_value})`;
-      }
-      const pin = args.pin_number;
-      const mode = args.pin_mode ? "analog" : "digital";
-      return `write_pin(${pin}, "${mode}", ${args.pin_value})`;
+      const action = writePinAction(args);
+      if (!action) { return ""; }
+      const [pin, mode, value] = action.args;
+      return `write_pin(${pin}, "${mode}", ${value})`;
     case "toggle_pin":
       return `toggle_pin(${args.pin_number})`;
     case "lua":
@@ -177,9 +241,11 @@ export const csToLua = (command: RpcRequestBodyItem): string => {
 
 export const clean = <T>(data: T): T => {
   if (!data || typeof data !== "object") { return data; }
-  return Object.fromEntries(
-    Object.entries(data).map(([key, value]) => [key, value ?? undefined]),
-  ) as T;
+  const result = { ...data } as Record<string, unknown>;
+  for (const key of Object.keys(result)) {
+    result[key] ??= undefined;
+  }
+  return result as T;
 };
 
 type AllPoint = Omit<GenericPointer, "pointer_type">

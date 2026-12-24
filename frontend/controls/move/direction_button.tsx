@@ -52,6 +52,15 @@ export const calcBtnStyle = (
   [direction == "left" ? "right" : "left"]: 0,
 });
 
+export const MovementMessage = React.memo((props: {
+  open: boolean, text: string,
+}) =>
+  <Popover
+    isOpen={props.open}
+    popoverClassName={"help movement-message"}
+    target={<i />}
+    content={<div className={"help-text-content"}>{t(props.text)}</div>} />);
+
 interface DirectionButtonState {
   popoverOpen: boolean;
   popoverText: string;
@@ -132,13 +141,8 @@ export class DirectionButton
       {(this.btnActive && remaining && arduinoBusy)
         ? <div className={"movement-progress"} style={style} />
         : <i />}
-      <Popover
-        isOpen={this.popActive && this.state.popoverOpen}
-        popoverClassName={"help movement-message"}
-        target={<i />}
-        content={<div className={"help-text-content"}>
-          {t(this.state.popoverText)}
-        </div>} />
+      <MovementMessage open={this.popActive && this.state.popoverOpen}
+        text={this.state.popoverText} />
     </button>;
   }
 }

@@ -25,7 +25,8 @@ import { t } from "../../i18next_wrapper";
 import { API } from "../../api";
 import { isMessageType } from "../../sequences/interfaces";
 import {
-  cancelDemoMovement, demoMovementActive, startDemoMovement,
+  cancelDemoMovement, demoMovementActive, getDemoMovementStopVersion,
+  getDemoMovementPosition, startDemoMovement,
 } from "./movement";
 import { perfCount } from "../../performance/perf";
 import { DEMO_CAMERA_OPERATION_DURATION_MS } from
@@ -124,12 +125,9 @@ const randomPointInCameraView = (
   };
 };
 
-const addPoint = (expanded: Action[], body: Point) => {
-  expanded.push({
-    type: "create_point",
-    args: [JSON.stringify(body)],
-  });
-};
+// Points::Create counts every point, including tools. Stress demos can
+// start over that limit. Still show the simulated camera results locally.
+const POINT_LIMIT = 1000;
 
 export const setCurrent = (position: XyzNumber) => {
   current.x = position.x;
@@ -291,6 +289,7 @@ export const expandActionsFromPosition = (
           });
           break;
         }
+        const points: Point[] = [];
         if (action.type === "measure_soil_height") {
           const body: Point = {
             name: "Soil Height",
@@ -302,7 +301,7 @@ export const expandActionsFromPosition = (
             meta: { at_soil_level: "true" },
             radius: 0,
           };
-          addPoint(expanded, body);
+          points.push(body);
         }
         if (action.type === "detect_weeds") {
           const useGardenBounds = weedDetectorUsesGardenBounds();
@@ -321,9 +320,13 @@ export const expandActionsFromPosition = (
               radius: random(10, 30),
               plant_stage: "pending",
             };
-            addPoint(expanded, body);
+            points.push(body);
           });
         }
+        expanded.push({
+          type: "camera_points",
+          args: points.map(p => JSON.stringify(p)),
+        });
         break;
       case "find_home":
       case "go_to_home":
@@ -402,16 +405,27 @@ export const getPinValuesAfterActions = (
   return pins;
 };
 
+export const homesAllAxes = (action: Action) =>
+  (action.type == "find_home" || action.type == "go_to_home")
+  && action.args[0] == "all";
+
 export const getPositionAfterActions = (
   actions: Action[],
   variables: ParameterApplication[] | undefined,
   startPosition?: XyzNumber,
 ): XyzNumber | undefined => {
   const position = startPosition
+    || (demoMovementActive() && getDemoMovementPosition())
     || store.getState().bot.hardware.location_data?.position;
   if (typeof position?.x != "number"
     || typeof position.y != "number"
-    || typeof position.z != "number") { return undefined; }
+    || typeof position.z != "number") {
+    // Homing all axes establishes a position even on a fresh demo.
+    const home = actions.findIndex(homesAllAxes);
+    if (home < 0) { return undefined; }
+    return getPositionAfterActions(actions.slice(home + 1), variables,
+      { x: 0, y: 0, z: 0 });
+  }
   const movementActions = actions.filter(action => [
     "move_absolute", "move_relative", "_move", "find_home", "go_to_home",
     "animated_move_absolute",
@@ -454,6 +468,7 @@ export const syncCurrentFromBotPosition = () => {
 };
 
 export const eStop = () => {
+  planning = undefined;
   activeToken++;
   pending.length = 0;
   actionRunning = false;
@@ -476,12 +491,59 @@ export const eStop = () => {
   });
 };
 
+// Yield between bursts so a long stream of messages can still be stopped.
+const MAX_LOG_BATCH = 10;
+
+// Keep the active log at the front while other batches become due.
+const pendingLogSaves: string[] = [];
+const saveNextLog = async () => {
+  const uuid = pendingLogSaves[0];
+  // A refresh can replace the local logs while a save is pending.
+  if (store.getState().resources.index.references[uuid]) {
+    try {
+      await store.dispatch(crud.save(uuid) as unknown as UnknownAction);
+    } catch {
+      // The save action reports the failure. Continue with the other logs.
+    }
+  }
+  pendingLogSaves.shift();
+  // Give the browser a chance to paint between requests.
+  if (pendingLogSaves.length) { setTimeout(() => { void saveNextLog(); }); }
+};
+
+const sendMessages = (messages: Action[]) => {
+  const logs = messages.flatMap(({ args }) => {
+    const type = "" + args[0];
+    if (!isMessageType(type)) {
+      error(`Invalid message type: ${type}`);
+      return [];
+    }
+    const channels = ("" + args[2]).split(",") as ALLOWED_CHANNEL_NAMES[];
+    const position = JSON.parse("" + args[3]) as XyzNumber;
+    const message = interpolatePosition("" + args[1], position);
+    if (channels.includes("toast")) {
+      info(message, TOAST_OPTIONS()[type]);
+    }
+    return crud.init("Log", {
+      message, type, ...position, channels, verbosity: args[4] as number,
+    }).payload;
+  });
+  if (!logs.length) { return; }
+  store.dispatch({ type: Actions.BATCH_INIT, payload: logs });
+  setTimeout(() => {
+    const idle = pendingLogSaves.length == 0;
+    pendingLogSaves.push(...logs.map(log => log.uuid));
+    if (idle) { void saveNextLog(); }
+  }, 20000);
+};
+
 export const runActions = (
   actions: Action[],
 ) => {
   let delay = 0;
   let notified = false;
-  actions.map(action => {
+  let messages: Action[] = [];
+  actions.forEach((action, i) => {
     const estopped =
       store.getState().bot.hardware.informational_settings.locked;
     if (estopped && action.type !== "emergency_unlock") {
@@ -517,34 +579,12 @@ export const runActions = (
     const getFunc = () => {
       switch (action.type) {
         case "send_message":
-          const type = "" + action.args[0];
-          if (!isMessageType(type)) {
-            return () => {
-              error(`Invalid message type: ${type}`);
-            };
-          }
-          const channelsStr = "" + action.args[2];
-          const channels = channelsStr.split(",") as ALLOWED_CHANNEL_NAMES[];
-          const logPosition = JSON.parse("" + action.args[3]) as XyzNumber;
-          const msg = interpolatePosition("" + action.args[1], logPosition);
-          const verbosity = action.args[4] as number;
-          return () => {
-            if (channels.includes("toast")) {
-              info(msg, TOAST_OPTIONS()[type]);
-            }
-            const initAction = crud.init("Log", {
-              message: msg,
-              type: type,
-              ...logPosition,
-              channels,
-              verbosity,
-            });
-            store.dispatch(initAction as unknown as UnknownAction);
-            setTimeout(() => {
-              store.dispatch(
-                crud.save(initAction.payload.uuid) as unknown as UnknownAction);
-            }, 20000);
-          };
+          messages.push(action);
+          if (messages.length < MAX_LOG_BATCH &&
+            actions[i + 1]?.type == "send_message") { return; }
+          const batch = messages;
+          messages = [];
+          return () => sendMessages(batch);
         case "print":
           return () => {
             console.log(action.args[0]);
@@ -629,6 +669,21 @@ export const runActions = (
               payload: [job, progress],
             });
           };
+        case "camera_points":
+          return () => {
+            const { byKind } = store.getState().resources.index;
+            const points = action.args.map(p => JSON.parse("" + p) as Point);
+            if (Object.keys(byKind.Point).length + points.length > POINT_LIMIT) {
+              info(t("Point limit reached. Camera results will last until reload."));
+              store.dispatch({
+                type: Actions.BATCH_INIT,
+                payload: points.map(p => crud.init("Point", p, true).payload),
+              });
+            } else {
+              points.forEach(p => store.dispatch(
+                crud.initSave("Point", p) as unknown as UnknownAction));
+            }
+          };
         case "create_point":
           const point = JSON.parse("" + action.args[0]) as Point;
           point.meta = point.meta || {};
@@ -663,10 +718,46 @@ export const runActions = (
   });
 };
 
+// Preserve command order across pauses, including jogs issued while planning.
+let planning: Promise<void> | undefined;
+export const runPlannedActions = (
+  plan: Generator<void, Action[]> | Action[],
+  variables: ParameterApplication[] | undefined,
+) => {
+  const version = getDemoMovementStopVersion();
+  const resume = (start: boolean): Promise<void> | void => {
+    if (version != getDemoMovementStopVersion()) { return; }
+    if (start) { syncCurrentFromBotPosition(); }
+    if (Array.isArray(plan)) {
+      runActions(expandActions(plan, variables));
+      return;
+    }
+    // A normal task gives rendering and input a turn. Boosted continuations
+    // can run back-to-back for over 100 ms on a busy page.
+    const deadline = performance.now() + 32;
+    let step = plan.next();
+    while (!step.done && performance.now() < deadline) { step = plan.next(); }
+    if (!step.done) {
+      const pause = window.scheduler?.postTask?.(() => undefined)
+        ?? new Promise<void>(resolve => setTimeout(resolve, 0));
+      return pause.then(() => resume(false));
+    }
+    runActions(expandActions(step.value, variables));
+  };
+  const start = () => resume(true);
+  const result = planning ? planning.then(start, start) : start();
+  if (result) {
+    const queued = result.finally(() => {
+      if (planning === queued) { planning = undefined; }
+    });
+    planning = queued;
+    return queued;
+  }
+};
+
 export const runDemoMovementCommand = (
   command: DemoMovementCommand,
 ) => {
-  syncCurrentFromBotPosition();
   const action: Action = "position" in command
     ? {
       type: command.type,
@@ -680,7 +771,7 @@ export const runDemoMovementCommand = (
       type: command.type,
       args: [command.axis],
     };
-  runActions(expandActions([action], []));
+  return runPlannedActions([action], []);
 };
 
 const runNext = () => {

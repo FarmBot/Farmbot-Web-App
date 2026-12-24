@@ -32,6 +32,11 @@ module PointGroups
       end
     end
 
+    # The device-scoped validation above checks every ID. Only the group syncs.
+    def add_members(group, ids)
+      group.point_group_items.insert_all!(ids.map { |id| { point_id: id } }, returning: false)
+    end
+
     def validate_sort_type
       if sort_type
         bad_sort_type! unless valid_point_type?

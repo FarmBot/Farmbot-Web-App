@@ -6,9 +6,29 @@ describe Api::PointsController do
     let(:device) { FactoryBot.create(:device) }
     let(:user)   { FactoryBot.create(:user, device: device) }
 
+    it "returns type-specific attributes for mixed results" do
+      sign_in user
+      plant = FactoryBot.create(:plant, device: device, x: 10.6, openfarm_slug: "mint")
+      point = FactoryBot.create(:generic_pointer, device: device, meta: { color: "red" })
+      post :search, body: {}.to_json, format: :json
+      expect(json).to match_array([
+        include(id: plant.id, x: 11, openfarm_slug: "mint"),
+        include(id: point.id, meta: { color: "red" }),
+      ])
+    end
+
+    it "reports invalid filters" do
+      sign_in user
+      post :search, body: { pointer_type: "Invalid" }.to_json, format: :json
+      expect(response).to have_http_status(422)
+      expect(json).to have_key(:pointer_type)
+    end
+
     it 'queries points' do
       sign_in user
       FactoryBot.create(:generic_pointer, device: device, meta: {foo1: 1})
+      FactoryBot.create(:generic_pointer, device: device, meta: {foo1: 1},
+                         discarded_at: 3.months.ago)
       FactoryBot.create(:generic_pointer, device: device, meta: {bar2: 2})
       post :search,
            body: {meta: {foo1: 1}}.to_json,

@@ -1,4 +1,8 @@
+import { useGardenEscape } from "../visibility";
 import React from "react";
+import {
+  createDragPreview, DragPreview, useDragPreview,
+} from "../controls/drag_preview";
 import { ToolType } from "farmbot/dist/resources/api_resources";
 import { Object3D } from "three";
 import { Config, PositionConfig } from "../config";
@@ -43,9 +47,9 @@ import { SECTION_FAR_CLIPPING_EXEMPT } from "../section";
 import {
   getNativeJogControlPositions, NativeJogControlPair,
   NativeJogAxisActionsContext, NativeJogEncoderData,
-  NativeJogCurrentUtmShadow, NativeJogDragPreview,
+  NativeJogCurrentUtmShadow, NativeJogDragPreview, NativeJogControlPairProps,
   NativeJogEncoderVisibility, NativeJogPreviewState,
-  NativeJogSelection, NativeJogWorldPreview,
+  NativeJogSelection, NativeJogWorldPreview, NativeJogWorldPreviewProps,
 } from "./native_jog_controls";
 
 export { clearBotShapeCache } from "./bot_shapes";
@@ -56,6 +60,7 @@ export interface FarmbotModelProps {
   activeFocus: string;
   getZ(x: number, y: number): number;
   trailReady?: boolean;
+  positionPending?: boolean;
   toolSlots?: SlotWithTool[];
   mountedToolId?: number | undefined;
   mountedToolType?: ToolType | undefined;
@@ -177,6 +182,21 @@ const addBotPositions = (
   positions.reduce((total, position) => total + position[2], 0),
 ];
 
+type JogPreview = DragPreview<NativeJogDragPreview>;
+
+const JogControls = ({ store, world, ...props }: NativeJogControlPairProps & {
+  store: JogPreview;
+  world: NativeJogPreviewState["world"];
+}) => <NativeJogControlPair {...props} previewState={{
+  preview: useDragPreview(store), setPreview: store.setPreview, world,
+}} />;
+
+const JogTarget = ({ store, ...props }: Omit<NativeJogWorldPreviewProps,
+  "preview"> & { store: JogPreview }) => {
+  const preview = useDragPreview(store);
+  return preview && <NativeJogWorldPreview {...props} preview={preview} />;
+};
+
 const EnabledBot = (props: FarmbotModelProps) => {
   usePerfRenderCount("EnabledBot");
   const { config, dispatch } = props;
@@ -202,12 +222,11 @@ const EnabledBot = (props: FarmbotModelProps) => {
   const trailTarget = React.useRef(new Object3D());
   const [jogSelection, setJogSelection] =
     React.useState<NativeJogSelection | undefined>();
-  const [xJogPreview, setXJogPreview] =
-    React.useState<NativeJogDragPreview | undefined>();
-  const [yJogPreview, setYJogPreview] =
-    React.useState<NativeJogDragPreview | undefined>();
-  const [zJogPreview, setZJogPreview] =
-    React.useState<NativeJogDragPreview | undefined>();
+  const [previews] = React.useState(() => ({
+    x: createDragPreview<NativeJogDragPreview>(),
+    y: createDragPreview<NativeJogDragPreview>(),
+    z: createDragPreview<NativeJogDragPreview>(),
+  }));
   const axisActionsAvailable = !!props.axisActions;
   const closeJogPopup = React.useCallback(() => {
     setJogSelection(undefined);
@@ -216,12 +235,10 @@ const EnabledBot = (props: FarmbotModelProps) => {
     if (config.controlsOverlay) { return; }
     const timeout = window.setTimeout(() => {
       setJogSelection(undefined);
-      setXJogPreview(undefined);
-      setYJogPreview(undefined);
-      setZJogPreview(undefined);
+      Object.values(previews).forEach(store => store.setPreview(undefined));
     }, 0);
     return () => window.clearTimeout(timeout);
-  }, [config.controlsOverlay]);
+  }, [config.controlsOverlay, previews]);
   React.useEffect(() => {
     if (!jogSelection || axisActionsAvailable) { return; }
     const timeout = window.setTimeout(closeJogPopup, 0);
@@ -231,16 +248,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
     closeJogPopup,
     jogSelection,
   ]);
-  React.useEffect(() => {
-    if (!jogSelection) { return; }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      closeJogPopup();
-    };
-    window.addEventListener("keydown", closeOnEscape, true);
-    return () => window.removeEventListener("keydown", closeOnEscape, true);
-  }, [closeJogPopup, jogSelection]);
+  useGardenEscape(!!jogSelection, closeJogPopup);
   const applyPosition = React.useCallback((position: PositionConfig) => {
     applyBotKinematicFrame(
       {
@@ -259,11 +267,12 @@ const EnabledBot = (props: FarmbotModelProps) => {
     },
     onRest: demoSpringCallbacks.onRest,
   }), [applyPosition, demoSpringCallbacks]);
-  const springResetKey = getDemoMovementStopVersion();
+  // The first position report establishes the origin for subsequent moves.
+  const springResetKey = props.positionPending ? -1 : getDemoMovementStopVersion();
   const { snapshotStore, currentPosition } =
     useBotPositionSpring(
       springTarget,
-      config.animate,
+      config.animate && !props.positionPending,
       springCallbacks,
       springResetKey,
       props.positionStore,
@@ -272,8 +281,9 @@ const EnabledBot = (props: FarmbotModelProps) => {
   React.useLayoutEffect(() => {
     applyPosition(currentPosition.current);
   }, [applyPosition, config.animate, currentPosition, springResetKey]);
+  const [, refreshTarget] = React.useReducer(count => count + 1, 0);
   React.useEffect(() => config.animate
-    ? registerDemoMovementDriver()
+    ? registerDemoMovementDriver(refreshTarget)
     : undefined, [config.animate]);
   React.useEffect(() => {
     if (!perfEnabled()) { return; }
@@ -303,7 +313,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
   }, [config.cableCarriers, config.trail, config.waterFlow, dispatch]);
   const kinematics = getBotKinematics(config, springTarget, version);
   const configPosition = snapshotStore.getSnapshot();
-  const trailReady = props.trailReady !== false;
+  const trailReady = !props.positionPending && props.trailReady !== false;
   const jogPositions = getNativeJogControlPositions(config);
   const nativeJogWorld = (axis: "x" | "y" | "z") => {
     const currentKinematics = getBotKinematics(
@@ -336,23 +346,6 @@ const EnabledBot = (props: FarmbotModelProps) => {
       utmPosition: currentKinematics.anchors.utm.worldPosition,
     };
   };
-  const previewStates: Record<"x" | "y" | "z", NativeJogPreviewState> = {
-    x: {
-      preview: xJogPreview,
-      setPreview: setXJogPreview,
-      world: () => nativeJogWorld("x"),
-    },
-    y: {
-      preview: yJogPreview,
-      setPreview: setYJogPreview,
-      world: () => nativeJogWorld("y"),
-    },
-    z: {
-      preview: zJogPreview,
-      setPreview: setZJogPreview,
-      world: () => nativeJogWorld("z"),
-    },
-  };
   const jogProps = (
     name: string,
     axis: "x" | "y" | "z",
@@ -369,7 +362,8 @@ const EnabledBot = (props: FarmbotModelProps) => {
     onSelect: () => setJogSelection({ name }),
     position,
     positionStore: snapshotStore,
-    previewState: previewStates[axis],
+    store: previews[axis],
+    world: () => nativeJogWorld(axis),
     managePreviewLifecycle: name != "bot-jog-x-far",
     selected: axisActionsAvailable && jogSelection?.name == name,
   });
@@ -409,12 +403,12 @@ const EnabledBot = (props: FarmbotModelProps) => {
         <Group ref={gantry} name={"bot-gantry"}
           position={initialKinematics.gantryPosition}>
           {config.controlsOverlay && <>
-            <NativeJogControlPair {...jogProps(
+            <JogControls {...jogProps(
               "bot-jog-x-near",
               "x",
               jogPositions.x[0],
             )} />
-            <NativeJogControlPair {...jogProps(
+            <JogControls {...jogProps(
               "bot-jog-x-far",
               "x",
               jogPositions.x[1],
@@ -439,7 +433,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
           <Group ref={crossSlide} name={"bot-cross-slide"}
             position={initialKinematics.crossSlidePosition}>
             {config.controlsOverlay &&
-              <NativeJogControlPair {...jogProps(
+              <JogControls {...jogProps(
                 "bot-jog-y",
                 "y",
                 jogPositions.y,
@@ -456,7 +450,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
             <Group ref={zAxis} name={"bot-z-axis"}
               position={initialKinematics.zAxisPosition}>
               {config.controlsOverlay &&
-                <NativeJogControlPair {...jogProps(
+                <JogControls {...jogProps(
                   "bot-jog-z",
                   "z",
                   jogPositions.z,
@@ -481,8 +475,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
       </Group>
       {config.controlsOverlay &&
         (["x", "y", "z"] as const).map(axis =>
-          previewStates[axis].preview &&
-          <NativeJogWorldPreview
+          <JogTarget
             key={axis}
             axis={axis}
             axisActions={props.axisActions}
@@ -490,7 +483,7 @@ const EnabledBot = (props: FarmbotModelProps) => {
             getZ={props.getZ}
             ghost={ghostTool()}
             name={`bot-jog-${axis}`}
-            preview={previewStates[axis].preview}
+            store={previews[axis]}
             utmRef={zAxis} />)}
       <Group name={"bot-routing"} position={kinematics.machineOrigin}>
         <FrameRoutingAssembly

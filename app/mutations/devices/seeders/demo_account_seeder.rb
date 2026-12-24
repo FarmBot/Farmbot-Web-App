@@ -47,77 +47,47 @@ module Devices
       end
 
       def add_plants(product_line)
-        spinach_curve = device.curves.find_by!(name: "Spinach water curve")
-        broccoli_curve = device.curves.find_by!(name: "Broccoli water curve")
-        spinach_row_count = product_line.include?("xl") ? 28 : 13
-        spinach_col_count = product_line.include?("genesis_xl") ? 4 : 2
-        (0..(spinach_row_count - 1)).map do |i|
-          (0..(spinach_col_count - 1)).map do |j|
-            Points::Create.run!(device: device,
-                                pointer_type: "Plant",
-                                name: "Spinach",
-                                openfarm_slug: "spinach",
-                                plant_stage: "planted",
-                                planted_at: Time.now,
-                                water_curve_id: spinach_curve.id,
-                                x: 400 + i * 200,
-                                y: 100 + j * 200 + (j > 1 ? 2100 : 0),
-                                z: 0)
+        xl = product_line.include?("xl")
+        genesis_xl = product_line.include?("genesis_xl")
+        spinach = device.curves.find_by!(name: "Spinach water curve")
+        broccoli = device.curves.find_by!(name: "Broccoli water curve")
+        planted = { pointer_type: "Plant", plant_stage: "planted", planted_at: Time.now }
+
+        rows = []
+        (xl ? 28 : 13).times do |i|
+          (genesis_xl ? 4 : 2).times do |j|
+            rows << planted.merge(name: "Spinach", openfarm_slug: "spinach", water_curve_id: spinach.id,
+                                  x: 400 + i * 200, y: 100 + j * 200 + (j > 1 ? 2100 : 0))
           end
         end
-        broccoli_row_count = product_line.include?("xl") ? 9 : 4
-        broccoli_col_count = if product_line.include?("genesis_xl")
-                               3
-                             elsif product_line.include?("xl")
-                               2
-                             else
-                               1
-                             end
-        (0..(broccoli_row_count - 1)).map do |i|
-          (0..(broccoli_col_count - 1)).map do |j|
-            Points::Create.run!(device: device,
-                                pointer_type: "Plant",
-                                name: "Broccoli",
-                                openfarm_slug: "broccoli",
-                                plant_stage: "planted",
-                                planted_at: Time.now,
-                                water_curve_id: broccoli_curve.id,
-                                x: 600 + i * 600,
-                                y: 700 + j * 600 + (j.positive? ? 300 : 0),
-                                z: 0)
+
+        columns = xl ? 2 : 1
+        columns = 3 if genesis_xl
+        (xl ? 9 : 4).times do |i|
+          columns.times do |j|
+            rows << planted.merge(name: "Broccoli", openfarm_slug: "broccoli", water_curve_id: broccoli.id,
+                                  x: 600 + i * 600, y: 700 + j * 600 + (j.positive? ? 300 : 0))
           end
         end
-        beet_row_count = product_line.include?("xl") ? 57 : 27
-        beet_col_count = 2
-        (0..(beet_row_count - 1)).map do |i|
-          (0..(beet_col_count - 1)).map do |j|
-            Points::Create.run!(device: device,
-                                pointer_type: "Plant",
-                                name: "Beet",
-                                openfarm_slug: "beet",
-                                plant_stage: "planned",
-                                x: 200 + i * 100,
-                                y: 1100 + j * 100 + (j > 1 ? 200 : 0),
-                                z: 0)
+
+        (xl ? 57 : 27).times do |i|
+          2.times do |j|
+            rows << { pointer_type: "Plant", name: "Beet", openfarm_slug: "beet", plant_stage: "planned",
+                      planted_at: nil, water_curve_id: nil, x: 200 + i * 100, y: 1100 + j * 100 }
           end
         end
+        seed_points(rows)
       end
 
       def add_soil_height_points(product_line)
         max_x = product_line.include?("xl") ? 5700 : 2700
         max_y = product_line.include?("xl") ? 2700 : 1200
-        4.times do
-          4.times do
-            Points::Create.run!(device: device,
-                                pointer_type: "GenericPointer",
-                                name: "Soil Height",
-                                x: rand(0..max_x).round(-1),
-                                y: rand(0..max_y).round(-1),
-                                z: rand(-550..-450),
-                                radius: 0,
-                                meta: { color: "gray", at_soil_level: "true" })
-          end
+        rows = Array.new(16) do
+          { pointer_type: "GenericPointer", name: "Soil Height", openfarm_slug: "not-set", radius: 0,
+            x: rand(0..max_x).round(-1), y: rand(0..max_y).round(-1), z: rand(-550..-450),
+            meta: { color: "gray", at_soil_level: "true" } }
         end
+        seed_points(rows)
       end
 
       def add_point_groups
@@ -215,6 +185,17 @@ module Devices
       def stress_data(product_line)
         stress_count = Devices::Seeders::StressData.count_for(product_line)
         Devices::Seeders::StressData.new(device, stress_count) if stress_count
+      end
+
+      private
+
+      def seed_points(rows)
+        # Only fresh demo devices can skip per-point limits and sync callbacks.
+        if RequestStore.store[:provisioning_device_id] == device.id
+          device.points.insert_all!(rows, returning: false)
+        else
+          rows.each { |row| Points::Create.run!(row.compact, device: device) }
+        end
       end
     end
   end

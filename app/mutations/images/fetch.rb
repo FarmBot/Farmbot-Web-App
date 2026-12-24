@@ -7,7 +7,6 @@ module Images
     def execute
       device
         .images
-        .includes(attachment_attachment: :blob)
         .order(created_at: :desc)
         .first(device.max_images_count)
     end

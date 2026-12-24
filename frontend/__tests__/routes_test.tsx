@@ -1,11 +1,31 @@
 import React from "react";
-import { render } from "@testing-library/react";
+import { render, renderHook } from "@testing-library/react";
 import { store } from "../redux/store";
 import { AuthState } from "../auth/interfaces";
 import { auth } from "../__test_support__/fake_state/token";
 import { Session } from "../session";
 import { Path } from "../internal_urls";
 import { RootComponent } from "../routes";
+import { useStableNavigate } from "../routes_helpers";
+
+describe("useStableNavigate()", () => {
+  it("sends paths and history changes to the current router", () => {
+    const { result, rerender } = renderHook(useStableNavigate);
+    const navigate = result.current;
+    const original = global.mockNavigate;
+    try {
+      global.mockNavigate = jest.fn();
+      rerender();
+      expect(result.current).toBe(navigate);
+      navigate(Path.tools(), { replace: true });
+      expect(mockNavigate).toHaveBeenCalledWith(Path.tools(), { replace: true });
+      navigate(-1);
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+    } finally {
+      global.mockNavigate = original;
+    }
+  });
+});
 
 describe("<RootComponent />", () => {
   let mockAuth: AuthState | undefined = undefined;

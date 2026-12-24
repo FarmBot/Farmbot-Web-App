@@ -5,7 +5,8 @@ describe Api::SequencesController do
   describe "#publish" do
     let(:user) { FactoryBot.create(:user) }
     let(:device) { user.device }
-    let(:sequence) { FakeSequence.create(device: user.device) }
+    let(:steps) { [{ kind: "wait", args: { milliseconds: 450 } }] }
+    let(:sequence) { FakeSequence.create(device: device, body: steps) }
 
     before :each do
       request.headers["accept"] = "application/json"
@@ -23,6 +24,8 @@ describe Api::SequencesController do
       expect(json[:author_device_id]).to eq(device.id)
       expect(json[:author_sequence_id]).to eq(sequence.id)
       expect(json[:published]).to be(true)
+      version = sequence.sequence_publication.sequence_versions.sole
+      expect(Fragments::Show.run!(owner: version).deep_symbolize_keys[:body]).to eq(steps)
     end
   end
 end

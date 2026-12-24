@@ -15,6 +15,40 @@ describe("selectPointsByCriteria()", () => {
     string_eq: {},
   });
 
+  it("selects no automatic members for a manual group", () => {
+    expect(selectPointsByCriteria(undefined, [fakePlant()])).toEqual([]);
+  });
+
+  it("requires all populated criteria and respects strict boundaries", () => {
+    const criteria = fakeCriteria();
+    criteria.day = { days_ago: 1, op: ">" };
+    criteria.string_eq = { pointer_type: ["Plant"], "meta.color": ["red"] };
+    criteria.number_gt = { x: 100 };
+    criteria.number_lt = { y: 400 };
+    const plant = fakePlant();
+    plant.body.x = 101;
+    plant.body.meta.color = "red";
+    plant.body.planted_at = "2020-02-18T20:00:00.000Z";
+    const onEdge = cloneDeep(plant);
+    onEdge.body.y = 400;
+    const tooYoung = cloneDeep(plant);
+    tooYoung.body.planted_at = "2020-02-19T20:00:00.000Z";
+    const now = moment("2020-02-20T20:00:00.000Z");
+    const matches = selectPointsByCriteria(criteria,
+      [tooYoung, plant, onEdge], now);
+    expect(matches).toEqual([plant]);
+    expect(now.toISOString()).toEqual("2020-02-20T20:00:00.000Z");
+  });
+
+  it("rejects unknown categories and mixed full and empty equality fields", () => {
+    const criteria = fakeCriteria();
+    const point = fakePoint();
+    const unknown = { ...criteria, unknown: {} };
+    expect(selectPointsByCriteria(unknown, [point])).toEqual([]);
+    criteria.number_eq = { x: [point.body.x], y: [] };
+    expect(selectPointsByCriteria(criteria, [point])).toEqual([]);
+  });
+
   it("matches color", () => {
     const criteria = fakeCriteria();
     criteria.number_eq = { x: [], y: undefined, z: [] };
@@ -58,6 +92,22 @@ describe("selectPointsByCriteria()", () => {
     const allPoints = [matchingPoint, otherPoint];
     const result = selectPointsByCriteria(criteria, allPoints);
     expect(result).toEqual([matchingPoint]);
+  });
+
+  it("checks age to the millisecond across time zones", () => {
+    const criteria = fakeCriteria();
+    const plant = fakePlant();
+    plant.body.planted_at = "2026-06-07T12:00:00-04:00";
+    const newer = fakePoint();
+    newer.body.created_at = "2026-06-07T16:00:00.001Z";
+    const older = fakePoint();
+    older.body.created_at = "2026-06-07T15:59:59.999Z";
+    const points = [plant, newer, older];
+    const now = moment.utc("2026-06-14T16:00:00Z");
+    criteria.day = { days_ago: 7, op: "<" };
+    expect(selectPointsByCriteria(criteria, points, now)).toEqual([newer]);
+    criteria.day.op = ">";
+    expect(selectPointsByCriteria(criteria, points, now)).toEqual([older]);
   });
 
   it("matches age greater than 1 day old", () => {
@@ -117,6 +167,31 @@ describe("selectPointsByCriteria()", () => {
 });
 
 describe("pointsSelectedByGroup()", () => {
+  it("lists manual members first and includes each matching point once", () => {
+    const group = fakePointGroup();
+    const plant = fakePlant();
+    const point = fakePoint();
+    const otherPlant = fakePlant();
+    plant.body.id = 101;
+    point.body.id = 102;
+    otherPlant.body.id = 103;
+    group.body.point_ids = [101, 102, 101, 999];
+    group.body.criteria.string_eq = { pointer_type: ["Plant"] };
+    expect(pointsSelectedByGroup(group, [otherPlant, point, plant]))
+      .toEqual([point, plant, otherPlant]);
+  });
+
+  it("lists each match once for a criteria-only group", () => {
+    const group = fakePointGroup();
+    group.body.point_ids = [];
+    group.body.criteria.string_eq = { "meta.color": ["red"] };
+    const point = fakePoint();
+    point.body.meta.color = "red";
+    const other = fakePoint();
+    other.body.meta.color = "blue";
+    expect(pointsSelectedByGroup(group, [point, other, point])).toEqual([point]);
+  });
+
   it("returns group points", () => {
     const group = fakePointGroup();
     group.body.point_ids = [1];

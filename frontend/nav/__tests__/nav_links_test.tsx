@@ -59,6 +59,28 @@ describe("<NavLinks />", () => {
     return link;
   };
 
+  it("links to the inventory when the panel is closed", () => {
+    const p = fakeProps();
+    p.designer.panelOpen = false;
+    const link = plantsLink(render(<NavLinks {...p} />).container);
+    expect(link).toHaveAttribute("href", Path.plants());
+  });
+
+  it("shows titles and the active panel for the current route", () => {
+    const p = fakeProps();
+    p.designer.panelOpen = true;
+    location.pathname = Path.mock(Path.plants());
+    const { container, rerender } = render(<NavLinks {...p} />);
+    expect(container.querySelector("a.active img")).toHaveAttribute(
+      "title", "Plants");
+    location.pathname = Path.mock(Path.weeds());
+    rerender(<NavLinks {...p} />);
+    expect(container.querySelector("a.active img")).toHaveAttribute(
+      "title", "Weeds");
+    expect(container.querySelector("a.active .nav-link-text"))
+      .toHaveAttribute("data-title", "Weeds");
+  });
+
   it("toggles the mobile nav menu", () => {
     const p = fakeProps();
     p.alertCount = 0;
@@ -134,7 +156,19 @@ describe("<NavLinks />", () => {
     });
   });
 
-  it("clicks inactive link: opens panel", () => {
+  it("opens a panel when the map is active", () => {
+    const p = fakeProps();
+    p.designer.panelOpen = false;
+    const dispatch = jest.fn();
+    p.dispatch = mockDispatch(dispatch);
+    const { container } = render(<NavLinks {...p} />);
+    fireEvent.click(plantsLink(container));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: Actions.SET_PANEL_OPEN, payload: true,
+    });
+  });
+
+  it("switches panels and clears the current grid", () => {
     location.pathname = Path.mock(Path.weeds());
     const p = fakeProps();
     p.designer.gridPlanting = {
@@ -145,14 +179,14 @@ describe("<NavLinks />", () => {
       itemName: "Mint",
       defaultSpacing: 250,
     };
-    const dispatch = jest.fn();
-    p.dispatch = mockDispatch(dispatch);
     const { container } = render(<NavLinks {...p} />);
-    fireEvent.click(plantsLink(container));
-    expect(p.close).toHaveBeenCalled();
-    expect(dispatch).toHaveBeenCalledWith({
-      type: Actions.SET_PANEL_OPEN, payload: true,
+    mockNavigate.mockImplementationOnce((url: string) => {
+      location.pathname = Path.mock(url);
     });
+    fireEvent.click(plantsLink(container));
+    expect(plantsLink(container)).toHaveClass("active");
+    expect(p.dispatch).toHaveBeenCalledTimes(1);
+    expect(p.close).toHaveBeenCalled();
     expect(p.dispatch).toHaveBeenCalledWith({
       type: Actions.CLEAR_GRID_PLANTING, payload: "grid-token",
     });

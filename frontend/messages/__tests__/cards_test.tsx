@@ -37,6 +37,7 @@ import { Path } from "../../internal_urls";
 import { API } from "../../api";
 import moment from "moment";
 import * as ui from "../../ui";
+import { WizardStepSlug } from "../../wizard/data";
 
 API.setBaseUrl("");
 
@@ -202,6 +203,7 @@ describe("<AlertCard />", () => {
   it("renders setup card: partially complete", () => {
     const stepResult = fakeWizardStepResult();
     stepResult.body.answer = true;
+    stepResult.body.slug = WizardStepSlug.intro;
     mockState.resources = buildResourceIndex([stepResult]);
     const p = fakeProps();
     p.alert.problem_tag = "api.setup.not_completed";

@@ -7,17 +7,42 @@ module Devices
                  :users, :webcam_feeds, :wizard_step_results, :ai_feedbacks,
                  :scene_objects]
 
+    PRELOAD = {
+      farm_events: [:fragment],
+      regimens: [:fragment, :regimen_items],
+    }
+
+    FLAT_ROWS = {
+      logs: FlatCollection.new(LogSerializer),
+      sensor_readings: FlatCollection.new(SensorReadingSerializer),
+      telemetries: FlatCollection.new(TelemetrySerializer),
+    }
+
     required { model :device, class: Device }
 
     def execute
       RESOURCES.each do |name|
-        model = device.send(name)
-        output[name] = model.try(:map, &:body_as_json) || x.body_as_json
+        output[name] = serialize(name, device.public_send(name))
       end
       output
     end
 
     private
+
+    def serialize(name, records)
+      if name == :point_groups
+        members = PointGroupSerializer.members_for(records)
+        return records.map { |group| PointGroupSerializer.new(group, members: members).as_json }
+      end
+
+      return Sequences::Show.each(records).to_a if name == :sequences
+      return ImageSerializer.collection(records.to_a) if name == :images
+      return PlantTemplate.collection(records).as_json if name == :plant_templates
+      return FLAT_ROWS[name].serialize(records) if FLAT_ROWS.key?(name)
+
+      records = records.preload(*PRELOAD[name]) if PRELOAD.key?(name)
+      records.map(&:body_as_json)
+    end
 
     def output
       @output ||= {
@@ -30,7 +55,7 @@ module Devices
         fbos_config: device.fbos_config,
         firmware_config: device.firmware_config,
         web_app_config: device.web_app_config,
-        points: device.points.map(&:force_serialization),
+        points: PointSerializer.collection(device.points),
       }
     end
   end

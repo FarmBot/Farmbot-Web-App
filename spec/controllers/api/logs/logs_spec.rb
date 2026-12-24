@@ -2,13 +2,31 @@ require "spec_helper"
 
 describe Api::LogsController do
   include Devise::Test::ControllerHelpers
+
   let(:user) { FactoryBot.create(:user) }
   let!(:logs) { FactoryBot.create_list(:log, 5, device: user.device) }
+
+  %i[index search].each do |action|
+    it "returns serialized log fields from #{action}" do
+      sign_in user
+      user.device.web_app_config.update!(info_log: 2)
+      log = FactoryBot.create(:log, device: user.device, type: "info", verbosity: 2,
+                                    channels: %w[toast espeak], message: "Watering", x: 0, y: -10)
+      other = FactoryBot.create(:log, type: "info", verbosity: 2)
+      get action
+      expect(json.pluck(:id)).not_to include(other.id)
+      row = json.find { |entry| entry[:id] == log.id }
+      expect(row).to include(message: "Watering", channels: %w[toast espeak], x: 0, y: -10,
+                             type: "info", verbosity: 2, created_at: log.created_at.to_i)
+      expect(row).not_to have_key(:device_id)
+    end
+  end
 
   describe "#index" do
     it "lists last x logs" do
       sign_in user
-      get :index
+      allow(Delayed::Worker).to receive(:delay_jobs).and_return(true)
+      expect { get :index }.not_to change(Delayed::Job, :count)
       expect(response.status).to eq(200)
       expect(json.length).to eq(logs.length)
       expect(json.first[:id]).to eq(logs.first.id)
@@ -20,7 +38,6 @@ describe Api::LogsController do
   describe "#create" do
     it "allows `assertion` logs" do
       sign_in user
-      before_count = Log.count
       body = {
         channels: [],
         major_version: 8,
@@ -40,24 +57,21 @@ describe Api::LogsController do
     it "creates one log (legacy format)" do
       sign_in user
       before_count = Log.count
-      now = DateTime.now - 37.3.hours
-      created_at = now.utc.to_i
-      post :create, body: {
-                      created_at: created_at,
-                      meta: { x: 1,
-                              y: 2,
-                              z: 3,
-                              type: "info" },
-                      channels: ["toast"],
-                      message: "Hello, world!",
-                    }.to_json,
-                    params: { format: :json }
+      created_at = 37.3.hours.ago.to_i
+      body = {
+        created_at: created_at,
+        meta: { x: 1, y: 2, z: 3, type: "info" },
+        channels: ["toast"],
+        message: "Hello, world!",
+      }
+      post :create, body: body.to_json, params: { format: :json }
       expect(response.status).to eq(200)
-      expect(Log.count).to be > before_count
-      expect(Log.last.message).to eq("Hello, world!")
-      expect(Log.last.device).to eq(user.device)
-      expect(Log.last.created_at.to_time.to_s).to eq(now.to_time.to_s)
-      expect(Log.last.created_at.to_time.utc_offset).to eq(now.to_time.utc_offset)
+      expect(Log.count).to eq(before_count + 1)
+      log = Log.last
+      expect(log.message).to eq("Hello, world!")
+      expect(log.device).to eq(user.device)
+      expect(log.created_at.to_i).to eq(created_at)
+      expect(log.created_at.utc_offset).to eq(0)
     end
 
     it "creates one log" do
@@ -127,18 +141,20 @@ describe Api::LogsController do
       sign_in user
       user.device.update!(max_log_age_in_days: 1)
       user.device.update!(max_log_count: 100)
-      get :index, params: { format: :json }
-      expect(response.status).to eq(200)
+      other = FactoryBot.create(:log, created_at: 2.days.ago)
+      run_jobs_now { get :index, params: { format: :json } }
+      expect(user.device.logs.count).to eq(50)
+      expect(Log.exists?(other.id)).to be(true)
       expect(json.length).to eq(50)
     end
 
-    it "deletes ALL logs" do
+    it "clears only the signed-in device's logs" do
       sign_in user
-      before = user.device.logs.count
+      other = FactoryBot.create(:log)
       delete :destroy, params: { id: "all" }
       expect(response.status).to eq(200)
-      expect(user.device.reload.logs.count).to be < before
-      expect(user.device.logs.count).to eq(0)
+      expect(user.device.logs.reload).to be_empty
+      expect(Log.exists?(other.id)).to be(true)
     end
 
     it "deletes specific log" do
@@ -178,37 +194,13 @@ describe Api::LogsController do
   end
 
   describe "#search" do
-    SEARCH_EXAMPLES = [
-      [1, "success"],
-      [1, "busy"],
-      [1, "warn"],
-      [1, "error"],
-      [1, "info"],
-      [1, "fun"],
-      [1, "debug"],
-
-      [2, "success"],
-      [2, "busy"],
-      [2, "warn"],
-      [2, "error"],
-      [2, "info"],
-      [2, "fun"],
-      [2, "debug"],
-
-      [3, "success"],
-      [3, "busy"],
-      [3, "warn"],
-      [3, "error"],
-      [3, "info"],
-      [3, "fun"],
-      [3, "debug"],
-    ]
+    let(:search_examples) { [1, 2, 3].product(%w[success busy warn error info fun debug]) }
 
     it "filters ALL logs based on log filtering settings in `WebAppConfig` " do
       sign_in user
       Log.destroy_all
       conf = user.device.web_app_config
-      SEARCH_EXAMPLES.map do |(verbosity, type)|
+      search_examples.each do |verbosity, type|
         FactoryBot.create(:log, device: user.device,
                                 verbosity: verbosity,
                                 type: type)
@@ -222,14 +214,14 @@ describe Api::LogsController do
                   debug_log: 3)
       get :search
       expect(response.status).to eq(200)
-      expect(json.length).to eq(SEARCH_EXAMPLES.length)
+      expect(json.length).to eq(search_examples.length)
     end
 
     it "filters NO logs based on log filtering settings in `WebAppConfig` " do
       sign_in user
       Log.destroy_all
       conf = user.device.web_app_config
-      SEARCH_EXAMPLES.map do |(verbosity, type)|
+      search_examples.each do |verbosity, type|
         FactoryBot.create(:log, device: user.device,
                                 verbosity: verbosity,
                                 type: type)

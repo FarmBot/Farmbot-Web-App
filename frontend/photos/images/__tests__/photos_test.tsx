@@ -286,6 +286,46 @@ describe("<Photos />", () => {
     expect(setShownMapImagesSpy).not.toHaveBeenCalled();
   });
 
+  it("navigates photos with one keyboard slider and a mark per photo", () => {
+    const p = fakeProps();
+    p.images = [fakeImage(), fakeImage(), fakeImage()];
+    p.currentImage = p.images[1];
+    const { container, rerender } = render(<Photos {...p} />);
+    const marks = container.querySelector<HTMLElement>(".photo-marks");
+    expect(marks?.style.backgroundSize).toEqual("50% 100%");
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    const slider = screen.getByRole("slider", { name: "Photos" });
+    expect(slider.getAttribute("aria-valuenow")).toEqual("1");
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(selectNextImageSpy).toHaveBeenCalledWith(p.images, 2);
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(selectNextImageSpy).toHaveBeenCalledWith(p.images, 0);
+
+    rerender(<Photos {...p} images={p.images.slice(1)} />);
+    expect(marks?.style.backgroundSize).toEqual("100% 100%");
+    rerender(<Photos {...p} images={[p.currentImage]} />);
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("preloads neighbors when the slider is released or canceled", () => {
+    const p = fakeProps();
+    p.flags.zMatch.value = false;
+    p.images = [fakeImage(), fakeImage(), fakeImage()];
+    p.images.forEach(i => i.body.attachment_processed_at = "2026-01-01");
+    p.currentImage = p.images[1];
+    const { container } = render(<Photos {...p} />);
+    const hidden = () => container.querySelectorAll(".image-jsx[hidden]");
+    const slider = screen.getByRole("slider", { name: "Photos" });
+    expect(hidden()).toHaveLength(2);
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(hidden()).toHaveLength(0);
+    fireEvent.keyUp(slider, { key: "ArrowLeft" });
+    expect(hidden()).toHaveLength(2);
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    fireEvent.touchCancel(slider);
+    expect(hidden()).toHaveLength(2);
+  });
+
   it("returns slider label", () => {
     const p = fakeProps();
     p.images = [fakeImage(), fakeImage(), fakeImage()];
@@ -313,6 +353,7 @@ describe("<Photos />", () => {
     image.uuid = "Image UUID";
     p.images = [image, fakeImage(), fakeImage()];
     const instance = new Photos(p);
+    setStateSync(instance);
     instance.onSliderChange(99);
     expect(dispatch).toHaveBeenCalledWith({
       type: Actions.SELECT_IMAGE, payload: image.uuid,

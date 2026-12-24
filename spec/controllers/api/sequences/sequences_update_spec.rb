@@ -90,6 +90,32 @@ describe Api::SequencesController do
       expect(json[:body]).to include("but got Hash")
     end
 
+    it 'saves and syncs the complete sequence with its nested arguments' do
+      sign_in user
+      sequence = FakeSequence.with_parameters(device: user.device)
+      body = [
+        { kind: "move_absolute", args: {
+          location: { kind: "coordinate", args: { x: 10, y: 20, z: 0 } },
+          offset: { kind: "coordinate", args: { x: 0, y: 0, z: 5 } },
+          speed: 50,
+        } },
+        { kind: "take_photo", args: {} },
+      ]
+      sequence.update!(updated_at: 1.day.ago)
+      input = { name: sequence.name, args: Sequence::DEFAULT_ARGS, body: body }
+      Transport.current.connection.clear!
+      patch :update, params: { id: sequence.id }, body: input.to_json, format: :json
+      expect(response.status).to eq(200)
+      expect(json.fetch(:body)).to eq(body)
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+      expect(Time.parse(json.fetch(:updated_at))).to be > sequence.updated_at
+      get :show, params: { id: sequence.id }
+      expect(json.fetch(:body)).to eq(body)
+      expect(Sequence.parameterized?(sequence.id)).to be(false)
+    end
+
     it 'updates existing sequences' do
       sign_in user
       sequence = FakeSequence.create(device: user.device)

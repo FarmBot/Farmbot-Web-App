@@ -10,14 +10,10 @@ module Api
       response.headers['Cache-Control'] = 'no-cache'
       response.stream.write '['
 
-      Sequence.where(device: current_device)
-              .includes(:sequence_publication, :sequence_version)
-              .each_with_index do |s, index|
-        # Load the sequence with all needed associations and convert to JSON
-        seq_json = Sequences::Show.run!(sequence: Sequence.with_usage_reports.find(s.id)).to_json
+      Sequences::Show.each(current_device.sequences).with_index do |sequence, index|
         # Append a comma for all but the first element to maintain valid JSON syntax
         response.stream.write ',' unless index.zero?
-        response.stream.write seq_json
+        response.stream.write sequence.to_json
       end
 
       response.stream.write ']'
@@ -40,15 +36,25 @@ module Api
     end
 
     def destroy
-      mutate Sequences::Destroy.run(sequence: sequence, device: current_device)
+      # Guard the dependency check against concurrent regimen assignments.
+      result = Sequence.transaction do
+        target = current_device.sequences.lock.find(params.expect(:id))
+        Sequences::Destroy.run(sequence: target, device: current_device)
+      end
+      mutate result
     end
 
     # Share your sequence with other people
     # POST /sequences/:id/publish
     def publish
-      mutate Sequences::Publish.run(copyright: params[:copyright],
-                                    sequence: sequence,
-                                    device: current_device)
+      # Validate and publish the same revision, even during concurrent edits.
+      result = Sequence.transaction do
+        target = current_device.sequences.lock.find(params.expect(:id))
+        Sequences::Publish.run(copyright: params[:copyright],
+                               sequence: target,
+                               device: current_device)
+      end
+      mutate result
     end
 
     # Unlist your sequence.
@@ -84,7 +90,7 @@ module Api
 
     # Retrieve a single sequence record directly associated with the current device
     def sequence
-      @sequence ||= Sequence.with_usage_reports.find_by!(id: params.expect(:id), device: current_device)
+      @sequence ||= current_device.sequences.find(params.expect(:id))
     end
   end
 end

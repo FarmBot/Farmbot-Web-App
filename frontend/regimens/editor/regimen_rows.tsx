@@ -25,7 +25,8 @@ export const RegimenRows = (props: RegimenRowsProps) =>
 
 const regimenDay = (dispatch: Function, resources: ResourceIndex) =>
   (group: CalendarRow, dayIndex: number) =>
-    <div className="regimen-day grid" key={dayIndex}>
+    <div className="regimen-day grid" key={group.day}
+      style={{ "--events": group.items.length } as React.CSSProperties}>
       <label> {t("Day {{day}}", { day: group.day })} </label>
       {group.items.map(regimenItemRow(dispatch, resources, dayIndex))}
     </div>;

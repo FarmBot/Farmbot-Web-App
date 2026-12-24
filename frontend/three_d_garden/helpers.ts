@@ -1,7 +1,15 @@
+import type { RootState } from "@react-three/fiber";
 import { Config } from "./config";
 import * as THREE from "three";
 import { AxisNumberProperty } from "../farm_designer/map/interfaces";
 import { round } from "../farm_designer/map/util";
+
+// Prepare offscreen materials together when lighting or clipping changes.
+// Three otherwise defers uniform lookups until each part enters the view.
+export const prepareSceneMaterials = ({ gl, scene, camera }: RootState) => {
+  gl.compile(scene, camera);
+  gl.info.programs?.forEach(program => program.getUniforms());
+};
 
 export const threeSpace = (position: number, max: number): number =>
   position - max / 2;

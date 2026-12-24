@@ -552,7 +552,10 @@
 
 .sequence-steps {
   .sequence-step {
-    &.hovered {
+    // Dropdowns render outside the step in a portal.
+    &.hovered,
+    &.visualized:hover,
+    body:has(> .bp6-portal:hover) &.visualized:has(.bp6-popover-open) {
       box-shadow: 0px 0px 15px #f70;
     }
     &.read-only {
@@ -861,7 +864,8 @@
         margin-right: 0.5rem;
       }
     }
-    &:hover {
+    &:hover,
+    &.sequence-list-item:focus-within {
       .fa-question-circle,
       .run-btn,
       .fa-ellipsis-v {

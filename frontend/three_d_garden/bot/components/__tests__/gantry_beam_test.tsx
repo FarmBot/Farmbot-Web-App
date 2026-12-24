@@ -128,6 +128,27 @@ describe("<GantryBeam />", () => {
     expect(lightStrip(container)).toBeTruthy();
   });
 
+  it("prepares scene materials once when the lights turn on", () => {
+    const state = (threeFiber.useThree as jest.Mock)();
+    const getUniforms = jest.fn();
+    state.gl.info.programs = [{ getUniforms }];
+    const three = jest.spyOn(threeFiber, "useThree")
+      .mockImplementation(selector => selector
+        ? selector(state as threeFiber.RootState)
+        : state);
+    const p = fakeProps();
+    const { rerender } = render(<GantryBeam {...p} />);
+    expect(state.gl.compile).not.toHaveBeenCalled();
+    const config = { ...p.config, light: true };
+    rerender(<GantryBeam {...p} config={config} />);
+    expect(state.gl.compile).toHaveBeenCalledWith(state.scene, state.camera);
+    rerender(<GantryBeam {...p} config={config}
+      configPosition={{ ...p.configPosition, x: 200 }} />);
+    expect(state.gl.compile).toHaveBeenCalledTimes(1);
+    expect(getUniforms).toHaveBeenCalledTimes(1);
+    three.mockRestore();
+  });
+
   it("renders alternative lights", () => {
     const p = fakeProps();
     p.config.light = true;
@@ -310,13 +331,22 @@ describe("<GantryBeam /> performance", () => {
       ?.getAttribute("position")).not.toEqual(initialPosition);
   });
 
-  it("keeps light shadow props", () => {
-    const wrapper = createRenderer(<GantryBeam {...realisticProps()} />);
+  it.each([
+    { beamLength: 550, count: 2, shadows: [150, 450] },
+    { beamLength: 1500, count: 5, shadows: [150, 750, 1350] },
+    { beamLength: 3000, count: 10, shadows: [150, 1050, 1950, 2850] },
+  ])("distributes shadows along a $beamLength mm beam", ({
+    beamLength, count, shadows,
+  }) => {
+    const p = realisticProps();
+    p.config.beamLength = beamLength;
+    const wrapper = createRenderer(<GantryBeam {...p} />);
     const spotLights = wrapper.root.findAll(node =>
       node.type == "div" && node.props.distance == 10000);
-    expect(spotLights).toHaveLength(10);
-    spotLights.forEach(light =>
-      expect(light.props.castShadow).toEqual(true));
+    expect(spotLights).toHaveLength(count);
+    expect(spotLights.every(light => light.props.intensity == 2)).toBeTruthy();
+    expect(spotLights.filter(light => light.props.castShadow)
+      .map(light => light.props.position[2])).toEqual(shadows);
     unmountRenderer(wrapper);
   });
 

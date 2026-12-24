@@ -12,11 +12,11 @@ import {
 import { SpecialStatus } from "farmbot";
 import { Panel } from "../panel_header";
 import { BooleanSetting } from "../../session_keys";
+import * as tours from "../../help/tours";
 import * as configStorageActions from "../../config_storage/actions";
 
 describe("<DesignerPanel />", () => {
   const wrappers: Array<{ unmount: () => void }> = [];
-  const originalUrl = `${location.pathname}${location.search}${location.hash}`;
   const track = <T extends { unmount: () => void }>(wrapper: T): T => {
     wrappers.push(wrapper);
     return wrapper;
@@ -32,7 +32,6 @@ describe("<DesignerPanel />", () => {
         wrapper.unmount();
       } catch { /* noop */ }
     });
-    history.pushState({}, "", originalUrl);
   });
 
   it("renders default panel", () => {
@@ -46,24 +45,79 @@ describe("<DesignerPanel />", () => {
     }
   });
 
+  const setupPanels = () => {
+    const viewport = document.body.appendChild(document.createElement("div"));
+    viewport.className = "farm-designer-panels";
+    Object.defineProperty(viewport, "clientHeight", { value: 600 });
+    const panel = (name: string, height: number) =>
+      <DesignerPanel key={name} panelName={name}>
+        <div ref={child => {
+          if (child) {
+            Object.defineProperty(child.parentElement, "offsetHeight", {
+              value: height,
+            });
+          }
+        }} />
+      </DesignerPanel>;
+    const { rerender } = track(render(panel("plants", 40000),
+      { container: viewport }));
+    return { viewport, panel, rerender };
+  };
+
+  it("animates between visible panel heights across navigations", () => {
+    const { viewport, panel, rerender } = setupPanels();
+    const opacity = () => viewport.style.getPropertyValue("--panel-start-opacity");
+    expect(opacity()).toEqual("");
+    (viewport.firstElementChild as HTMLElement).style.opacity = "1";
+    expect(viewport.querySelector("[data-resizing]")).toBeNull();
+    rerender(panel("details", 300));
+    const details = viewport.querySelector<HTMLElement>(".panel-container")!;
+    expect(opacity()).toEqual("1");
+    expect(details.style.getPropertyValue("--panel-from")).toEqual("600px");
+    expect(details.style.getPropertyValue("--panel-to")).toEqual("300px");
+
+    rerender(panel("plants", 40000));
+    expect(viewport.style.getPropertyValue("--panel-from")).toEqual("300px");
+    expect(viewport.style.getPropertyValue("--panel-to")).toEqual("600px");
+    rerender(panel("weeds", 50000));
+    expect(viewport.dataset.resizing).toBeUndefined();
+    expect(viewport.querySelector("[data-resizing]")).toBeNull();
+  });
+
+  it("opens at the target height after the previous panel closed", () => {
+    const { viewport, panel, rerender } = setupPanels();
+    (viewport.firstElementChild as HTMLElement).style.opacity = "1";
+    rerender(panel("details", 300));
+    viewport.setAttribute("inert", "");
+    rerender(<></>);
+    viewport.removeAttribute("inert");
+    rerender(panel("curves", 250));
+    expect(viewport.style.getPropertyValue("--panel-start-opacity")).toEqual("");
+    expect(viewport.querySelector("[data-resizing]")).toBeNull();
+    rerender(panel("plants", 40000));
+    expect(viewport.style.getPropertyValue("--panel-from")).toEqual("250px");
+  });
+
+  it("continues the fade at the target height when switching mid-slide", () => {
+    const { viewport, panel, rerender } = setupPanels();
+    rerender(panel("curves", 250));
+    (viewport.firstElementChild as HTMLElement).style.opacity = "0.4";
+    jest.spyOn(viewport, "getAnimations").mockReturnValue([
+      { transitionProperty: "transform" } as CSSTransition,
+    ]);
+    rerender(panel("plants", 40000));
+    expect(viewport.style.getPropertyValue("--panel-start-opacity")).toEqual("0.4");
+    expect(viewport.dataset.resizing).toBeUndefined();
+  });
+
   it("removes beacon", () => {
     jest.useFakeTimers();
-    history.pushState(
-      {},
-      "",
-      "/app/designer?tour=gettingStarted&tourStep=plants");
-    const { container, rerender } = track(render(
-      <DesignerPanel panelName={"plants"} />));
-    const hasBeaconClass = () =>
-      (container.firstElementChild?.className || "").split(" ").includes("beacon");
-    const initiallyHasBeacon = hasBeaconClass();
+    const beacon = jest.spyOn(tours, "maybeBeacon").mockReturnValue("beacon");
+    const { container } = track(render(<DesignerPanel panelName={"plants"} />));
+    expect(container.querySelector(".beacon")).toBeTruthy();
     act(() => { jest.runAllTimers(); });
-    rerender(<DesignerPanel panelName={"plants"} />);
-    if (initiallyHasBeacon) {
-      expect(hasBeaconClass()).toBeFalsy();
-    } else {
-      expect(hasBeaconClass()).toEqual(false);
-    }
+    expect(container.querySelector(".beacon")).toBeNull();
+    beacon.mockRestore();
   });
 });
 
@@ -137,38 +191,17 @@ describe("<DesignerPanelContent />", () => {
     panelName: Panel.Controls,
   });
 
-  const clearPanelContentNodes = () =>
-    document.querySelectorAll(".panel-content")
-      .forEach(node => node.remove());
-
-  beforeEach(() => {
-    clearPanelContentNodes();
-  });
-
-  afterEach(() => {
-    clearPanelContentNodes();
-  });
-
-  it("doesn't show content scroll indicator", () => {
-    jest.spyOn(document, "getElementsByClassName")
-      .mockReturnValue([{ scrollTop: 0 }] as unknown as HTMLCollectionOf<Element>);
-    const { container, unmount } = render(<DesignerPanelContent {...fakeProps()} />);
-    unmount();
-    const className = container.firstElementChild?.getAttribute("class") || "";
-    expect(className).not.toContain("scrolled");
-  });
-
-  it("shows content scroll indicator", () => {
-    jest.spyOn(document, "getElementsByClassName")
-      .mockReturnValue([{ scrollTop: 100 }] as unknown as HTMLCollectionOf<Element>);
-    const { container, unmount } = render(<DesignerPanelContent {...fakeProps()} />);
-    const className = container.firstElementChild?.className || "";
-    const lowerClassName = className.toLowerCase();
-    expect(className).toContain("panel-content");
-    expect(
-      lowerClassName.includes("controls-panel-content") ||
-      lowerClassName.includes("designer-panel-content"))
-      .toBeTruthy();
-    unmount();
+  it("shows the scroll indicator only on the scrolled panel", () => {
+    const { container } = render(<>
+      <DesignerPanelContent {...fakeProps()} />
+      <DesignerPanelContent panelName={Panel.Plants} />
+    </>);
+    const [first, second] = container.querySelectorAll(".panel-content");
+    expect(first).not.toHaveClass("scrolled");
+    fireEvent.scroll(first, { target: { scrollTop: 100 } });
+    expect(first).toHaveClass("scrolled");
+    expect(second).not.toHaveClass("scrolled");
+    fireEvent.scroll(first, { target: { scrollTop: 0 } });
+    expect(first).not.toHaveClass("scrolled");
   });
 });

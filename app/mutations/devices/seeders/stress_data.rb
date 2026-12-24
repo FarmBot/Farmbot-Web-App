@@ -41,6 +41,7 @@ module Devices
           attach_images(result.rows.flatten)
         end
         SensorReading.insert_all!(sensor_reading_rows)
+        add_stress_test
       end
 
       def update_demo_settings
@@ -58,7 +59,18 @@ module Devices
 
       private
 
+      def add_stress_test
+        sequence = SequenceSeeds::ALL.fetch(:STRESS_TEST).deep_dup
+        lua = sequence.dig(:body, 0, :args, :lua)
+        plants = device.point_groups.find_by!(name: "All plants")
+        photo = device.sequences.find_by!(name: SequenceSeeds::TAKE_PHOTO_OF_PLANT.fetch(:name))
+        lua.sub!("ALL_PLANTS_ID", plants.id.to_s)
+        lua.sub!("PHOTO_SEQUENCE_ID", photo.id.to_s)
+        Sequences::Create.run!(sequence, device: device)
+      end
+
       def plant_rows
+        water_curve_id = device.curves.find_by!(name: "Spinach water curve").id
         count.times.map do |i|
           crop_name, slug = CROP_DATA[i % CROP_DATA.length]
           x, y = coordinate(i)
@@ -72,6 +84,7 @@ module Devices
             openfarm_slug: slug,
             plant_stage: i.even? ? "planted" : "planned",
             planted_at: timestamp,
+            water_curve_id: water_curve_id,
             radius: 25,
             depth: 5,
             x: x,
@@ -210,8 +223,13 @@ module Devices
       end
 
       def timestamp(index)
-        @timestamp ||= Time.now
-        @timestamp - index.seconds
+        # Each timestamp is used in 13 columns across five batches of inserts.
+        # Let the adapter quote each generated time once.
+        @timestamps ||= Point.with_connection do |connection|
+          now = Time.now
+          Array.new(count) { |i| Arel.sql(connection.quote(now - i)) }
+        end
+        @timestamps.fetch(index)
       end
     end
   end

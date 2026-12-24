@@ -1,6 +1,6 @@
-import { RepeatWrapping, Texture } from "three";
+import { RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from "three";
 import { renderHook } from "@testing-library/react";
-import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
 import {
   getTextureVariant, textureVariantKey, useTextureVariant,
 } from "../texture_variants";
@@ -52,18 +52,40 @@ describe("texture variants", () => {
     expect(second.repeat.x).toEqual(0.3);
   });
 
+  it("shares image uploads and copies sampling settings across UV variants", () => {
+    const base = new Texture();
+    base.colorSpace = SRGBColorSpace;
+    base.anisotropy = 4;
+    base.needsUpdate = true;
+    const version = base.source.version;
+    const first = getTextureVariant(base, { repeat: [0.3, 0.5] });
+    const second = getTextureVariant(base, { rotation: Math.PI });
+    for (const texture of [first, second]) {
+      expect(texture.source).toBe(base.source);
+      expect(texture.source.version).toEqual(version);
+      expect(texture.version).toBeGreaterThan(0);
+      expect(texture.colorSpace).toEqual(SRGBColorSpace);
+      expect(texture.anisotropy).toEqual(4);
+    }
+    expect(first.repeat.toArray()).toEqual([0.3, 0.5]);
+    expect(second.repeat.toArray()).toEqual([1, 1]);
+    expect(second.rotation).toEqual(Math.PI);
+  });
+
   it("loads a base texture and returns a cached variant", () => {
-    (useTexture as unknown as jest.Mock).mockClear();
+    const base = new Texture();
+    (useLoader as unknown as jest.Mock).mockReturnValueOnce(base);
+    const options = {
+      wrapS: RepeatWrapping,
+      wrapT: RepeatWrapping,
+      repeat: [0.02, 0.05] as [number, number],
+    };
+    const url = "/3D/textures/wood.avif";
+    const { result } = renderHook(() => useTextureVariant(url, options));
 
-    const { result } = renderHook(() =>
-      useTextureVariant("/3D/textures/wood.avif", {
-        wrapS: RepeatWrapping,
-        wrapT: RepeatWrapping,
-        repeat: [0.02, 0.05],
-      }));
-
-    expect(useTexture).toHaveBeenCalledWith("/3D/textures/wood.avif");
-    expect(result.current.wrapS).toEqual(RepeatWrapping);
-    expect(result.current.wrapT).toEqual(RepeatWrapping);
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader, url);
+    expect(result.current).toBe(getTextureVariant(base, options));
+    expect(base.repeat.toArray()).toEqual([1, 1]);
+    expect(result.current.repeat.toArray()).toEqual([0.02, 0.05]);
   });
 });

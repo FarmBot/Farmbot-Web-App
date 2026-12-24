@@ -59,7 +59,7 @@ describe Api::CurvesController do
     expect(Curve.exists?(id)).to be false
   end
 
-  it 'prevents deletion' do
+  it 'keeps a curve assigned to a plant' do
     sign_in user
     curve = FactoryBot.create(:curve, device: device)
     id = curve.id
@@ -77,6 +77,7 @@ describe Api::CurvesController do
     expect(response.body)
     .to include("Can't delete curve because it is in use by plant 'new'")
     expect(Curve.exists?(id)).to be true
+    expect(device.points.sole.water_curve_id).to eq(id)
   end
 
   it 'shows' do

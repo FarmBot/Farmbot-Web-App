@@ -10,6 +10,31 @@ module Api
       render json: current_device
     end
 
+    # Keep large collections independent so they can download in parallel.
+    def bootstrap
+      device = current_device
+      resources = {
+        User: device.users,
+        Device: device,
+        FirmwareConfig: device.firmware_config,
+        FarmwareEnv: device.farmware_envs,
+        FarmwareInstallation: device.farmware_installations,
+        WebAppConfig: device.web_app_config,
+        SavedGarden: device.saved_gardens,
+        Curve: device.curves,
+        Peripheral: device.peripherals,
+        Sensor: device.sensors,
+        Tool: Tool.outer_join_slots(device.id),
+        Alert: device.alerts,
+        Folder: device.folders,
+        WebcamFeed: device.webcam_feeds,
+        WizardStepResult: device.wizard_step_results,
+      }
+      render json: resources.transform_values { |resource|
+        resource.respond_to?(:to_ary) ? resource.map(&:force_serialization) : resource.force_serialization
+      }
+    end
+
     # PATCH/PUT /api/device
     def update
       mutate Devices::Update.run(raw_json, device: current_device)

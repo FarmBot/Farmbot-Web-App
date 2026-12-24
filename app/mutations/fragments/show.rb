@@ -1,6 +1,6 @@
 module Fragments
   class Show < Mutations::Command
-    ENTRY = "internal_entry_point"
+    TERMINATORS = %w[nothing internal_entry_point].freeze
     EMPTY_FRAGMENT = { kind: "internal_farm_event",
                        args: {},
                        body: [] }
@@ -35,23 +35,24 @@ module Fragments
       result
     end
 
-    def recurse_into_body(node, body = [])
-      return body if [Kind.nothing, Kind.entry_point].include?(cache.kind(node))
-
-      body.push(node2cs(node))
-      recurse_into_body(cache.get_next(node), body)
+    def recurse_into_body(node)
+      body = []
+      until TERMINATORS.include?(cache.kind(node).value)
+        body << node2cs(node)
+        node = cache.get_next(node)
+      end
+      body
     end
 
     def fragment
-      @fragment ||= Fragment.preload(Fragment::EVERYTHING).where(owner: owner).first
+      return owner.fragment if owner.is_a?(SequenceVersion)
+
+      @fragment ||= Fragment.where(owner: owner).first
     end
 
     def entry_node
-      @entry_node ||= nodes.find_by(kind: Kind.cached_by_value(ENTRY))
-    end
-
-    def nodes
-      @nodes ||= fragment.nodes
+      entry_id = Kind.entry_point.id
+      fragment.nodes.find { |node| node.kind_id == entry_id }
     end
 
     def cache

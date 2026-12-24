@@ -48,8 +48,12 @@ FarmBot::Application.routes.draw do
     }.to_a.map { |(name, only)| resource name, only: only }
     get "/corpus" => "corpuses#show", as: :api_corpus
     get "/releases" => "releases#show", as: :releases
+    delete "/sensor_readings" => "sensor_readings#destroy_selected"
 
-    resources(:points, except: []) { post :search, on: :collection }
+    resources(:points, except: []) do
+      post :search, on: :collection
+      match :batch, via: [:post, :patch], on: :collection
+    end
 
     # Sequence sharing endpoints:
     post "/sequences/:id/publish" => "sequences#publish", as: :sequence_publish
@@ -79,6 +83,7 @@ FarmBot::Application.routes.draw do
     end
 
     get "/global_config" => "global_config#show", as: :global_config
+    get "/bootstrap" => "devices#bootstrap"
     get "/device/sync" => "devices#sync", as: :device_sync
     post "/device/seed" => "devices#seed", as: :device_seed
     post "/device/reset" => "devices#reset", as: :device_reset

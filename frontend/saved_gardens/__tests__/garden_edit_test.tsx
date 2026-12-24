@@ -3,7 +3,7 @@ import { render, fireEvent } from "@testing-library/react";
 import { RawEditGarden as EditGarden, mapStateToProps } from "../garden_edit";
 import { EditGardenProps } from "../interfaces";
 import {
-  fakePlantTemplate, fakeSavedGarden,
+  fakePlant, fakePlantTemplate, fakeSavedGarden,
 } from "../../__test_support__/fake_state/resources";
 import { clickButton } from "../../__test_support__/helpers";
 import * as savedGardenActions from "../actions";
@@ -35,6 +35,7 @@ describe("<EditGarden />", () => {
     gardenIsOpen: false,
     dispatch: jest.fn(),
     plantPointerCount: 0,
+    savingGrid: false,
     gardenPlants: [fakePlantTemplate()],
   });
 
@@ -146,6 +147,23 @@ describe("mapStateToProps()", () => {
     const props = mapStateToProps(state);
     expect(props.gardenIsOpen).toEqual(true);
     expect(props.savedGarden).toEqual(sg);
+  });
+
+  it("blocks applying a garden until relevant plant grids are saved", () => {
+    const sg = fakeSavedGarden();
+    sg.body.id = 42;
+    location.pathname = Path.mock(Path.savedGardens(42));
+    const state = fakeState();
+    state.resources = buildResourceIndex([sg]);
+    const template = fakePlantTemplate();
+    template.body.saved_garden_id = 42;
+    state.resources.index.savingGrids = { grid: [template] };
+    const { container } = render(<EditGarden {...mapStateToProps(state)} />);
+    expect(container.querySelector("[title='apply garden']")).toBeDisabled();
+    template.body.saved_garden_id = 43;
+    expect(mapStateToProps(state).savingGrid).toBeFalsy();
+    state.resources.index.savingGrids = { grid: [fakePlant()] };
+    expect(mapStateToProps(state).savingGrid).toBeTruthy();
   });
 
   it("doesn't find saved garden", () => {

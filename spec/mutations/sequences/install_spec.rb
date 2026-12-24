@@ -43,20 +43,39 @@ describe Sequences::Install do
       sequence: pub_seq,
       copyright: "FarmBot, Inc.")
     installed_version = publication.sequence_versions.last
-    installed = Sequences::Install.run!(
-      device: device,
-      sequence_version: installed_version)
+    Sequences::Install.run!(device: device, sequence_version: installed_version)
 
     Sequences::Unpublish.run!(device: other_device, sequence: pub_seq)
+    Sequences::Update.run!(sequence: pub_seq, device: other_device,
+                           name: pub_seq.name, args: Sequence::DEFAULT_ARGS,
+                           body: [{ kind: "wait", args: { milliseconds: 500 } }])
     republished = Sequences::Publish.run!(
       device: other_device,
       sequence: pub_seq,
       copyright: "FarmBot, Inc.")
     available_version = republished.sequence_versions.last
-    rendered = Sequences::Show.run!(sequence: Sequence.find(installed[:id]))
+    rendered = Sequences::Show.each(device.sequences).to_a.sole
 
-    expect(rendered.dig(:body, 0, :kind)).to eq("wait")
+    expect(rendered[:body].map(&:deep_symbolize_keys)).to eq(body)
     expect(rendered[:sequence_version_id]).to eq(installed_version.id)
     expect(rendered[:sequence_versions]).to eq([available_version.id])
+  end
+
+  it "lists the local steps and upstream versions for a fork" do
+    source = FakeSequence.create(device: other_device)
+    publication = Sequences::Publish.run!(device: other_device,
+                                          sequence: source, copyright: "FarmBot, Inc.")
+    version = publication.sequence_versions.sole
+    installed = Sequences::Install.run!(device: device, sequence_version: version)
+    body = [{ kind: "wait", args: { milliseconds: 20 } }]
+    Sequences::Update.run!(sequence: device.sequences.find(installed[:id]),
+                           device: device, name: "Fork", forked: true,
+                           args: Sequence::DEFAULT_ARGS, body: body)
+
+    rendered = Sequences::Show.each(device.sequences).to_a.sole
+
+    expect(rendered[:forked]).to be(true)
+    expect(rendered[:body].map(&:deep_symbolize_keys)).to eq(body)
+    expect(rendered[:sequence_versions]).to eq([version.id])
   end
 end

@@ -441,7 +441,12 @@ textarea:focus {
 }
 
 .beacon-transition {
-  transition: border 1s, border-radius 1s, box-shadow 1s;
+  $beacon: border 1s, border-radius 1s, box-shadow 1s;
+
+  transition: $beacon;
+  &.panel-container {
+    transition: $beacon, opacity var(--panel-duration, 0s) ease;
+  }
 }
 
 .beacon {

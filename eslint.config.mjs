@@ -1,11 +1,22 @@
 import js from "@eslint/js";
 import tsParser from "@typescript-eslint/parser";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
-import noNullPlugin from "eslint-plugin-no-null";
 import promisePlugin from "eslint-plugin-promise";
 import reactHooksPlugin from "eslint-plugin-react-hooks";
-import reactThreePlugin from "@react-three/eslint-plugin";
 import globals from "globals";
+
+// Keep a dedicated rule ID so null exceptions only suppress this check.
+const noNullPlugin = {
+  rules: {
+    "no-null": {
+      meta: { schema: [] },
+      create: context => ({
+        "Literal[raw='null']": node =>
+          context.report({ node, message: "Use undefined instead of null." }),
+      }),
+    },
+  },
+};
 
 export default [
   {
@@ -44,14 +55,12 @@ export default [
       "no-null": noNullPlugin,
       promise: promisePlugin,
       "react-hooks": reactHooksPlugin,
-      "@react-three": reactThreePlugin,
     },
     rules: {
       ...tsPlugin.configs.recommended.rules,
       ...tsPlugin.configs["recommended-type-checked"].rules,
       ...promisePlugin.configs.recommended.rules,
       ...reactHooksPlugin.configs.recommended.rules,
-      ...reactThreePlugin.configs.recommended.rules,
       "@typescript-eslint/await-thenable": "off",
       "@typescript-eslint/consistent-type-assertions": "error",
       "@typescript-eslint/explicit-function-return-type": "off",
@@ -153,6 +162,15 @@ export default [
       "no-shadow": "off",
       "no-restricted-syntax": [
         "error",
+        {
+          selector: "CallExpression[callee.name=useFrame] NewExpression",
+          message: "Create objects outside useFrame and reuse them across frames.",
+        },
+        {
+          selector: "CallExpression[callee.name=useFrame] CallExpression " +
+            "MemberExpression Identifier[name=clone]",
+          message: "Reuse an existing object to avoid cloning inside useFrame.",
+        },
         {
           selector:
             "JSXOpeningElement > JSXSpreadAttribute ~ JSXAttribute[name.name='key']",

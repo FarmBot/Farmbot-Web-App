@@ -17,6 +17,20 @@ describe DashboardController do
         .to eq("index.js")
     end
 
+    it "versions the development script by its local build time" do
+      allow(Rails.env).to receive(:development?).and_return(true)
+      Dir.mktmpdir do |dir|
+        allow(Rails).to receive(:public_path).and_return(Pathname.new(dir))
+        file = Rails.public_path.join("assets/dist/main_app-index.js")
+        file.dirname.mkpath
+        file.write("export {}")
+        get :main_app
+        expect(controller.view_assigns["js_assets"]).to eq([
+          "/assets/dist/main_app-index.js#{DashboardController::CACHE_BUST_STRING}&mtime=#{file.mtime.to_f}",
+        ])
+      end
+    end
+
     it "renders the terms of service" do
       get :tos_update
       expect(response.status).to eq(200)

@@ -1,6 +1,8 @@
 import React from "react";
 import { clone } from "lodash";
 import { useTexture } from "@react-three/drei";
+import { useLoader } from "@react-three/fiber";
+import { TextureLoader } from "three";
 import { INITIAL } from "../config";
 import {
   getSectionOverlayLayout, SectionGroundOverlays,
@@ -70,7 +72,7 @@ describe("section ground overlays", () => {
     expect(soilMaterial.props.polygonOffset).toEqual(true);
     expect(soilMaterial.props.polygonOffsetFactor).toEqual(-1);
     expect(soilMaterial.props.polygonOffsetUnits).toEqual(-1);
-    expect(useTexture).toHaveBeenCalledWith(ASSETS.textures.wood);
+    expect(useLoader).toHaveBeenCalledWith(TextureLoader, ASSETS.textures.wood);
     expect(useTexture).toHaveBeenCalledWith(
       ASSETS.textures.soil + "?=soilT");
     [bed, soil].map(mesh =>

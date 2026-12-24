@@ -3,7 +3,6 @@ import { TaggedWeedPointer } from "farmbot";
 import { Actions } from "../constants";
 import { useNavigate } from "react-router";
 import { t } from "../i18next_wrapper";
-import { genericWeedIcon, svgToUrl } from "../point_groups/point_group_item";
 import { getMode } from "../farm_designer/map/util";
 import { Mode } from "../farm_designer/map/interfaces";
 import { mapPointClickAction, selectPoint } from "../farm_designer/map/actions";
@@ -56,13 +55,9 @@ export const WeedInventoryItem = React.memo((props: WeedInventoryItemProps) => {
     onMouseLeave={() => toggle("leave")}
     onClick={click}>
     <span className={"weed-item-icon"}
-      style={{ transform: `scale(${scale})` }}>
+      style={{ color: weed.meta.color || "red", transform: `scale(${scale})` }}>
       <img className={"weed-icon"}
         src={FilePath.DEFAULT_WEED_ICON}
-        width={32}
-        height={32} />
-      <img
-        src={svgToUrl(genericWeedIcon(weed.meta.color))}
         width={32}
         height={32} />
     </span>

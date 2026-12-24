@@ -48,7 +48,8 @@
   .fa-trash {
     color: $transparent;
     &:hover {
-      color: unset; // sass-lint:disable-line variable-for-property
+      // stylelint-disable-next-line declaration-property-value-allowed-list
+      color: unset;
     }
   }
   .sensor-history-table-contents {

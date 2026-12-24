@@ -30,11 +30,11 @@ export const THREE_D_LOAD_STEP_DEPENDENCIES: StepDependencies = {
   environment: [],
   bed: ["environment"],
   grid: ["bed"],
-  plants: ["grid"],
-  weeds: ["grid"],
-  points: ["grid"],
-  farmbot: ["grid"],
-  details: ["farmbot"],
+  plants: ["bed"],
+  weeds: ["bed"],
+  points: ["bed"],
+  farmbot: ["bed"],
+  details: ["grid", "farmbot"],
 };
 
 interface ReadyAction {
@@ -218,6 +218,7 @@ interface LoadInGroupProps {
   fromScale?: number | [number, number, number];
   toScale?: number | [number, number, number];
   fadeIn?: boolean;
+  dimmedGroup?: string;
   animateExit?: boolean;
   hideAfterExit?: boolean;
   preserveDepthWrite?: boolean;
@@ -295,10 +296,25 @@ export const LoadInGroup = (props: LoadInGroupProps) => {
 
   React.useLayoutEffect(() => {
     if (!props.fadeIn) { return; }
-    applyOpacity(opacityRef.current);
-  }, [applyOpacity, props.fadeIn]);
-
-  React.useEffect(() => restoreMaterialBinding, [restoreMaterialBinding]);
+    // Layer the entrance fade over the dimmed materials, then unwind in
+    // reverse order even when the group becomes fully opaque mid-animation.
+    const group = props.dimmedGroup &&
+      groupRef.current?.getObjectByName(props.dimmedGroup);
+    const dim = group
+      ? createFocusMaterialBinding(group, {
+        preserveDepthWrite: props.preserveDepthWrite,
+      })
+      : undefined;
+    dim?.apply(0.5);
+    if (opacityRef.current < 1) { applyOpacity(opacityRef.current); }
+    return () => {
+      restoreMaterialBinding();
+      dim?.restore();
+    };
+  }, [
+    applyOpacity, props.dimmedGroup, props.fadeIn, props.preserveDepthWrite,
+    restoreMaterialBinding,
+  ]);
 
   return <AnimatedGroup
     ref={setRef}
@@ -344,6 +360,7 @@ interface FallInGroupProps {
   config?: LoadInSpringConfig;
   distance?: number;
   fadeIn?: boolean;
+  dimmedGroup?: string;
   animateExit?: boolean;
   hideAfterExit?: boolean;
   preserveDepthWrite?: boolean;
@@ -360,6 +377,7 @@ export const FallInGroup = (props: FallInGroupProps) =>
     fromScale={1.02}
     toScale={1}
     fadeIn={props.fadeIn}
+    dimmedGroup={props.dimmedGroup}
     animateExit={props.animateExit}
     hideAfterExit={props.hideAfterExit}
     preserveDepthWrite={props.preserveDepthWrite}>

@@ -8,7 +8,7 @@ import {
 } from "../../../__test_support__/fake_state/resources";
 let mockResources = buildResourceIndex([]);
 
-import { csToLua, filterPoint } from "../util";
+import { clean, csToLua, filterPoint } from "../util";
 import { store } from "../../../redux/store";
 import {
   EmergencyLock,
@@ -38,6 +38,15 @@ beforeEach(() => {
 
 afterAll(() => {
   (store as unknown as { getState: Function }).getState = originalGetState;
+});
+
+describe("clean()", () => {
+  it("omits null fields in Lua without mutating the resource", () => {
+    // eslint-disable-next-line no-null/no-null
+    const body = { id: 7, name: "", active: false, tool_id: null, x: 0 };
+    expect(clean(body)).toEqual({ ...body, tool_id: undefined });
+    expect(body.tool_id).toBeNull();
+  });
 });
 
 describe("csToLua()", () => {

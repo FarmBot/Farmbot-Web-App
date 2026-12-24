@@ -1,6 +1,8 @@
 module Api
   class LogsController < Api::AbstractController
-    before_action :trim_logs
+    ROWS = FlatCollection.new(LogSerializer)
+
+    after_action :trim_logs
 
     SEARCH_FIELDS = {
       message: :to_s,
@@ -34,7 +36,7 @@ module Api
         .where(where_clause, *where_values)
         .where(search_params)
 
-      render json: logs
+      render json: ROWS.serialize(logs).to_json
     end
 
     def create
@@ -42,22 +44,23 @@ module Api
     end
 
     def index
-      render json: current_device.limited_log_list
+      render json: ROWS.serialize(current_device.limited_log_list).to_json
     end
 
     def destroy
       if params[:id] == "all"
-        render json: (current_device.logs.destroy_all && "")
+        current_device.logs.delete_all
       else
-        render json: (current_device.logs.find(params.expect(:id)).destroy! && "")
+        current_device.logs.find(params.expect(:id)).destroy!
       end
+      render json: ""
     end
 
     private
 
     def trim_logs
       # WARNING: This is a slow method. Perform in background.
-      current_device.delay.trim_excess_logs
+      current_device.delay.trim_excess_logs if current_device.excess_logs.exists?
     end
 
     def search_params

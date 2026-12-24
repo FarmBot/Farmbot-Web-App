@@ -20,6 +20,21 @@ describe Api::FarmEventsController do
         repeat: 1 }
     end
 
+    it "saves and syncs an empty variable list without a fragment" do
+      sign_in user
+      payload = generic_fe.merge(body: [])
+      Transport.current.connection.clear!
+      post :create, body: payload.to_json, format: :json
+
+      expect(response.status).to eq(200)
+      expect(json.fetch(:body)).to eq([])
+      record = user.device.farm_events.find(json.fetch(:id))
+      expect(record.fragment).to be_nil
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+    end
+
     it "processes properly formed celery script" do
       sign_in user
       payload = generic_fe.merge(body: [

@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import {
   RawGroupDetail as GroupDetail, mapStateToProps,
-  GroupDetailProps,
+  GroupDetailProps, groupDetailPropsEqual,
 } from "../group_detail";
 import { findGroupFromUrl } from "../find_group_from_url";
 import { fakeState } from "../../__test_support__/fake_state";
@@ -125,6 +125,32 @@ describe("findGroupFromUrl()", () => {
 });
 
 describe("mapStateToProps()", () => {
+  it("keeps static group data stable while tracking panel and bot changes", () => {
+    const state = fakeState();
+    const group = fakePointGroup();
+    group.body.id = 1;
+    location.pathname = Path.mock(Path.groups(1));
+    state.resources = buildResourceIndex([group]);
+    const current = mapStateToProps(state);
+    expect(current.group).toEqual(group);
+    expect(groupDetailPropsEqual(mapStateToProps(state), current)).toBe(true);
+    const x = { ...current.botSize.x, value: current.botSize.x.value + 10 };
+    const resized = { ...current, botSize: { ...current.botSize, x } };
+    expect(groupDetailPropsEqual(resized, current)).toBe(false);
+    state.resources.consumers.farm_designer.tryGroupSortType = "random";
+    expect(groupDetailPropsEqual(mapStateToProps(state), current)).toBe(false);
+    location.pathname = Path.mock(Path.groups(2));
+    expect(mapStateToProps(state).group).toBeUndefined();
+    expect(groupDetailPropsEqual(mapStateToProps(state), current)).toBe(false);
+  });
+
+  it("refreshes groups with age criteria even when resources are stable", () => {
+    const group = fakePointGroup();
+    group.body.criteria.day = { op: ">", days_ago: 3 };
+    const current = { ...mapStateToProps(fakeState()), group };
+    expect(groupDetailPropsEqual(current, current)).toBe(false);
+  });
+
   it("returns quadrant", () => {
     const state = fakeState();
     const webAppConfig = fakeWebAppConfig();

@@ -21,8 +21,8 @@ class PrimaryNode < ApplicationRecord
 
   before_save :next_must_be_body_node
 
-  def next_must_be_body_node
-    raise "NO!" if (next_id && self.class.find(next_id).parent_arg_name)
+  def next_must_be_body_node(node = nil)
+    raise "NO!" if next_id && (node || self.class.find(next_id)).parent_arg_name
   end
 
   def parent

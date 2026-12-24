@@ -43,6 +43,28 @@ describe("calculateImageAgeInfo()", () => {
 });
 
 describe("imageInRange()", () => {
+  it("uses exclusive boundaries across time zones", () => {
+    const image = fakeImage();
+    image.body.created_at = "2026-09-30T05:00:00.000Z";
+    const bound = "2026-09-30T01:00:00-04:00";
+    expect(imageInRange(image, bound, undefined).value).toBe(false);
+    expect(imageInRange(image, undefined, bound).value).toBe(false);
+    const earlier = "2026-09-30T00:59:59-04";
+    expect(imageInRange(image, earlier, undefined).value).toBe(true);
+  });
+
+  it("supports local date limits and explains the result", () => {
+    const image = fakeImage();
+    image.body.created_at = new Date(2026, 8, 30).toISOString();
+    expect(imageInRange(image, "2026-09-30", undefined).value).toBe(false);
+    expect(imageInRange(image, undefined, "2026-09-30").value).toBe(false);
+    image.body.created_at = "2026-09-30T00:00:01";
+    const flag = imageInRange(image, "2026-09-30", "2026-10-01");
+    expect(flag.value).toBe(true);
+    expect(flag.reason).toContain("afterBegin: true");
+    expect(flag.reason).toContain("beforeEnd: true");
+  });
+
   it("is before", () => {
     const image = fakeImage();
     image.body.created_at = "2018-01-22T05:00:00.000Z";

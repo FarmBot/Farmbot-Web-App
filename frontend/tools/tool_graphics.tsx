@@ -85,6 +85,10 @@ export const MountedToolUTM = (props: { kitVersion: string }) => {
 
 export const toolPreviewAvailable = () => {
   try {
+    // Only query a canvas Three has initialized, so we never set its options.
+    const garden = document.querySelector<HTMLCanvasElement>(
+      ".three-d-garden canvas[data-engine]");
+    if (garden?.getContext("webgl2")?.isContextLost() === false) { return true; }
     const context = document.createElement("canvas").getContext("webgl2");
     context?.getExtension("WEBGL_lose_context")?.loseContext();
     return !!context;

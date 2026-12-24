@@ -4,7 +4,10 @@ import {
 } from "@testing-library/react";
 import { clone } from "lodash";
 import { Xyz } from "farmbot";
-import { Vector3 } from "three";
+import { InterleavedBufferAttribute, Object3D, Vector3 } from "three";
+import * as drei from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import { Line2 } from "three-stdlib";
 import { INITIAL } from "../../config";
 import * as controls from "../../controls";
 import * as deviceActions from "../../../devices/actions";
@@ -824,6 +827,63 @@ describe("<NativeJogControlPair />", () => {
       "[name='bot-jog-x-target-utm-shadow']",
     )).toHaveAttribute("position", "-212,-160,435");
     expect(NATIVE_JOG_GUIDE_COLOR).toEqual("orange");
+  });
+
+  it("tracks the tool mount and drag target in a shared guide buffer", () => {
+    const lines = jest.spyOn(drei, "Line");
+    const line = new Line2();
+    line.geometry.setPositions([0, 0, 0, 0, 0, 0]);
+    const utm = new Object3D();
+    const p = props("x");
+    p.config = { ...p.config, mirrorX: false };
+    const preview = (distance: number) => <NativeJogWorldPreview
+      axis={"x"} name={"bot-jog-x"} config={p.config}
+      getZ={() => 0} utmRef={{ current: utm }}
+      preview={{
+        distance, dragging: true, pending: false, sawBusy: false, start: 10,
+        world: {
+          controlPositions: [],
+          gardenPosition: { x: 10, y: 20, z: 0 },
+          utmPosition: [10, 20, 30],
+        },
+      }} />;
+    const { rerender } = render(preview(35));
+    const guide = lines.mock.calls[0][0];
+    const crosshair = (axis: string) => lines.mock.calls.find(([line]) =>
+      line.name == "bot-jog-x-target-" + axis + "-crosshair")![0];
+    const x = crosshair("x");
+    const y = crosshair("y");
+    (guide.ref as React.RefObject<Line2>).current = line;
+    const { instanceStart, instanceEnd } = line.geometry.attributes;
+    utm.position.set(15, 25, 30);
+    rerender(preview(45));
+    expect(instanceStart.getX(0)).toEqual(15);
+    expect(instanceEnd.getX(0)).toEqual(55);
+    const frames = (useFrame as jest.Mock).mock.calls;
+    const update = frames[frames.length - 1][0];
+    const buffer = (instanceStart as InterleavedBufferAttribute).data;
+    const version = buffer.version;
+    update();
+    expect(buffer.version).toEqual(version);
+    utm.position.x = 65;
+    update();
+    expect(buffer.version).toBeGreaterThan(version);
+    expect(instanceStart.getX(0)).toEqual(65);
+    expect(line.geometry.boundingSphere?.center.x).toEqual(60);
+    expect(line.geometry.boundingBox?.max.x).toEqual(65);
+    lines.mockClear();
+    rerender(preview(65));
+    expect(lines.mock.calls[0][0].points).toBe(guide.points);
+    expect(crosshair("x").points).toBe(x.points);
+    expect(crosshair("x").position).toEqual(x.position);
+    expect(crosshair("y").points).toBe(y.points);
+    const [left, top, height] = y.position as ControlPoint;
+    expect(crosshair("y").position).toEqual([left + 30, top, height]);
+    expect(line.geometry.attributes.instanceEnd).toBe(instanceEnd);
+    expect(instanceEnd.getX(0)).toEqual(75);
+    line.geometry.dispose();
+    line.material.dispose();
+    lines.mockRestore();
   });
 
   it("keeps retained controls gray after release at a bound", () => {

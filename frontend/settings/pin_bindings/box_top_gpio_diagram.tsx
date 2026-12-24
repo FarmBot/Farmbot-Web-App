@@ -139,7 +139,7 @@ export class BoxTopButtons
         this.setState({ hoveredPin: hovered });
     };
 
-  findBinding = findBinding(this.props.resources);
+  findBinding = (pin: number) => findBinding(this.props.resources)(pin);
 
   render() {
     const {

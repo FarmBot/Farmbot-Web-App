@@ -22,10 +22,11 @@ module Api
 
     def destroy
       if params[:id] == "all"
-        render json: (current_device.farmware_envs.destroy_all && "")
+        FarmwareEnv.delete_all_and_sync(current_device)
       else
-        render json: (farmware_env.destroy! && "")
+        farmware_env.destroy!
       end
+      render json: ""
     end
 
     private

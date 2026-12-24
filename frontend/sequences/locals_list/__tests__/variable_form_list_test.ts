@@ -71,6 +71,23 @@ describe("variableFormList()", () => {
       .toEqual(expect.objectContaining({ headingId: "Weed" }));
   });
 
+  it("shares locations across steps and refreshes them on edits", () => {
+    const plant = fakePlant();
+    plant.body.id = 42;
+    plant.body.name = "Carrot";
+    const resources = buildResourceIndex([plant]).index;
+    const offset = { label: "Offset", value: "offset" };
+    const first = variableFormList(resources, [offset]);
+    const second = variableFormList(resources, []);
+    const item = (list: typeof first) => list.find(ddi => ddi.value === "42");
+    expect(item(first)?.label).toContain("Carrot");
+    expect(item(second)).toBe(item(first));
+    expect(second).not.toContain(offset);
+    const updated = { ...plant, body: { ...plant.body, name: "Radish" } };
+    const next = buildResourceIndex([updated]).index;
+    expect(item(variableFormList(next, []))?.label).toContain("Radish");
+  });
+
   it("returns empty dropdown list", () => {
     const resources = buildResourceIndex([]).index;
     expect(variableFormList(resources, []))
@@ -105,6 +122,24 @@ describe("variableFormList()", () => {
           heading: true,
         },
       ]);
+  });
+
+  it("offers custom values and variables for number and text fields", () => {
+    const resources = buildResourceIndex([fakePlant(), fakePoint()]).index;
+    const variable = { label: "Dose", value: "dose", headingId: "Variable" };
+    const list = (type: VariableType) =>
+      variableFormList(resources, [], [variable], true, type);
+    const heading = {
+      label: "Variables", value: 0, heading: true, headingId: "Variable",
+    };
+    expect(list(VariableType.Number)).toEqual([
+      { label: "Custom number", value: 0, headingId: "Numeric" },
+      heading, variable,
+    ]);
+    expect(list(VariableType.Text)).toEqual([
+      { label: "Custom text", value: "", headingId: "Text" },
+      heading, variable,
+    ]);
   });
 
   it("returns resource dropdown list", () => {

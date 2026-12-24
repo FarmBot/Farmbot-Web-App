@@ -29,6 +29,7 @@ import { arrayUnwrap } from "../resources/util";
 import { findByUuid } from "../resources/reducer_support";
 import { assign, noop } from "lodash";
 import { t } from "../i18next_wrapper";
+import { warning } from "../toast/toast";
 import { appIsReadonly } from "../read_only_mode/app_is_read_only";
 
 export function edit(tr: TaggedResource, changes: Partial<typeof tr.body>):
@@ -137,12 +138,27 @@ export function initSave<T extends TaggedResource>(kind: T["kind"],
   };
 }
 
-export function save(uuid: string) {
+export function save(uuid: string, changes?: Partial<TaggedResource["body"]>) {
   return function (dispatch: Function, getState: GetState) {
     const resource = findByUuid(getState().resources.index, uuid);
+    // An immediate edit can enter SAVING in the same index update.
+    if (changes) {
+      if (resource.kind != "WebAppConfig"
+        && appIsReadonly(getState().resources.index)) {
+        warning(t("Refusing to modify data in read-only mode"));
+        return Promise.reject("Application is in read-only mode.");
+      }
+      const action = edit(resource, changes);
+      action.payload.specialStatus = SpecialStatus.SAVING;
+      dispatch(action);
+      const edited = findByUuid(getState().resources.index, uuid);
+      if (edited.specialStatus == SpecialStatus.SAVING) {
+        return dispatch(savePending(uuid, SpecialStatus.DIRTY));
+      }
+    }
     const oldStatus = resource.specialStatus;
     dispatch({ type: Actions.SAVE_RESOURCE_START, payload: resource });
-    return dispatch(update(uuid, oldStatus));
+    return dispatch(savePending(uuid, oldStatus));
   };
 }
 
@@ -191,11 +207,20 @@ interface AjaxUpdatePayload {
   statusBeforeError: SpecialStatus;
 }
 
-function update(uuid: string, statusBeforeError: SpecialStatus) {
+/** Send a save for a resource already marked SAVING in the store. */
+export function savePending(uuid: string, statusBeforeError: SpecialStatus) {
   return function (dispatch: Function, getState: GetState) {
     const { index } = getState().resources;
-    const payl: AjaxUpdatePayload = { index, uuid, dispatch, statusBeforeError };
-    return updateViaAjax(payl);
+    // A point can be deleted while its save is in flight.
+    const dispatchResult = (action: ReduxAction<unknown>) => {
+      if (index.references[uuid]?.kind != "Point"
+        || getState().resources.index.references[uuid]) {
+        dispatch(action);
+      }
+    };
+    return updateViaAjax({
+      index, uuid, dispatch: dispatchResult, statusBeforeError,
+    });
   };
 }
 
@@ -268,7 +293,11 @@ export function saveAll(input: TaggedResource[],
         maybeStartTracking(uuid);
         return dispatch(save(uuid));
       });
-    return Promise.all(p).then(callback, errBack);
+    // Let all outstanding writes finish before another edit or retry.
+    return Promise.all(p).then(callback, async err => {
+      await Promise.allSettled(p);
+      return errBack(err);
+    });
   };
 }
 
@@ -315,7 +344,7 @@ export function urlFor(tag: ResourceName) {
 const SINGULAR_RESOURCE: ResourceName[] =
   ["WebAppConfig", "FbosConfig", "FirmwareConfig"];
 
-/** Shared functionality in create() and update(). */
+/** Shared functionality in create() and savePending(). */
 export function updateViaAjax(payl: AjaxUpdatePayload) {
   const { uuid, statusBeforeError, dispatch, index } = payl;
   const resource = findByUuid(index, uuid);

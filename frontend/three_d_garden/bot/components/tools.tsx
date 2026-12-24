@@ -333,9 +333,12 @@ const ToolsBase = (props: ToolsProps) => {
   const positionHelpers =
     React.useMemo(() => getToolPositionHelpers(props.config), [props.config]);
 
+  // Choose troughs and nozzles by Y, but keep models attached when slots move.
+  const orderedTools = React.useMemo(() =>
+    promoTools ? tools : sortBy(tools, "id"), [promoTools, tools]);
   const visibleTools = frame == "all"
-    ? tools
-    : tools.filter(tool => tool.mountFrame == frame);
+    ? orderedTools
+    : orderedTools.filter(tool => tool.mountFrame == frame);
   const showMountedTool = frame == "all" || frame == "z-axis";
   const showStationaryToolbay = frame == "all" || frame == "stationary";
   const version = getBotVersion(props.config.kitVersion);
@@ -384,7 +387,7 @@ const ToolsBase = (props: ToolsProps) => {
         y: props.configPosition.y,
         z: props.configPosition.z,
       }, tool.mountStage);
-      return <Tool key={i}
+      return <Tool key={tool.id ?? `preview-${i}`}
         wateringSource={tool === fixedWateringNozzle}
         getZ={props.getZ}
         config={props.config}
@@ -968,7 +971,6 @@ const ToolBase = (props: ToolProps) => {
     toolName={props.toolName}
     utmMountable={props.utmMountable}
     firstTrough={props.firstTrough} />;
-  const watering = config.waterFlow && props.wateringSource;
   const nozzleWorld = props.defaultWateringPosition
     ? kinematics.anchors.wateringNozzle.worldPosition
     : [
@@ -983,18 +985,20 @@ const ToolBase = (props: ToolProps) => {
   }
   const model = <>
     {toolModel}
-    {watering && <React.Suspense fallback={undefined}>
+    {props.wateringSource && <React.Suspense fallback={undefined}>
       <WateringAnimations
-        waterFlow={true}
+        waterFlow={config.waterFlow}
         nozzlePosition={[
           nozzleWorld[0] - frameOrigin[0],
           nozzleWorld[1] - frameOrigin[1],
           nozzleWorld[2] - frameOrigin[2],
         ]}
-        nozzleToSoil={zZero(config) + props.getZ(
-          nozzleWorld[0] - kinematics.machineOrigin[0],
-          nozzleWorld[1] - kinematics.machineOrigin[1],
-        ) - nozzleWorld[2]}
+        nozzleToSoil={config.waterFlow
+          ? zZero(config) + props.getZ(
+            nozzleWorld[0] - kinematics.machineOrigin[0],
+            nozzleWorld[1] - kinematics.machineOrigin[1],
+          ) - nozzleWorld[2]
+          : 0}
         nozzleRadius={nozzleRadius} />
     </React.Suspense>}
   </>;

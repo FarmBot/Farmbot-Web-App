@@ -1,3 +1,7 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { generateIconSprite } from "../../scripts/generate_icon_sprite";
 import {
   FilePath, Icon, landingPagePath, PAGE_SLUGS, Path,
 } from "../internal_urls";
@@ -47,6 +51,11 @@ describe("Path()", () => {
     expect(Path.getCropSlug()).toEqual("green-mint");
   });
 
+  it("reads a slug from the matched route", () => {
+    expect(Path.getSlug(Path.plantTemplates(), Path.plantTemplates(9)))
+      .toEqual("9");
+  });
+
   it("returns path with query", () => {
     expect(Path.settings("os")).toEqual("/app/designer/settings?highlight=os");
     expect(Path.help("os")).toEqual("/app/designer/help?page=os");
@@ -65,9 +74,39 @@ describe("Path()", () => {
 });
 
 describe("File()", () => {
+  it("addresses each UI icon in the generated sprite", () => {
+    const path = "/app-resources/img/icons/sprite.svg";
+    const source = readFileSync(`public${path}`, "utf8");
+    expect(source).toEqual(generateIconSprite());
+    const svg = new DOMParser().parseFromString(source, "image/svg+xml");
+    expect(svg.querySelector("style")?.textContent)
+      .toContain("svg>g:not(:target){display:none}");
+    Object.values(Icon).forEach(icon => {
+      expect(FilePath.icon(icon)).toEqual(`${path}#${icon}`);
+      expect(svg.getElementById(icon)?.querySelector("path, circle"))
+        .toBeTruthy();
+    });
+  });
+
+  it.each([
+    '<svg viewBox="0 0 16 16">',
+    '<svg viewBox="0 0 50 50" fill="red">',
+    '<svg viewBox="0 0 50 50" fill-rule="evenodd">',
+    '<svg viewBox="0 0 50 50" opacity=".5">',
+    '<svg viewBox="0 0 50 50"><style>path{fill:red}</style>',
+  ])("rejects unsupported icon artwork: %s", header => {
+    const dir = mkdtempSync(join(tmpdir(), "ui-icons-"));
+    try {
+      writeFileSync(join(dir, "square.svg"),
+        `${header}<path d="M0 0H16V16Z"/></svg>`);
+      expect(() => generateIconSprite(dir)).toThrow("square.svg");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   it("returns file path", () => {
     expect(FilePath.language("en")).toEqual("/app-resources/languages/en.json");
-    expect(FilePath.icon(Icon.map)).toEqual("/app-resources/img/icons/map.svg");
     expect(FilePath.DEFAULT_WEED_ICON)
       .toEqual("/app-resources/img/generic-weed.svg");
   });

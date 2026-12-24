@@ -1,13 +1,5 @@
 let mockElapsedTime = 0;
 
-jest.mock("lodash", () => {
-  const actual = jest.requireActual("lodash");
-  return {
-    ...actual,
-    debounce: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
-  };
-});
-
 const mockSetColor = jest.fn();
 
 import React, * as ReactModule from "react";
@@ -56,6 +48,7 @@ describe("setZForAllInGroup()", () => {
 });
 
 describe("<ElectronicsBoxModel />", () => {
+  const nextFrame = jest.fn();
   let execSequenceSpy: jest.SpyInstance;
   let useFrameSpy: jest.SpyInstance;
   let reactUseRefSpy: jest.SpyInstance;
@@ -73,6 +66,7 @@ describe("<ElectronicsBoxModel />", () => {
     useFrameSpy = jest.spyOn(threeFiber, "useFrame")
       .mockImplementation(((callback, _renderPriority) => {
         callback({
+          invalidate: nextFrame,
           clock: { getElapsedTime: jest.fn(() => mockElapsedTime) }
         } as never, 0, undefined);
         // eslint-disable-next-line no-null/no-null
@@ -120,13 +114,16 @@ describe("<ElectronicsBoxModel />", () => {
   });
 
   it("renders model edges inside the electronics preview canvas", () => {
+    const canvas = jest.spyOn(threeFiber, "Canvas");
     const lid = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
     const scene = new Scene().add(lid);
-    const state = { scene } as threeFiber.RootState;
+    const state = { scene, invalidate: jest.fn() } as unknown as
+      threeFiber.RootState;
     const useThree = jest.spyOn(threeFiber, "useThree").mockImplementation(
       (selector = value => value) => selector(state));
     try {
       const { container, unmount } = render(<ElectronicsBoxModel {...fakeProps()} />);
+      expect(canvas.mock.calls[0][0].frameloop).toEqual("demand");
       expect(container.querySelector(".electronics-box-3d-model"))
         .toBeInTheDocument();
       scene.onBeforeRender({} as WebGLRenderer, scene, new PerspectiveCamera(),
@@ -134,6 +131,29 @@ describe("<ElectronicsBoxModel />", () => {
       expect(scene.children[1]).toBeInstanceOf(LineSegments);
       unmount();
       expect(scene.children).toEqual([lid]);
+    } finally {
+      canvas.mockRestore();
+      useThree.mockRestore();
+    }
+  });
+
+  it("mounts button and LED labels when the canvas connects", () => {
+    const state = { events: {}, invalidate: jest.fn() } as unknown as
+      threeFiber.RootState;
+    const useThree = jest.spyOn(threeFiber, "useThree").mockImplementation(
+      (selector = value => value) => selector(state));
+    try {
+      const props = fakeProps();
+      const { container, rerender } = render(<Model {...props} />);
+      const labels = () => container.querySelectorAll(".btn-label, .led-label");
+      expect(labels()).toHaveLength(0);
+      state.events.connected = container;
+      rerender(<Model {...props} />);
+      expect(container.querySelector(".btn-label")).toBeInTheDocument();
+      expect(container.querySelector(".led-label")).toBeInTheDocument();
+      rerender(<Model {...props} isEditing={true} />);
+      expect(container.querySelector(".btn-label")).toBeNull();
+      expect(container.querySelector(".led-label")).toBeInTheDocument();
     } finally {
       useThree.mockRestore();
     }
@@ -146,6 +166,42 @@ describe("<ElectronicsBoxModel />", () => {
     const camera = wrapper.root.findByProps({ name: "camera" });
     expect(camera.props.fov).toEqual(20);
     expect(camera.props.position).toEqual([-130, 0, 300]);
+  });
+
+  it("redraws status lights as their inputs change", () => {
+    const invalidate = threeFiber.useThree(state => state.invalidate);
+    const p = fakeProps();
+    const info = p.bot.hardware.informational_settings;
+    info.locked = false;
+    info.sync_status = "synced";
+    const { rerender } = render(<Model {...p} />);
+    rerender(<Model {...p} />);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    p.botOnline = false;
+    rerender(<Model {...p} />);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    info.locked = true;
+    rerender(<Model {...p} />);
+    expect(invalidate).toHaveBeenCalledTimes(3);
+    info.sync_status = "syncing";
+    rerender(<Model {...p} />);
+    expect(invalidate).toHaveBeenCalledTimes(4);
+  });
+
+  it("redraws the button on press and release", () => {
+    const invalidate = threeFiber.useThree(state => state.invalidate);
+    const wrapper = createRenderer(<Model {...fakeProps()} />);
+    const group = (name: string) =>
+      wrapper.root.findAll(node => node.props.name == name)[0].props;
+    const e = fakeEvent();
+    expect(nextFrame).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    actRenderer(() => group("action-group").onPointerDown(e));
+    expect(e.object.parent.children[0].position.z).toEqual(128);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    actRenderer(() => group("button-group").onPointerUp(e));
+    expect(e.object.parent.children[0].position.z).toEqual(131);
+    expect(invalidate).toHaveBeenCalledTimes(3);
   });
 
   it("triggers binding", () => {
@@ -253,6 +309,7 @@ describe("<ElectronicsBoxModel />", () => {
     p.bot.hardware.informational_settings.locked = true;
     p.bot.hardware.informational_settings.sync_status = "syncing";
     createRenderer(<Model {...p} />);
+    expect(nextFrame).toHaveBeenCalled();
     expect(mockSetColor).toHaveBeenCalledWith(IColor.unlock.on);
   });
 

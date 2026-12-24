@@ -5,7 +5,6 @@ import { Cloud, Clouds } from "@react-three/drei";
 import {
   useSharedWaterFlowTexture, useWaterFlowTexture,
 } from "./water_stream";
-import { Texture } from "three";
 import { Vector3Tuple } from "../kinematics";
 import { WaterSprayGeometry } from "./water_spray_geometry";
 
@@ -27,33 +26,13 @@ export const wateringAnimationsPropsEqual = (
   prev.nozzleRadius === next.nozzleRadius &&
   prev.nozzlePosition.every((value, i) => value === next.nozzlePosition[i]);
 
-interface WateringAnimationsContentProps extends WateringAnimationsProps {
-  waterTexture: Texture | undefined;
-}
+type WaterSprayProps = Pick<WateringAnimationsProps,
+  "nozzleRadius" | "nozzleToSoil">;
 
-const LocalWateringAnimations = (props: WateringAnimationsProps) => {
-  const waterTexture = useWaterFlowTexture(props.waterFlow);
-  return <WateringAnimationsContent
-    {...props}
-    waterTexture={waterTexture} />;
-};
-
-const WateringAnimationsBase = (props: WateringAnimationsProps) => {
-  const sharedWaterTexture = useSharedWaterFlowTexture();
-  return sharedWaterTexture
-    ? <WateringAnimationsContent
-      {...props}
-      waterTexture={sharedWaterTexture} />
-    : <LocalWateringAnimations {...props} />;
-};
-
-export const WateringAnimations = React.memo(
-  WateringAnimationsBase,
-  wateringAnimationsPropsEqual,
-);
-
-const WateringAnimationsContent = (props: WateringAnimationsContentProps) => {
-  const { waterFlow, nozzlePosition, nozzleToSoil, nozzleRadius } = props;
+const WaterSpray = (props: WaterSprayProps) => {
+  const { nozzleRadius, nozzleToSoil } = props;
+  const sharedTexture = useSharedWaterFlowTexture();
+  const localTexture = useWaterFlowTexture(!sharedTexture);
   const geometryDistance = Math.round(nozzleToSoil);
   const [geometry] = React.useState(() =>
     new WaterSprayGeometry(nozzleRadius, geometryDistance));
@@ -61,51 +40,66 @@ const WateringAnimationsContent = (props: WateringAnimationsContentProps) => {
     geometry.update(nozzleRadius, geometryDistance);
   }, [geometry, geometryDistance, nozzleRadius]);
   React.useLayoutEffect(() => () => geometry.dispose(), [geometry]);
+  return <Mesh name={"water-spray"}
+    geometry={geometry}
+    castShadow={true}
+    receiveShadow={true}>
+    <MeshPhongMaterial map={sharedTexture || localTexture} />
+  </Mesh>;
+};
+
+const WateringAnimationsBase = (props: WateringAnimationsProps) => {
+  const { waterFlow, nozzlePosition, nozzleToSoil } = props;
   const [visible, setVisible] = React.useState(false);
+  if (!waterFlow && visible) { setVisible(false); }
   React.useEffect(() => {
-    const timer = setTimeout(() => {
-      setVisible(true);
-    }, 50);
+    if (!waterFlow) { return; }
+    const timer = setTimeout(() => setVisible(true), 50);
     return () => clearTimeout(timer);
-  }, []);
+  }, [waterFlow]);
+
+  // Keep the mist material ready with the bot. Only restart its particles.
   return <Group name={"watering-animations"}
     visible={visible}
     position={nozzlePosition}>
-    <Mesh name={"water-spray"}
-      geometry={geometry}
-      castShadow={true}
-      receiveShadow={true}
-      visible={waterFlow}>
-      <MeshPhongMaterial map={props.waterTexture} />
-    </Mesh>
+    {waterFlow && <WaterSpray {...props} />}
+    {/* Reused instance bounds can be stale after a nozzle height change. */}
     <Clouds name={"water-mist"} limit={waterfallMistSegments + groundMistSegments}
+      frustumCulled={false}
       texture={ASSETS.textures.cloud}>
-      <Cloud name={"waterfall-mist-cloud"}
-        position={[0, 0, nozzleToSoil / 2 - 40]}
-        seed={0}
-        bounds={[15, 15, nozzleToSoil / 2]}
-        segments={waterfallMistSegments}
-        volume={15}
-        smallestVolume={0.1}
-        concentrate={"inside"}
-        color={"rgb(80, 210, 255)"}
-        growth={40}
-        speed={3}
-        opacity={0.4}
-        fade={5} />
-      <Cloud name={"water-spot-mist-cloud"}
-        position={[0, 0, nozzleToSoil]}
-        seed={0}
-        bounds={[30, 30, 30]}
-        segments={groundMistSegments}
-        volume={100}
-        smallestVolume={0.1}
-        concentrate={"inside"}
-        color={"rgb(80, 210, 255)"}
-        growth={50}
-        speed={3}
-        opacity={0.5}
-        fade={5} />
+      {waterFlow && <>
+        <Cloud name={"waterfall-mist-cloud"}
+          position={[0, 0, nozzleToSoil / 2 - 40]}
+          seed={0}
+          bounds={[15, 15, nozzleToSoil / 2]}
+          segments={waterfallMistSegments}
+          volume={15}
+          smallestVolume={0.1}
+          concentrate={"inside"}
+          color={"rgb(80, 210, 255)"}
+          growth={40}
+          speed={3}
+          opacity={0.4}
+          fade={5} />
+        <Cloud name={"water-spot-mist-cloud"}
+          position={[0, 0, nozzleToSoil]}
+          seed={0}
+          bounds={[30, 30, 30]}
+          segments={groundMistSegments}
+          volume={100}
+          smallestVolume={0.1}
+          concentrate={"inside"}
+          color={"rgb(80, 210, 255)"}
+          growth={50}
+          speed={3}
+          opacity={0.5}
+          fade={5} />
+      </>}
     </Clouds>
   </Group>;
 };
+
+export const WateringAnimations = React.memo(
+  WateringAnimationsBase,
+  wateringAnimationsPropsEqual,
+);

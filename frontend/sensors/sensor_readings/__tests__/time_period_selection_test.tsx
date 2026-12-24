@@ -1,4 +1,5 @@
 import React from "react";
+import moment from "moment";
 import { render, fireEvent } from "@testing-library/react";
 import {
   TimePeriodSelection, getEndDate, DateDisplay,
@@ -68,21 +69,30 @@ describe("<TimePeriodSelection />", () => {
     expect(p.setEndDate).toHaveBeenCalledWith(expect.any(Number));
   });
 
-  it("updates end date", () => {
+  it("sets the end date to the current day when the clock is clicked", () => {
     const p = fakeProps();
     const { container } = render(<TimePeriodSelection {...p} />);
-    fireEvent.click(container.querySelector("i") as Element);
-    expect(p.setEndDate).toHaveBeenCalled();
+    const now = moment("2025-08-12T14:00:00");
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now.valueOf());
+    try {
+      fireEvent.click(container.querySelector("i") as Element);
+      expect(p.setEndDate).toHaveBeenCalledWith(now.startOf("day").unix());
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 
 describe("getEndDate()", () => {
-  it("returns recent reading date", () => {
-    expect(getEndDate([fakeSensorReading()])).toEqual(expect.any(Number));
+  it("returns the start of the latest reading's day", () => {
+    const latest = fakeSensorReading();
+    latest.body.read_at = "2020-01-20T12:00:00Z";
+    expect(getEndDate([fakeSensorReading(), latest])).toEqual(
+      moment(latest.body.read_at).startOf("day").unix());
   });
 
   it("returns current date", () => {
-    expect(getEndDate([])).toEqual(expect.any(Number));
+    expect(getEndDate([])).toEqual(moment().startOf("day").unix());
   });
 });
 

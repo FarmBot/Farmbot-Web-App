@@ -27,14 +27,12 @@ module Regimens
     end
 
     def execute
-      Regimen.auto_sync_debounce do
-        ActiveRecord::Base.transaction do
-          regimen.regimen_items.destroy_all
-          inputs[:regimen_items].map! do |ri|
-            RegimenItem.new(ri).tap(&:validate!)
-          end
+      regimen.with_lock do
+        Regimen.auto_sync_debounce do
+          regimen.regimen_items.delete_all
+          insert_items!(regimen)
           handle_body_field
-          regimen.update!(inputs.slice(:name, :color, :regimen_items))
+          regimen.update!(inputs.slice(:name, :color))
           regimen
         end
       end

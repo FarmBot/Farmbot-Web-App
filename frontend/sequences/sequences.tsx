@@ -1,10 +1,9 @@
 import React from "react";
-import { connect } from "react-redux";
 import { StepButtonCluster } from "./step_button_cluster";
 import { SequenceEditorMiddle } from "./sequence_editor_middle";
 import { Page, Row } from "../ui";
 import { SequencesProps } from "./interfaces";
-import { mapStateToProps } from "./state_to_props";
+import { connectSequences } from "./state_to_props";
 import { isTaggedSequence } from "../resources/tagged_resources";
 import { setActiveSequenceByName } from "./set_active_sequence_by_name";
 import { t } from "../i18next_wrapper";
@@ -88,5 +87,5 @@ export class RawSequences extends React.Component<SequencesProps, {}> {
   }
 }
 
-export const Sequences = connect(mapStateToProps)(RawSequences);
+export const Sequences = connectSequences(RawSequences);
 export default Sequences;

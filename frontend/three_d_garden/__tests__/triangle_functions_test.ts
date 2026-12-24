@@ -59,7 +59,7 @@ describe("getZFunc()", () => {
     }], -100)(1, 1)).toEqual(25);
   });
 
-  it("caches Z by coordinate and invalidates with a new function", () => {
+  it("reuses the last sample and refreshes it as the tool moves", () => {
     const triangle = {
       a: [0, 0, 10] as [number, number, number],
       b: [2, 0, 20] as [number, number, number],
@@ -81,6 +81,8 @@ describe("getZFunc()", () => {
     triangle.c[2] = 300;
     expect(getZ(1, 1)).toEqual(25);
     expect(getZFunc([triangle], -100)(1, 1)).toEqual(160);
+    expect(getZ(1, 0.5)).toEqual(87.5);
+    expect(getZ(1, 1)).toEqual(160);
   });
 
   it("gets Z through the spatial index", () => {
@@ -103,8 +105,11 @@ describe("getZFunc()", () => {
       6, 7, 8,
       9, 10, 11,
     ]);
-    expect(getZFunc(triangles, -100)(25, 25)).toEqual(115);
-    expect(getZFunc(triangles, -100)(15, 15)).toEqual(-100);
+    const getZ = getZFunc(triangles, -100);
+    expect(getZ(25, 25)).toEqual(115);
+    expect(getZ(31, 25)).toEqual(-100);
+    expect(getZ(25, 25)).toEqual(115);
+    expect(getZ(15, 15)).toEqual(-100);
   });
 
   it("keeps original triangle priority in indexed buckets", () => {
@@ -153,6 +158,7 @@ describe("stored triangles", () => {
   });
 
   it("ignores invalid stored triangles", () => {
+    expect(parseStoredTriangles("[[0,0,1,1,0,2,0,1]]")).toEqual([]);
     expect(parseStoredTriangles("[\"foo\"]")).toEqual([]);
     expect(parseStoredTriangles("not json")).toEqual([]);
   });

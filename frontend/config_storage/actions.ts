@@ -1,3 +1,4 @@
+import { SpecialStatus } from "farmbot";
 import { GetState } from "../redux/interfaces";
 import { edit, save } from "../api/crud";
 import {
@@ -45,11 +46,15 @@ export function getWebAppConfigValueFromResources(resourceIndex: ResourceIndex) 
 }
 
 export function setWebAppConfigValue(
-  key: WebAppConfigKey, value: WebAppConfigValue) {
+  key: WebAppConfigKey | WebAppConfigKey[], value: WebAppConfigValue) {
+  const keys = Array.isArray(key) ? key : [key];
   return (dispatch: Function, getState: GetState) => {
     const conf = getWebAppConfig(getState().resources.index);
     if (conf) {
-      dispatch(edit(conf, { [key]: value }));
+      if (conf.specialStatus == SpecialStatus.SAVED
+        && value !== undefined
+        && keys.every(k => conf.body[k] === value)) { return; }
+      dispatch(edit(conf, Object.fromEntries(keys.map(k => [k, value]))));
       dispatch(save(conf.uuid));
     } else {
       throw new Error("Changed settings before app was loaded.");

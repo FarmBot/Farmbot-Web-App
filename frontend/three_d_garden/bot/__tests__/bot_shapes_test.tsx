@@ -1,14 +1,12 @@
 import { renderHook } from "@testing-library/react";
-import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
+import { mockToShapes } from "../../../__test_support__/three_d_mocks";
 import { clearBotShapeCache, useBotShapes } from "../bot_shapes";
 import { getBotVersion } from "../bot_versions";
 
 describe("useBotShapes()", () => {
-  const createShapesMock = SVGLoader.createShapes as unknown as jest.Mock;
-
   beforeEach(() => {
     clearBotShapeCache();
-    createShapesMock.mockClear();
+    mockToShapes.mockClear();
   });
 
   it.each([
@@ -28,25 +26,28 @@ describe("useBotShapes()", () => {
     );
     const legacyTrack = result.current.track;
     const legacyBeam = result.current.beam;
-    expect(legacyTrack).toBeDefined();
-    expect(createShapesMock).toHaveBeenCalledTimes(16);
+    // The SVG fixture supplies five paths for each profile.
+    expect(legacyTrack?.holes).toHaveLength(4);
+    expect(legacyBeam?.holes).toHaveLength(4);
+    expect(result.current.column?.holes).toHaveLength(3);
+    expect(result.current.zAxis?.holes).toHaveLength(1);
+    expect(mockToShapes).toHaveBeenCalledTimes(16);
 
     rerender({ kitVersion: "v1.8" });
     const newerTrack = result.current.track;
     expect(newerTrack).toBeDefined();
     expect(newerTrack).not.toBe(legacyTrack);
     expect(result.current.beam).toBe(legacyBeam);
-    // The shared SVG mock supplies five paths: four holes and an outline.
-    expect(createShapesMock).toHaveBeenCalledTimes(21);
+    expect(mockToShapes).toHaveBeenCalledTimes(21);
 
     rerender({ kitVersion: "v1.7" });
     expect(result.current.track).toBe(legacyTrack);
-    expect(createShapesMock).toHaveBeenCalledTimes(21);
+    expect(mockToShapes).toHaveBeenCalledTimes(21);
 
     rerender({ kitVersion: "v1.9" });
     expect(result.current.track).toBe(newerTrack);
     expect(result.current.beam).not.toBe(legacyBeam);
-    expect(createShapesMock).toHaveBeenCalledTimes(26);
+    expect(mockToShapes).toHaveBeenCalledTimes(26);
   });
 
   it("loads tracks only when enabled", () => {
@@ -55,10 +56,10 @@ describe("useBotShapes()", () => {
       { initialProps: { tracks: false } },
     );
     expect(result.current.track).toBeUndefined();
-    expect(createShapesMock).toHaveBeenCalledTimes(11);
+    expect(mockToShapes).toHaveBeenCalledTimes(11);
     rerender({ tracks: true });
     expect(result.current.track).toBeDefined();
-    expect(createShapesMock).toHaveBeenCalledTimes(16);
+    expect(mockToShapes).toHaveBeenCalledTimes(16);
   });
 
   it.each(["v1.7", "v1.8", "v1.9"])(
@@ -68,17 +69,17 @@ describe("useBotShapes()", () => {
       const first = renderShapes();
       const track = first.result.current.track;
       first.unmount();
-      createShapesMock.mockClear();
+      mockToShapes.mockClear();
 
       const second = renderShapes();
       expect(second.result.current.track).toBe(track);
-      expect(createShapesMock).not.toHaveBeenCalled();
+      expect(mockToShapes).not.toHaveBeenCalled();
       second.unmount();
 
       clearBotShapeCache();
       const third = renderShapes();
       expect(third.result.current.track).not.toBe(track);
-      expect(createShapesMock).toHaveBeenCalled();
+      expect(mockToShapes).toHaveBeenCalled();
       third.unmount();
     },
   );

@@ -1,7 +1,7 @@
 import { GetState } from "../../redux/interfaces";
 import { ResourceIndex } from "../../resources/interfaces";
 import { selectAllActivePoints } from "../../resources/selectors";
-import { TaggedPoint, TaggedResource } from "farmbot";
+import { SpecialStatus, TaggedPoint, TaggedResource } from "farmbot";
 import { saveAll } from "../../api/crud";
 import { Actions } from "../../constants";
 
@@ -39,11 +39,11 @@ export function saveGrid(gridId: string, resourceUuids?: string[]) {
 export function stashGrid(gridId: string, resourceUuids?: string[]) {
   return function (dispatch: Function, getState: GetState) {
     const plants = findGridResources(
-      getState().resources.index, gridId, resourceUuids);
-    dispatch({
-      type: Actions.BATCH_DESTROY_RESOURCE_OK,
-      payload: plants,
-    });
+      getState().resources.index, gridId, resourceUuids)
+      .filter(r => r.specialStatus == SpecialStatus.DIRTY && !r.body.id);
+    if (plants.length) {
+      dispatch({ type: Actions.BATCH_DESTROY_RESOURCE_OK, payload: plants });
+    }
     return Promise.all([]);
   };
 }

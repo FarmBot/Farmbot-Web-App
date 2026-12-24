@@ -49,19 +49,31 @@ import { SearchField } from "../ui/search_field";
 import {
   deleteSequence, isSequencePublished,
 } from "../sequences/sequence_editor_middle_active";
+import { isMobile } from "../screen_size";
 import { Path } from "../internal_urls";
 import { copySequence } from "../sequences/actions";
 import { TestButton, isMenuOpen } from "../sequences/test_button";
 import { TaggedSequence } from "farmbot";
 import { useNavigate } from "react-router";
 
+const subscribeToResize = (onResize: () => void) => {
+  window.addEventListener("resize", onResize);
+  return () => window.removeEventListener("resize", onResize);
+};
+
 export const FolderListItem = (props: FolderItemProps) => {
   const { sequence, movedSequenceUuid, inUse } = props;
   const seqName = sequence.body.name;
-  const url = Path.sequences(urlFriendly(seqName || ""));
+  const slug = urlFriendly(seqName);
+  const url = Path.sequences(slug);
   const moveSource = movedSequenceUuid === sequence.uuid ? "move-source" : "";
   const nameWithSaveIndicator = seqName + (sequence.specialStatus ? "*" : "");
-  const active = Path.lastChunkEquals(urlFriendly(seqName)) ? "active" : "";
+  const active = Path.lastChunkEquals(slug) ? "active" : "";
+  const mobile = React.useSyncExternalStore(subscribeToResize, isMobile);
+  // Desktop hides these controls until hover. Keep them mounted once used
+  // so that moving the pointer into a menu preserves its state.
+  const [activated, setActivated] = React.useState(false);
+  const activate = () => setActivated(true);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [descriptionOpen, setDescriptionOpen] = React.useState(false);
   const menuOpen = isMenuOpen(props.menuOpen,
@@ -86,6 +98,8 @@ export const FolderListItem = (props: FolderItemProps) => {
     onDragEnd={() => props.toggleSequenceMove()}
     resourceUuid={sequence.uuid}>
     <li
+      onMouseEnter={activate}
+      onFocus={activate}
       className={["sequence-list-item", active, moveSource, hovered, matched]
         .join(" ")}
       draggable={true}>
@@ -96,24 +110,26 @@ export const FolderListItem = (props: FolderItemProps) => {
         draggable={false}>
         <p>{nameWithSaveIndicator}</p>
       </Link>
-      <TestButton component={"list"}
-        syncStatus={props.syncStatus}
-        sequence={sequence}
-        resources={props.resources}
-        menuOpen={props.menuOpen}
-        dispatch={props.dispatch} />
-      <Popover
-        popoverClassName={"sequence-item-description"}
-        isOpen={descriptionOpen}
-        target={<i className={"fa fa-question-circle help-icon"}
-          onClick={() => setDescriptionOpen(!descriptionOpen)} />}
-        content={<SequenceItemDescription inUse={inUse} sequence={sequence} />} />
-      <Popover usePortal={false}
-        popoverClassName={"sequence-item-action-menu"}
-        isOpen={settingsOpen}
-        target={<i className={`fa fa-ellipsis-v ${settingsOpen ? "open" : ""}`}
-          onClick={() => setSettingsOpen(!settingsOpen)} />}
-        content={<SequenceButtonCluster {...props} />} />
+      {(activated || mobile || hovered) && <>
+        <TestButton component={"list"}
+          syncStatus={props.syncStatus}
+          sequence={sequence}
+          resources={props.resources}
+          menuOpen={props.menuOpen}
+          dispatch={props.dispatch} />
+        <Popover
+          popoverClassName={"sequence-item-description"}
+          isOpen={descriptionOpen}
+          target={<i className={"fa fa-question-circle help-icon"}
+            onClick={() => setDescriptionOpen(!descriptionOpen)} />}
+          content={<SequenceItemDescription inUse={inUse} sequence={sequence} />} />
+        <Popover usePortal={false}
+          popoverClassName={"sequence-item-action-menu"}
+          isOpen={settingsOpen}
+          target={<i className={`fa fa-ellipsis-v ${settingsOpen ? "open" : ""}`}
+            onClick={() => setSettingsOpen(!settingsOpen)} />}
+          content={<SequenceButtonCluster {...props} />} />
+      </>}
     </li>
   </StepDragger>;
 };

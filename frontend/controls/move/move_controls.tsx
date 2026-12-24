@@ -57,11 +57,10 @@ export const MoveControls = (props: MoveControlsProps) => {
       sourceFwConfig={props.sourceFwConfig}
       firmwareHardware={props.firmwareHardware} />
     {props.getConfigValue(BooleanSetting.show_motor_plot) &&
-      <MotorPositionPlot locationData={locationData}
-        encoders={hasEncoders(props.firmwareHardware)} />}
+      <MotorPositionPlot encoders={hasEncoders(props.firmwareHardware)} />}
     {props.getConfigValue(BooleanSetting.show_missed_step_plot) &&
       !hasEncoders(props.firmwareHardware) &&
-      <MotorPositionPlot locationData={locationData} load={true}
+      <MotorPositionPlot load={true}
         firmwareSettings={props.firmwareSettings} />}
   </div>;
 };

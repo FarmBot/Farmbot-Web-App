@@ -5,7 +5,8 @@ export namespace Path {
   const appended = (path: string | number | undefined) => path ? "/" + path : "";
   const highlight = (path: string | undefined) => path ? "?highlight=" + path : "";
   const page = (path: string | undefined) => path ? "?page=" + path : "";
-  export const getPathArray = () => window.location.pathname.split("/");
+  export const getPathArray = (pathname = window.location.pathname) =>
+    pathname.split("/");
 
   export const startsWith = (path: string) =>
     getPathArray().join("/").startsWith(withApp(path));
@@ -92,8 +93,8 @@ export namespace Path {
     };
 
   export const idIndex = (path: string) => path.split("/").length + 0;
-  export const getSlug = (path: string): string =>
-    getPathArray()[Path.idIndex(path)] || "";
+  export const getSlug = (path: string, pathname?: string): string =>
+    getPathArray(pathname)[Path.idIndex(path)] || "";
   export const getCropSlug = () => kebabCase(Path.getSlug(Path.cropSearch()));
 }
 
@@ -103,7 +104,7 @@ export namespace FilePath {
   const images = (path: string) => resource("img") + "/" + path;
   export const image = (img: string, ext = "svg") => `${images(img)}.${ext}`;
   export const setupWizardImage = (img: string) => images(`setup_wizard/${img}`);
-  export const icon = (icon: Icon) => `${images("icons")}/${icon}.svg`;
+  export const icon = (icon: Icon) => `${images("icons")}/sprite.svg#${icon}`;
   export const bug = (bug?: Bug) =>
     bug ? `${images("bugs")}/${bug}.svg` : images("bugs");
   export const bug3d = (bug: Bug) => `/3D/icons/${bug}.avif`;

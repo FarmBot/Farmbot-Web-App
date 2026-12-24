@@ -1,8 +1,17 @@
 import React from "react";
+import { memoize } from "lodash";
+import { useSelector } from "react-redux";
+import { mapPeripheralValues } from "../../farm_designer/peripheral_values";
+import {
+  selectAllPeripherals, selectAllSensors,
+} from "../../resources/selectors_by_kind";
+import { Everything } from "../../interfaces";
+import { INITIAL_POSITION } from "../config";
 import { ThreeDObjectSelectionLayerProps } from "./props";
 import {
   objectHasSelectionOverlay, ResolveSelectedObjectProps,
-  ResolvedPopupObject, resolveLocationObject, resolveSelectedObject,
+  ResolvedPopupObject, ResolvedThreeDObject, resolveLocationObject,
+  resolveSelectedObject,
 } from "./resolve";
 import { SelectedObjectOverlay, SelectedObjectRings } from "./overlay";
 import { LocationPopup, ObjectPopup } from "./popups";
@@ -75,14 +84,16 @@ export const clearPendingSelectionLayerAnimation = (
   for (const id of frames) { window.cancelAnimationFrame(id); }
 };
 
-export const ThreeDObjectSelectionLayer = (
+const useResolverProps = (
   props: ThreeDObjectSelectionLayerProps,
+  trackBot = true,
 ) => {
-  const panelOpen = usePanelOpen(props.panelCameraStore);
-  const resolverProps = React.useMemo((): ResolveSelectedObjectProps => ({
+  const configPosition = trackBot ? props.configPosition : INITIAL_POSITION;
+  const currentBotLocation = trackBot ? props.currentBotLocation : INITIAL_POSITION;
+  return React.useMemo((): ResolveSelectedObjectProps => ({
     config: props.config,
-    configPosition: props.configPosition,
-    currentBotLocation: props.currentBotLocation,
+    configPosition,
+    currentBotLocation,
     deviceAccount: props.deviceAccount,
     getZ: props.getZ,
     plants: props.plants,
@@ -92,8 +103,8 @@ export const ThreeDObjectSelectionLayer = (
     weeds: props.weeds,
   }), [
     props.config,
-    props.configPosition,
-    props.currentBotLocation,
+    configPosition,
+    currentBotLocation,
     props.deviceAccount,
     props.getZ,
     props.plants,
@@ -102,22 +113,57 @@ export const ThreeDObjectSelectionLayer = (
     props.toolSlots,
     props.weeds,
   ]);
+};
+
+// Subscribe to the full pin lists only while their controls are visible.
+const ResourcePopup = (props: React.ComponentProps<typeof ObjectPopup>) => {
+  const resources = useSelector((state: Everything) => state.resources.index);
+  if (props.object.kind == "electronics") {
+    return <ObjectPopup {...props} resources={resources} />;
+  }
+  const peripherals = selectAllPeripherals(resources);
+  return <ObjectPopup {...props}
+    sensors={selectAllSensors(resources)}
+    peripherals={peripherals}
+    peripheralValues={mapPeripheralValues(
+      peripherals, props.bot?.hardware.pins || {})} />;
+};
+
+const SelectionPopup = (props: React.ComponentProps<typeof ObjectPopup>) =>
+  props.dispatch && ["electronics", "utm", "gantryBeam"].includes(props.object.kind)
+    ? <ResourcePopup {...props} />
+    : <ObjectPopup {...props} />;
+
+export const ThreeDObjectSelectionLayer = (
+  props: ThreeDObjectSelectionLayerProps,
+) => {
+  const panelOpen = usePanelOpen(props.panelCameraStore);
+  const resolverProps = useResolverProps(props);
   const selectedObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.selection),
     [props.selection, resolverProps]);
   const panelSelectedObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.panelSelection),
     [props.panelSelection, resolverProps]);
+  // Among objects with selection rings, only slots can move with the bot.
+  const hasSlots = React.useMemo(
+    () => !!props.selectedObjects?.some(item => item.kind == "slot"),
+    [props.selectedObjects]);
+  const ringProps = useResolverProps(props, hasSlots);
+  // The same selections recur as the box sweeps across the garden.
+  const resolveRing = React.useMemo(() => memoize(
+    (item: ThreeDObjectSelection) => resolveSelectedObject(ringProps, item),
+  ), [ringProps]);
   const selectedOverlayObjects = React.useMemo(() => {
-    const objects = [] as NonNullable<typeof selectedObject>[];
+    const objects: ResolvedThreeDObject[] = [];
     props.selectedObjects?.forEach(selection => {
-      const object = resolveSelectedObject(resolverProps, selection);
+      const object = resolveRing(selection);
       if (object && objectHasSelectionOverlay(object)) {
         objects.push(object);
       }
     });
     return objects;
-  }, [props.selectedObjects, resolverProps]);
+  }, [props.selectedObjects, resolveRing]);
   const popupObject = React.useMemo(
     () => resolveSelectedObject(resolverProps, props.popupSelection),
     [props.popupSelection, resolverProps]);
@@ -211,7 +257,7 @@ export const ThreeDObjectSelectionLayer = (
         object={renderedPopupObject}
         visible={popupVisible && renderedPopupKey == activePopupKey} />}
     {renderedPopupObject && renderedPopupObject.kind != "location" &&
-      <ObjectPopup
+      <SelectionPopup
         key={renderedPopupKey}
         {...props}
         object={renderedPopupObject}

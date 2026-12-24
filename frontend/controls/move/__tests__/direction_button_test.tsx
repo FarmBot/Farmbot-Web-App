@@ -124,6 +124,8 @@ describe("<DirectionButton />", () => {
     const button = container.querySelector("button");
     button && fireEvent.click(button);
     expect(deviceActions.moveRelative).not.toHaveBeenCalled();
+    expect(document.querySelector(".movement-message"))
+      .toHaveTextContent("FarmBot is busy");
   });
 
   it("is offline", () => {

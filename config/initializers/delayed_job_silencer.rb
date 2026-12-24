@@ -1,3 +1,6 @@
+# Interactive jobs such as demo provisioning wait for the next idle poll.
+Delayed::Worker.sleep_delay = 1
+
 if Rails.env.development?
   Delayed::Worker.backend = :active_record
   require "delayed_job"

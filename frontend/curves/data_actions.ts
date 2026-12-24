@@ -1,5 +1,5 @@
 import {
-  cloneDeep, first, isUndefined, last, max, range, round, sum,
+  cloneDeep, isUndefined, max, round, sum,
 } from "lodash";
 import { Curve } from "farmbot/dist/resources/api_resources";
 import { error } from "../toast/toast";
@@ -26,7 +26,7 @@ export const curveSum = (data: Curve["data"], day?: string | number): number =>
 
 /** Check if curve data includes a value for the specified day. */
 export const inData = (data: Curve["data"], day: string | number) =>
-  Object.keys(data).includes("" + day);
+  Object.prototype.hasOwnProperty.call(data, day);
 
 /** Check if the maximum number of control points has been reached. */
 export const dataFull = (data: Curve["data"]) => Object.values(data).length > 9;
@@ -47,43 +47,43 @@ export const addOrRemoveItem =
     return dataCopy;
   };
 
+const sortedDays = (data: Curve["data"]) =>
+  Object.keys(data).map(Number).sort((a, b) => a - b);
+
 /** Generate full curve with interpolated values for each day from sparse data. */
 export const populatedData =
   (data: Curve["data"], exact = false): Curve["data"] => {
     const fullData: Curve["data"] = {};
-    range(1, maxDay(data) + 1).map(day => {
-      fullData[day] = interpolateDay(data, day, exact);
-    });
+    const days = sortedDays(data);
+    const end = maxDay(data);
+    for (let day = 1; day <= end; day++) {
+      fullData[day] = interpolateDay(data, day, exact, days);
+    }
     return fullData;
   };
 
 /** Use linear interpolation to generate a curve value for the specified day. */
-export const interpolateDay =
-  (data: Curve["data"], day: string | number, exact: boolean): number => {
-    if (inData(data, day)) { return data[parseInt("" + day)]; }
-    const ascending = Object.entries(data)
-      .sort((kv0, kv1) => parseInt(kv0[0]) - parseInt(kv1[0]));
-    const next = first(ascending.filter(kv =>
-      parseInt(kv[0]) > parseInt("" + day)));
-    const prev = last(ascending.filter(kv =>
-      parseInt(kv[0]) < parseInt("" + day)));
-    if (!next) { return (last(ascending) || [0, 0])[1]; }
-    if (!prev) { return ascending[0][1]; }
-    const thisDay = parseInt("" + day);
-    const nextDay = parseInt(next[0]);
-    const prevDay = parseInt(prev[0]);
-    const exactValue =
-      (prev[1] * (nextDay - thisDay) + next[1] * (thisDay - prevDay))
-      / (nextDay - prevDay);
-    return exact ? exactValue : round(exactValue);
-  };
+export const interpolateDay = (
+  data: Curve["data"], day: string | number, exact: boolean, days = sortedDays(data),
+): number => {
+  const key = Number(day);
+  if (inData(data, key)) { return data[key]; }
+  const index = days.findIndex(d => d > key);
+  if (index < 0) { return data[days[days.length - 1]] ?? 0; }
+  if (index == 0) { return data[days[0]]; }
+  const next = days[index];
+  const prev = days[index - 1];
+  const value = (data[prev] * (next - key) + data[next] * (key - prev))
+    / (next - prev);
+  return exact ? value : round(value);
+};
 
 /** Scale data to the provided new maximum values. */
 export const scaleData = (
   data: Curve["data"], dayInput: number, valueInput: number, startAt1 = false,
 ): Curve["data"] => {
   const dayScale = dayInput / dataMaxDay(data);
-  const valueScale = valueInput / maxValue(data);
+  const valueScale = valueInput / (maxValue(data) || 1);
   const newData: Curve["data"] = {};
   Object.entries(data).map(([key, val]) => {
     const newDay = key == "1" ? 1 : round(parseInt(key) * dayScale);

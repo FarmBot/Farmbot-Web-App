@@ -79,9 +79,9 @@ export const useBotShapes = (
       requested.current[version.trackShape] = true;
       getLoader().load(ASSETS.shapes[version.trackShape], svg => {
         const outlineIndex = svg.paths.length - 1;
-        const outline = SVGLoader.createShapes(svg.paths[outlineIndex])[0];
+        const [outline] = svg.paths[outlineIndex].toShapes();
         range(outlineIndex).map(i => {
-          const hole = SVGLoader.createShapes(svg.paths[i])[0];
+          const [hole] = svg.paths[i].toShapes();
           outline.holes.push(hole);
         });
         botShapeCache[version.trackShape] = outline;
@@ -96,9 +96,9 @@ export const useBotShapes = (
     if (!selectedBeam && !requested.current[version.beamShape]) {
       requested.current[version.beamShape] = true;
       getLoader().load(ASSETS.shapes[version.beamShape], svg => {
-        const outline = SVGLoader.createShapes(svg.paths[0])[0];
+        const [outline] = svg.paths[0].toShapes();
         range(1, svg.paths.length).map(i => {
-          const hole = SVGLoader.createShapes(svg.paths[i])[0];
+          const [hole] = svg.paths[i].toShapes();
           outline.holes.push(hole);
         });
         botShapeCache[version.beamShape] = outline;
@@ -110,9 +110,9 @@ export const useBotShapes = (
     if (!column && !requested.current.column) {
       requested.current.column = true;
       getLoader().load(ASSETS.shapes.column, svg => {
-        const outline = SVGLoader.createShapes(svg.paths[3])[0];
+        const [outline] = svg.paths[3].toShapes();
         range(3).map(i => {
-          const hole = SVGLoader.createShapes(svg.paths[i])[0];
+          const [hole] = svg.paths[i].toShapes();
           outline.holes.push(hole);
         });
         botShapeCache.column = outline;
@@ -122,8 +122,8 @@ export const useBotShapes = (
     if (!zAxis && !requested.current.zAxis) {
       requested.current.zAxis = true;
       getLoader().load(ASSETS.shapes.zAxis, svg => {
-        const hole = SVGLoader.createShapes(svg.paths[1])[0];
-        const outline = SVGLoader.createShapes(svg.paths[0])[0];
+        const [hole] = svg.paths[1].toShapes();
+        const [outline] = svg.paths[0].toShapes();
         outline.holes.push(hole);
         botShapeCache.zAxis = outline;
         setZAxis(outline);

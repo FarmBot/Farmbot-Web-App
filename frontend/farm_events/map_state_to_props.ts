@@ -1,4 +1,5 @@
 import { Everything, TimeSettings } from "../interfaces";
+import { memoizeLast } from "../util/memoize_last";
 import moment from "moment";
 import { FarmEventProps } from "../farm_designer/interfaces";
 import { joinFarmEventsToExecutable } from "./calendar/selectors";
@@ -17,14 +18,17 @@ import { scheduleForFarmEvent } from "./calendar/scheduler";
 import { last } from "lodash";
 import { RegimenItem } from "farmbot/dist/resources/api_resources";
 
-/** Prepares a FarmEvent[] for use with <FBSelect /> */
+// Display the whole grace-period second, independent of when motion updates
+// arrive. Rebuild immediately for resource edits or the next clock second.
+const calendarProps = memoizeLast((index: ResourceIndex, second: number) => {
+  const timeSettings = maybeGetTimeSettings(index);
+  const calendar = mapResourcesToCalendar(index, timeSettings, moment.unix(second));
+  const timezoneIsSet = !!maybeGetDevice(index)?.body.timezone;
+  return { calendarRows: calendar.getAll(), timezoneIsSet };
+});
+
 export function mapStateToProps(state: Everything): FarmEventProps {
-  const timeSettings = maybeGetTimeSettings(state.resources.index);
-  const calendar =
-    mapResourcesToCalendar(state.resources.index, timeSettings, moment());
-  const calendarRows = calendar.getAll();
-  const timezoneIsSet = !!maybeGetDevice(state.resources.index)?.body.timezone;
-  return { calendarRows, timezoneIsSet };
+  return calendarProps(state.resources.index, moment().unix());
 }
 
 export function mapResourcesToCalendar(

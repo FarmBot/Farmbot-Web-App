@@ -4,7 +4,7 @@ import * as THREE from "three";
 import {
   Cylinder, Html, PerspectiveCamera, useGLTF,
 } from "@react-three/drei";
-import { Canvas, ThreeEvent, useFrame } from "@react-three/fiber";
+import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { safePointerEvents } from "../../three_d_garden/pointer_events";
 import { ModelEdges } from "../../three_d_garden/model_edges";
 import type { GLTF } from "three-stdlib";
@@ -125,6 +125,8 @@ interface ModelProps extends BoxTopBaseProps {
 }
 
 export const Model = (props: ModelProps) => {
+  // Wait for Canvas to connect so Drei mounts each label into one DOM root.
+  const labelsReady = useThree(state => !!state.events?.connected);
   const box = useGLTF(ASSETS.models.box, LIB_DIR) as unknown as Box;
   const btn = useGLTF(ASSETS.models.btn, LIB_DIR) as unknown as Btn;
   const led = useGLTF(ASSETS.models.led, LIB_DIR) as unknown as Led;
@@ -138,6 +140,11 @@ export const Model = (props: ModelProps) => {
   const {
     locked, sync_status,
   } = props.bot.hardware.informational_settings;
+  const invalidate = useThree(state => state.invalidate);
+  // LED state and button travel are applied directly to the meshes.
+  React.useEffect(() => {
+    invalidate();
+  }, [invalidate, props.botOnline, locked, sync_status]);
   const findPinBinding = findBinding(props.resources);
   const clickBinding = triggerBinding(props.resources, props.botOnline);
 
@@ -244,6 +251,7 @@ export const Model = (props: ModelProps) => {
       const { on, off } = item.color;
       if (current) {
         if (item.blink) {
+          state.invalidate();
           current.material.color.set(t % 2 < 1 ? on : off);
         } else {
           current.material.color.set(item.on ? on : off);
@@ -264,6 +272,7 @@ export const Model = (props: ModelProps) => {
   const leave = (e: ThreeEvent<PointerEvent>) => {
     setHovered(undefined);
     setZForAllInGroup(e, Z);
+    invalidate();
     props.setCanvasCursor?.("");
   };
   return <Group dispose={null}
@@ -328,6 +337,7 @@ export const Model = (props: ModelProps) => {
             onPointerDown={(e: ThreeEvent<PointerEvent>) => {
               if (!props.isEditing) {
                 setZForAllInGroup(e, Z - 3);
+                invalidate();
                 click();
               }
             }}>
@@ -342,7 +352,7 @@ export const Model = (props: ModelProps) => {
               args={[6.75, 0, 4]}
               position={[-30, btnPosition, Z]}
               rotation={[Math.PI / 2, 0, 0]} />
-            <Html name={"label"}
+            {labelsReady && <Html name={"label"}
               center={true}
               position={[-7, btnPosition, Z]}>
               {props.isEditing
@@ -363,7 +373,7 @@ export const Model = (props: ModelProps) => {
                 ].join(" ")}>
                   {getLabel(binding) || label}
                 </p>}
-            </Html>
+            </Html>}
           </Group>
         </Group>;
       })}
@@ -385,11 +395,11 @@ export const Model = (props: ModelProps) => {
             args={[6.75, 6.75, 3]}
             position={[-50, ledPosition, Z]}
             rotation={[Math.PI / 2, 0, 0]} />
-          <Html name={"label"}
+          {labelsReady && <Html name={"label"}
             center={true}
             position={[-66, ledPosition, Z]}>
             <p className={"led-label"}>{ledIndicator.label}</p>
-          </Html>
+          </Html>}
         </Group>;
       })}
   </Group>;
@@ -398,7 +408,7 @@ export const Model = (props: ModelProps) => {
 export const ElectronicsBoxModel = (props: BoxTopBaseProps) => {
   const [cursor, setCanvasCursor] = React.useState("");
   return <div className={"electronics-box-3d-model"}>
-    <Canvas events={safePointerEvents} style={{ cursor }}>
+    <Canvas frameloop="demand" events={safePointerEvents} style={{ cursor }}>
       <ModelEdges />
       <Model {...props} setCanvasCursor={setCanvasCursor} />
     </Canvas>

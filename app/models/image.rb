@@ -47,6 +47,22 @@ class Image < ApplicationRecord
 
   has_one_attached :attachment
 
+  # Delayed Job persists these purges in the same transaction as the attachments.
+  def self.detach_files(ids)
+    attachments = ActiveStorage::Attachment.where(record_type: name, record_id: ids, name: "attachment")
+    pairs = attachments.order(:id).lock.pluck(:id, :blob_id)
+    return if pairs.empty?
+
+    attachments.where(id: pairs.map(&:first)).delete_all
+    # A retry may outlive the blob row, so persist its storage details with the job.
+    files = ActiveStorage::Blob.where(id: pairs.map(&:last))
+                               .pluck(:id, :key, :service_name, :content_type)
+    files.each_slice(ImagePurgeJob::BATCH_SIZE) do |batch|
+      # Encode once per batch to avoid serializing every field through Delayed Job.
+      ImagePurgeJob.perform_later!(JSON.generate(batch))
+    end
+  end
+
   def bucket
     ENV["GCS_BUCKET"]
   end
@@ -59,8 +75,10 @@ class Image < ApplicationRecord
   def set_attachment_by_url(url)
     io = URI.parse(url).open
     fname = "image_#{self.id}"
-    params = { io: io, filename: fname }
-    attachment.attach(**params)
+    # Read the header while the upload is local. Map clients can then
+    # determine a photo's footprint without downloading it.
+    width, height = FastImage.size(io)
+    attachment.attach(io: io, filename: fname, metadata: { width: width, height: height })
     self.attachment_processed_at = Time.now
     self
   end
@@ -74,27 +92,23 @@ class Image < ApplicationRecord
   #   Don't retry failed deletions. Users can always click the "delete"
   #   button again if need be.
   def self.maybe_destroy(id)
-    image = find_by(id: id)
-    image.destroy! if image
+    # Lock the image before its attachment, as in device cleanup.
+    transaction { lock.find_by(id: id)&.destroy! }
   end
 
   def legacy_image?
     !!self.attachment_file_size # This is a now-unused legacy field.
   end
 
-  def regular_image?
-    attachment && attachment.attached?
-  end
-
-  def regular_url
+  def regular_url(file = attachment)
     if bucket
-      "https://storage.googleapis.com/#{bucket}/#{attachment.key}"
+      "https://storage.googleapis.com/#{bucket}/#{file.key}"
     else
       Rails
         .application
         .routes
         .url_helpers
-        .rails_blob_url(attachment)
+        .rails_blob_url(file)
     end
   end
 
@@ -109,12 +123,12 @@ class Image < ApplicationRecord
     return ENV["GCS_KEY"].present? ? url.gsub("http://", "https://") : url
   end
 
-  def attachment_url(size = "x640")
+  def attachment_url(size = "x640", file: attachment.presence)
     # Detect legacy attachments by way of
     # superseded PaperClip-related field.
     # If it has an `attachment_file_size`,
     # it was made with paperclip.
-    return regular_url if regular_image?
+    return regular_url(file) if file
 
     return legacy_url(size) if legacy_image?
 

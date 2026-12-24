@@ -7,7 +7,9 @@ import {
 } from "../../__test_support__/resource_index_builder";
 import { SpecialStatus, TaggedWebAppConfig } from "farmbot";
 import { fakeState } from "../../__test_support__/fake_state";
-import { fakeSequence } from "../../__test_support__/fake_state/resources";
+import {
+  fakePlant, fakeSequence,
+} from "../../__test_support__/fake_state/resources";
 import { betterCompact } from "../../util";
 import { WebAppConfig } from "farmbot/dist/resources/configs/web_app";
 
@@ -54,6 +56,15 @@ describe("unsavedCheck", () => {
     return output;
   }
 
+  it("warns before leaving a grid save in progress", () => {
+    const state = setItUp({ seqDirty: false, otherDirty: false }, {});
+    const plant = fakePlant();
+    plant.specialStatus = SpecialStatus.SAVING;
+    state.resources.index.savingGrids = { grid: [plant] };
+    unsavedCheck(state);
+    expect(window.addEventListener).toHaveBeenCalledWith("beforeunload", stopThem);
+  });
+
   it("does nothing when logged out", () => {
     localStorage.removeItem("session");
     unsavedCheck(setItUp(
@@ -93,6 +104,17 @@ describe("unsavedCheck", () => {
       { seqDirty: true, otherDirty: true },
       { discard_unsaved: false, discard_unsaved_sequences: true }));
     expect(window.removeEventListener).toHaveBeenCalled();
+  });
+
+  it("removes the unload warning without scanning discarded resources", () => {
+    const state = setItUp(
+      { seqDirty: true, otherDirty: true }, { discard_unsaved: true });
+    const readAll = jest.fn(() => ({}));
+    Object.defineProperty(state.resources.index, "all", { get: readAll });
+    unsavedCheck(state);
+    expect(readAll).not.toHaveBeenCalled();
+    expect(window.removeEventListener)
+      .toHaveBeenCalledWith("beforeunload", stopThem);
   });
 
   it("stops users with unsaved sequences", () => {

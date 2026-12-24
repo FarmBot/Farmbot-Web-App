@@ -21,6 +21,7 @@ import {
   ExtrudeGeometry,
   CylinderGeometry,
 } from "three";
+import { raycastSoil } from "../triangles";
 import { range } from "lodash";
 import { threeSpace, getColorFromBrightness, zZero } from "../helpers";
 import { Config, SurfaceDebugOption } from "../config";
@@ -72,7 +73,7 @@ import {
 import {
   SECTION_CLIPPING_EXEMPT, SECTION_FAR_CLIPPING_EXEMPT,
 } from "../section";
-import { BotPosition, UserEnv } from "../../devices/interfaces";
+import { UserEnv } from "../../devices/interfaces";
 import { clickWasDragged } from "../click_event";
 
 const soil = (
@@ -167,6 +168,7 @@ interface SoilLayerProps {
 const SoilLayer = (props: SoilLayerProps) =>
   <Surface
     name={"soil"}
+    raycast={raycastSoil}
     onClick={props.onClick}
     onPointerMove={props.onPointerMove}
     castShadow={true}
@@ -502,7 +504,6 @@ const DetailedSoilLayer = (props: DetailedSoilLayerProps) => {
 
 export interface AddPlantProps {
   gridSize: AxisNumberProperty;
-  botPosition: BotPosition;
   dispatch: Function;
   getConfigValue: GetWebAppConfigValue;
   curves: TaggedCurve[];

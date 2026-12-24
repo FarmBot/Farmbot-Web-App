@@ -8,6 +8,22 @@ module Sequences
   class Show < Mutations::Command
     NO_SEQUENCE = "You must have a root node `sequence` at a minimum."
 
+    # The API streams these batches. Exports consume the same sequence data.
+    def self.each(scope)
+      return enum_for(__method__, scope) unless block_given?
+
+      scope.preload(:primary_nodes, :edge_nodes,
+                    sequence_publication: :available_versions,
+                    sequence_version: { sequence_publication: :available_versions })
+           .find_in_batches(batch_size: 100) do |batch|
+        # Forks use local steps but still need the upstream version list.
+        versions = batch.filter_map { |s| s.sequence_version unless s.forked }
+        ActiveRecord::Associations::Preloader.new(
+          records: versions, associations: { fragment: Fragment::EVERYTHING }).call
+        batch.each { |sequence| yield run!(sequence: sequence) }
+      end
+    end
+
     # Generates a hash that has all the other fields that API users expect,
     # Eg: color, id, etc.
     def misc_fields
@@ -74,12 +90,7 @@ module Sequences
     end
 
     def sequence_version
-      # Cache the association if it's already loaded
-      return @sequence_version if defined?(@sequence_version)
-
-      @sequence_version = sequence.association(:sequence_version).loaded? ?
-        sequence.sequence_version :
-        SequenceVersion.find_by(id: sequence_version_id)
+      sequence.sequence_version
     end
 
     def use_upstream_version?
@@ -103,7 +114,7 @@ module Sequences
       # but are not offered for preview or upgrade after republishing.
       return [] unless publication&.published
 
-      publication.sequence_versions.where(withdrawn_at: nil).pluck(:id)
+      publication.available_versions.ids
     end
   end
 end

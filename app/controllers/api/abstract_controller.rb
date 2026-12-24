@@ -101,17 +101,16 @@ module Api
     end
 
     def maybe_paginate(collection)
-      page = params[:page]
-      per = params[:per]
-
-      if page && per
-        render json: collection.page(page).per(per)
-      else
-        render json: collection
-      end
+      render json: paginated(collection)
     end
 
     private
+
+    def paginated(collection)
+      page = params[:page]
+      per = params[:per]
+      page && per ? collection.page(page).per(per) : collection
+    end
 
     def raw_json_action?
       %w[create update].include?(action_name)
@@ -208,12 +207,16 @@ module Api
           puts format(
             TPL,
             e.to_json,
-            params.to_json,
+            mutation_log_params.to_json,
             self.class.inspect,
           )
         end
         render options.merge(json: e, status: 422)
       end
+    end
+
+    def mutation_log_params
+      request.filtered_parameters
     end
 
     EXPECTED_VER = Gem::Version.new(GlobalConfig.dump["MINIMUM_FBOS_VERSION"])
@@ -228,7 +231,7 @@ module Api
 
       # Attempt 1:
       #   The device is using an HTTP client that does not provide a user-agent.
-      #   We will assume this is an old FBOS version and set it to 0.0.0
+      #   Without a version, leave the device's FBOS metadata alone.
       return NOT_FBOS if ua == FbosDetector::NO_UA_FOUND
 
       # Attempt 2:
@@ -266,11 +269,8 @@ module Api
       when_farmbot_os do
         if bot
           v = fbos_version
-          bot.last_saw_api = Time.now
-          # Do _not_ set the FBOS version to 0.0.0 if the UA header is missing.
           if v > NULL && v < NOT_FBOS
-            bot.fbos_version = v.to_s.first(17)
-            bot.save!
+            bot.update!(last_saw_api: Time.now, fbos_version: v.to_s.first(17))
           end
         end
       end

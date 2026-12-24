@@ -28,13 +28,16 @@ export const getLinks = (): Panel[] => [
   Panel.Settings,
 ];
 
-export const NavLinks = (props: NavLinksProps) =>
-  <div className={"links"}>
+export const NavLinks = (props: NavLinksProps) => {
+  const active = getCurrentPanel(props.designer);
+  const [, refresh] = React.useReducer(n => n + 1, 0);
+  const titles = PANEL_TITLE();
+  return <div className={"links"}>
     <div className={"nav-links"}>
       <Link id={"map"}
         to={Path.designer()}
         draggable={false}
-        className={getCurrentPanel(props.designer) === Panel.Map
+        className={active === Panel.Map
           ? "active"
           : ""}
         onClick={() => {
@@ -42,12 +45,14 @@ export const NavLinks = (props: NavLinksProps) =>
           props.close();
           props.dispatch(setPanelOpen(false));
         }}>
-        <NavIconAndText panel={Panel.Map} alertCount={props.alertCount} />
+        <NavIconAndText panel={Panel.Map} title={titles[Panel.Map]}
+          alertCount={props.alertCount} />
       </Link>
       {getLinks().map(panel => {
-        const isActive = getCurrentPanel(props.designer) === panel;
+        const isActive = active === panel;
+        const to = isActive ? Path.designer() : getPanelPath(panel);
         return <Link
-          to={isActive ? Path.designer() : getPanelPath(panel)}
+          to={to}
           className={[
             isActive ? "active" : "",
             maybeBeacon(PANEL_SLUG[panel], "soft", props.helpState),
@@ -56,25 +61,34 @@ export const NavLinks = (props: NavLinksProps) =>
           draggable={false}
           onClick={() => {
             clearGridPlanting(props.dispatch, props.designer);
-            props.dispatch(setPanelOpen(!isActive));
+            if (isActive || !props.designer.panelOpen) {
+              props.dispatch(setPanelOpen(!isActive));
+            } else {
+              // Link updates the URL before the new panel finishes loading.
+              refresh();
+            }
             props.close();
           }}>
-          <NavIconAndText panel={panel} alertCount={props.alertCount} />
+          <NavIconAndText panel={panel} title={titles[panel]}
+            alertCount={props.alertCount} />
         </Link>;
       })}
       <a className={"shop-link"} key={"shop"}
         draggable={false} onClick={props.close}
         href={ExternalUrl.Store.home} target={"_blank"} rel={"noreferrer"}>
-        <NavIconAndText panel={Panel.Shop} customMiniIcon={
-          <div className={"external-icon"}>
-            <i className="fa fa-external-link-square" />
-          </div>} />
+        <NavIconAndText panel={Panel.Shop} title={titles[Panel.Shop]}
+          customMiniIcon={
+            <div className={"external-icon"}>
+              <i className="fa fa-external-link-square" />
+            </div>} />
       </a>
     </div>
   </div>;
+};
 
 interface NavItemProps {
   panel: Panel;
+  title: string;
   alertCount?: number;
   customMiniIcon?: React.ReactElement;
 }
@@ -92,14 +106,14 @@ const NavIcon = (props: NavItemProps) =>
   <div className={"link-icon"}>
     <img width={25} height={25}
       src={TAB_ICON[props.panel]}
-      title={PANEL_TITLE()[props.panel]} />
+      title={props.title} />
     <NotificationCircle {...props} />
   </div>;
 
 const NavText = (props: NavItemProps) =>
   <div className={"nav-link-text"}
-    data-title={PANEL_TITLE()[props.panel]}>
-    {PANEL_TITLE()[props.panel]}
+    data-title={props.title}>
+    {props.title}
     <NotificationCircle {...props} />
   </div>;
 

@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { useFrame } from "@react-three/fiber";
+import { addEffect, useFrame } from "@react-three/fiber";
 import {
   BOT_POSITION_SPRING,
   createBotPositionSnapshotStore,
@@ -134,6 +134,40 @@ describe("useBotPositionSpring()", () => {
       frameCallback = callback;
       return undefined;
     });
+  });
+
+  it("paces travel by display time and falls back when the clock stalls", () => {
+    const unsubscribe = jest.fn();
+    (addEffect as jest.Mock).mockReturnValueOnce(unsubscribe);
+    const { result, rerender, unmount } = renderHook(
+      (x: number) => useBotPositionSpring({ x, y: 0, z: 0 }, true),
+      { initialProps: 0 },
+    );
+    const [[tick]] = (addEffect as jest.Mock).mock.calls.slice(-1);
+    const x = () => result.current.currentPosition.current.x;
+    tick(0);
+    runFrame();
+    rerender(1000);
+    // At 2000 mm/s², the first 20 and 40 ms cover 0.4 and 1.6 mm.
+    tick(20);
+    runFrame(0.03);
+    expect(x()).toBeCloseTo(0.4);
+    tick(40);
+    runFrame(0.01);
+    expect(x()).toBeCloseTo(1.6);
+    runFrame(0.01);
+    expect(x()).toBeCloseTo(2.5);
+    tick(40);
+    runFrame(0.01);
+    expect(x()).toBeCloseTo(3.6);
+    tick(70);
+    runFrame(0.01);
+    expect(x()).toBeCloseTo(4.9);
+    tick(80);
+    runFrame(0.03);
+    expect(x()).toBeCloseTo(6.4);
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   it("reads movement speed every frame without a React rerender", () => {

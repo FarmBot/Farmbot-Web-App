@@ -3,26 +3,44 @@ import { API } from "../api";
 import { success, info } from "../toast/toast";
 import { Actions } from "../constants";
 import * as crud from "../api/crud";
-import { TaggedSavedGarden, TaggedPlantTemplate } from "farmbot";
+import { TaggedSavedGarden, TaggedPlantTemplate, uuid } from "farmbot";
 import { t } from "../i18next_wrapper";
-import { stopTracking } from "../connectivity/data_consistency";
+import { appliedSnapshots, stopTracking } from "../connectivity/data_consistency";
+import { GetState } from "../redux/interfaces";
+import { newTaggedResource } from "../sync/actions";
+import { maybeDetermineUuid } from "../resources/selectors";
 import { Path } from "../internal_urls";
 import { NavigateFunction } from "react-router";
 
-/** Save all Plant to PlantTemplates in a new SavedGarden. */
+interface GardenSnapshot {
+  garden: TaggedSavedGarden["body"];
+  templates: TaggedPlantTemplate["body"][];
+}
+
 export const snapshotGarden = (
-  navigate: Function,
-  gardenName?: string,
-  gardenNotes?: string,
-) => {
-  return axios.post<void>(API.current.snapshotPath,
-    gardenName
-      ? { name: gardenName, notes: gardenNotes }
-      : {})
-    .then(() => {
-      success(t("Garden Saved."));
-      navigate(Path.plants());
-    });
+  navigate: Function, name?: string, notes?: string,
+) => async (dispatch: Function, getState: GetState) => {
+  const label = uuid();
+  const { data } = await axios.post<GardenSnapshot | "">(
+    API.current.snapshotPath,
+    { include_templates: true, ...(name && { name, notes }) },
+    { headers: { "X-Farmbot-Rpc-Id": label } });
+  if (data) {
+    appliedSnapshots.add(label);
+    // Some records may already have arrived via auto-sync.
+    const { index } = getState().resources;
+    const garden = newTaggedResource<TaggedSavedGarden>(
+      "SavedGarden", data.garden);
+    const templates = newTaggedResource<TaggedPlantTemplate>(
+      "PlantTemplate", data.templates);
+    for (const records of [garden, templates]) {
+      const payload = records.filter(r =>
+        !maybeDetermineUuid(index, r.kind, r.body.id!));
+      if (payload.length) { dispatch({ type: Actions.BATCH_INIT, payload }); }
+    }
+  }
+  success(t("Garden Saved."));
+  navigate(Path.plants());
 };
 
 export const unselectSavedGarden = {

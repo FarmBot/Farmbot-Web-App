@@ -27,6 +27,7 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
     gridId: uuid(),
     gridUuids: [],
     status: "clean",
+    saving: false,
     offsetPacking: false,
     cameraView: false,
     previous: "",
@@ -78,7 +79,10 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
   get outdated() { return this.getKey() != this.state.previous; }
   get dirty() { return this.state.status === "dirty"; }
 
+  private unmounted = false;
+
   componentDidMount() {
+    this.unmounted = false;
     (!this.props.collapsible || this.props.open) && this.performPreview()();
   }
 
@@ -89,14 +93,16 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
     }
   }
 
+  private discardDrafts = () => this.props.dispatch(stashGrid(
+    this.state.gridId, this.state.gridUuids));
+
   unmount = () => {
-    this.dirty &&
-      this.props.dispatch(stashGrid(
-        this.state.gridId, this.state.gridUuids));
+    if (this.dirty && !this.state.saving) { this.discardDrafts(); }
     this.props.dispatch(showCameraViewPoints(undefined));
   };
 
   componentWillUnmount() {
+    this.unmounted = true;
     this.unmount();
   }
 
@@ -104,12 +110,10 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
     console.debug(`${action} plant grid in ${performance.now() - start} ms`);
 
   performPreview = (force = false) => () => {
-    if (!this.state.autoPreview && !force) { return; }
+    if (this.state.saving || (!this.state.autoPreview && !force)) { return; }
     console.debug("performPreview");
-    const startRevertPreview = performance.now();
-    this.revertPreview({ setStatus: false })();
-    this.consoleLog("Reverted", startRevertPreview);
     if (this.plantCount > MAX_N) {
+      this.revertPreview({ setStatus: false })();
       error(t("Please make a grid with less than {{ n }} {{ itemType }}", {
         n: MAX_N,
         itemType: this.props.openfarm_slug ? t("plants") : t("points"),
@@ -134,25 +138,29 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
       designer: this.props.designer,
       openfarm_slug: this.props.openfarm_slug,
     });
-    const batchAction =
+    const { payload: next } =
       batchInitDirty<TaggedResource>(resourceKind, plants);
-    this.props.dispatch(batchAction);
+    this.props.dispatch({
+      type: Actions.GRID_PREVIEW,
+      payload: { previous: this.state.gridUuids, next },
+    });
     this.consoleLog("Dispatched", startDispatch);
     this.setState({
-      gridUuids: batchAction.payload.map(resource => resource.uuid),
+      gridUuids: next.map(resource => resource.uuid),
       status: "dirty",
       previous: this.getKey(),
     });
   };
 
   revertPreview = ({ setStatus }: { setStatus: boolean }) => () =>
-    this.props.dispatch(stashGrid(
-      this.state.gridId, this.state.gridUuids))
+    this.discardDrafts()
       .then(() => setStatus &&
         this.setState({ status: "clean" }, this.props.close));
 
-  saveGrid = () =>
-    this.props.dispatch(saveGrid(
+  saveGrid = () => {
+    if (this.state.saving) { return; }
+    this.setState({ saving: true });
+    return this.props.dispatch(saveGrid(
       this.state.gridId, this.state.gridUuids))
       .then(() => {
         success(t("{{ count }} {{ pointType }} added.", {
@@ -164,9 +172,18 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
           gridId: uuid(),
           gridUuids: [],
           status: "clean",
+          saving: false,
         }, this.props.close);
       })
-      .catch(() => error(t("Unable to save the grid.")));
+      .catch(() => {
+        if (this.unmounted) {
+          this.discardDrafts();
+        } else {
+          this.setState({ saving: false });
+        }
+        error(t("Unable to save the grid."));
+      });
+  };
 
   Buttons = () => {
     switch (this.state.status) {
@@ -201,7 +218,8 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
   };
 
   render() {
-    return <div className={"grid-and-row-planting"}>
+    return <div className={"grid-and-row-planting"} inert={this.state.saving}
+      aria-busy={this.state.saving}>
       {this.props.collapsible &&
         <i className={`fa fa-chevron-${this.state.isOpen ? "up" : "down"}`}
           onClick={() => {
@@ -213,7 +231,7 @@ export class PlantGrid extends React.Component<PlantGridProps, PlantGridState> {
         <GridInput
           itemType={this.props.openfarm_slug ? "plants" : "points"}
           xy_swap={this.props.xy_swap}
-          disabled={false}
+          disabled={this.state.saving}
           grid={this.state.grid}
           botPosition={this.props.botPosition}
           onChange={this.onChange}

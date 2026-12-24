@@ -6,7 +6,8 @@ import {
 import { fakeMapTransformProps } from "../../__test_support__/map_transform_props";
 import { fakeDesignerState } from "../../__test_support__/fake_designer_state";
 import {
-  fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePoint,
+  fakeFarmwareEnv, fakeFbosConfig, fakeLog, fakePlant, fakePlantTemplate,
+  fakePoint, fakeSensor, fakeSensorReading, fakeWeed,
 } from "../../__test_support__/fake_state/resources";
 import { render } from "@testing-library/react";
 import { clone, cloneDeep } from "lodash";
@@ -14,7 +15,7 @@ import {
   CAMERA_OPERATION_RPI_DURATION_MS, Config,
   DEMO_CAMERA_OPERATION_DURATION_MS, INITIAL, SurfaceDebugOption,
 } from "../../three_d_garden/config";
-import { FirmwareHardware } from "farmbot";
+import { ANALOG, FirmwareHardware } from "farmbot";
 import { CROPS } from "../../crops/constants";
 import {
   buildResourceIndex, fakeDevice,
@@ -22,7 +23,7 @@ import {
 import { fakeCameraCalibrationData } from "../../__test_support__/fake_camera_data";
 import * as threeDGarden from "../../three_d_garden";
 import * as SunCalc from "suncalc";
-import { BooleanSetting } from "../../session_keys";
+import { BooleanSetting, NumericSetting, StringSetting } from "../../session_keys";
 import { namespace3D } from "../../settings/three_d_settings";
 import { bot as fakeBot } from "../../__test_support__/fake_state/bot";
 import { tagAsSoilHeight } from "../../points/soil_height_helpers";
@@ -101,6 +102,7 @@ describe("<ThreeDGardenMap />", () => {
     resources: buildResourceIndex().index,
     device: fakeDevice().body,
     firmwareHardware: 0,
+    bot: fakeBot,
     firmwareSettings: fakeBot.hardware.mcu_params,
     gantryHeight: 0,
     soilHeight: 0,
@@ -111,12 +113,10 @@ describe("<ThreeDGardenMap />", () => {
     curves: [],
     mapPoints: [],
     weeds: [],
-    botPosition: { x: 1, y: 2, z: 3 },
     negativeZ: false,
     mountedToolId: undefined,
     mountedToolType: undefined,
     peripheralValues: [],
-    peripherals: [],
     allPoints: [],
     groups: [],
     images: [],
@@ -127,6 +127,33 @@ describe("<ThreeDGardenMap />", () => {
     env: {},
     farmwareEnvs: fake3DConfigValues(),
     logs: [],
+  });
+
+  it("previews pending grids in their gardens until saved", () => {
+    const p = fakeProps();
+    p.plants = [];
+    const plant = fakePlant();
+    const template = fakePlantTemplate();
+    template.body.saved_garden_id = 42;
+    template.body.name = "Mint template";
+    const point = fakePoint();
+    p.resources.savingGrids = {
+      plants: [plant], points: [point], templates: [template],
+    };
+    const { rerender } = render(<ThreeDGardenMap {...p}
+      resources={buildResourceIndex().index} />);
+    rerender(<ThreeDGardenMap {...p} />);
+    const scene = lastThreeDGardenProps();
+    expect(scene.mapPoints).toEqual([point]);
+    expect(scene.plants).toEqual([]);
+    expect(scene.threeDPlants).toEqual([
+      expect.objectContaining({ label: plant.body.name }),
+    ]);
+    rerender(<ThreeDGardenMap {...p}
+      designer={{ ...p.designer, openedSavedGarden: 42 }} />);
+    expect(lastThreeDGardenProps().threeDPlants).toEqual([
+      expect.objectContaining({ label: "Mint template" }),
+    ]);
   });
 
   it("loads, updates, and clears the saved extrusion color string", () => {
@@ -250,8 +277,6 @@ describe("<ThreeDGardenMap />", () => {
     const call = lastThreeDGardenProps();
     expect(call).toEqual(expect.objectContaining({
       config: expectedConfig,
-      resources: p.resources,
-      configPosition: { x: 2999, y: 1498, z: 3 },
       panelCameraStore: expect.objectContaining({
         getSnapshot: expect.any(Function),
         setOpen: expect.any(Function),
@@ -309,20 +334,6 @@ describe("<ThreeDGardenMap />", () => {
     expect(lastThreeDGardenProps().config.calibrationCardGrid).toEqual(false);
   });
 
-  it("converts props: unknown position", () => {
-    const p = fakeProps();
-    p.botPosition = { x: undefined, y: undefined, z: undefined };
-    p.plants = [];
-    render(<ThreeDGardenMap {...p} />);
-    const call = lastThreeDGardenProps();
-    expect(call).toEqual(expect.objectContaining({
-      configPosition: { x: 3000, y: 1500, z: 0 },
-      threeDPlants: [],
-      addPlantProps: expect.any(Object),
-      ...EMPTY_PROPS,
-    }));
-  });
-
   it("applies constellation custom settings", () => {
     const p = fakeProps();
     const constellation = p.farmwareEnvs.find(env =>
@@ -342,16 +353,123 @@ describe("<ThreeDGardenMap />", () => {
     expect(window.__fbPerf?.marks.three_d_map_mounted.length).toEqual(1);
   });
 
+  it("keeps the scene stable for unrelated configuration changes", () => {
+    const p = fakeProps();
+    const { rerender } = render(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={() => false} />);
+    rerender(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={key => key == NumericSetting.info_log ? 2 : false} />);
+    expect(threeDGardenSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [BooleanSetting.show_controls_overlay, false, true],
+    [BooleanSetting.show_spread, true, false],
+    [BooleanSetting.enable_3d_electronics_box_top, false, true],
+    [StringSetting.photo_filter_begin, "2026-01-01", "2026-02-01"],
+    [NumericSetting.default_plant_depth, 5, 10],
+  ] as const)("passes updated %s to the scene", (setting, initial, next) => {
+    const p = fakeProps();
+    const { rerender } = render(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={key => key == setting ? initial : undefined} />);
+    rerender(<ThreeDGardenMap {...p}
+      getWebAppConfigValue={key => key == setting ? next : undefined} />);
+    expect(lastThreeDGardenProps().addPlantProps.getConfigValue(setting))
+      .toBe(next);
+  });
+
+  it("keeps the scene stable while the section moves", () => {
+    const p = fakeProps();
+    p.designer.threeDSectionOpen = true;
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const designer = {
+      ...p.designer, threeDSectionWidth: 450, threeDSectionCenter: { x: 9, y: 4 },
+    };
+    rerender(<ThreeDGardenMap {...p} designer={designer} />);
+    expect(threeDGardenSpy).toHaveBeenCalledTimes(1);
+    rerender(<ThreeDGardenMap {...p}
+      designer={{ ...designer, threeDSectionOpen: false }} />);
+    expect(lastThreeDGardenProps().addPlantProps.designer.threeDSectionOpen)
+      .toBe(false);
+  });
+
+  it("keeps visible layers stable when hovering inventory rows", () => {
+    const p = fakeProps();
+    p.getWebAppConfigValue = key => key == BooleanSetting.show_plants
+      || key == BooleanSetting.show_points || key == BooleanSetting.show_weeds;
+    p.mapPoints = [fakePoint()];
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const designer = {
+      ...p.designer, hoveredPlant: { plantUUID: "plant" },
+      hoveredPoint: p.mapPoints[0].uuid, hoveredToolSlot: "tool",
+      hoveredPlantListItem: "item",
+    };
+    rerender(<ThreeDGardenMap {...p} designer={designer} />);
+    expect(threeDGardenSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("reveals hovered members of hidden grids and soil readings", () => {
+    const p = fakeProps();
+    p.getWebAppConfigValue = key => key == BooleanSetting.show_points
+      || key == BooleanSetting.show_weeds;
+    const soil = tagAsSoilHeight(fakePoint());
+    const grid = fakePoint();
+    grid.body.meta.gridId = "grid";
+    p.mapPoints = [soil, grid];
+    p.designer.soilHeightLabels = false;
+    p.designer.gridIds = ["grid"];
+    p.designer.hoveredPoint = soil.uuid;
+    const { rerender } = render(<ThreeDGardenMap {...p} />);
+    const hovered = () =>
+      lastThreeDGardenProps().addPlantProps.designer.hoveredPoint;
+    expect(hovered()).toEqual(soil.uuid);
+    const designer = { ...p.designer, hoveredPoint: grid.uuid };
+    rerender(<ThreeDGardenMap {...p} designer={designer} />);
+    expect(hovered()).toEqual(grid.uuid);
+  });
+
+  it.each([BooleanSetting.show_points, BooleanSetting.show_weeds])(
+    "reveals hovered resources when %s is off", setting => {
+      const p = fakeProps();
+      const visible = setting == BooleanSetting.show_points
+        ? BooleanSetting.show_weeds
+        : BooleanSetting.show_points;
+      p.getWebAppConfigValue = key => key == visible;
+      p.mapPoints = [fakePoint()];
+      p.weeds = [fakeWeed()];
+      const hoveredPoint = setting == BooleanSetting.show_points
+        ? p.mapPoints[0].uuid
+        : p.weeds[0].uuid;
+      p.designer.hoveredPlant = { plantUUID: "plant" };
+      p.designer.hoveredPoint = hoveredPoint;
+      render(<ThreeDGardenMap {...p} />);
+      expect(lastThreeDGardenProps().addPlantProps.designer).toMatchObject({
+        hoveredPlant: { plantUUID: "plant" }, hoveredPoint,
+      });
+    });
+
+  it("preserves inventory priority when a scene object is also hovered", () => {
+    const p = fakeProps();
+    p.getWebAppConfigValue = key => key == BooleanSetting.show_plants;
+    p.designer.hoveredPlant = { plantUUID: "plant" };
+    p.designer.hoveredSceneObject = "object";
+    render(<ThreeDGardenMap {...p} />);
+    expect(lastThreeDGardenProps().addPlantProps.designer).toMatchObject({
+      hoveredPlant: { plantUUID: "plant" }, hoveredSceneObject: "object",
+    });
+  });
+
   it("isolates panel updates from the garden scene", () => {
     window.localStorage.setItem("FB_PERF_BENCHMARK", "true");
     const p = fakeProps();
-    p.currentBotLocation = { x: 1, y: 2, z: 3 };
     const { rerender } = render(<ThreeDGardenMap {...p} />);
     const firstGardenProps = lastThreeDGardenProps();
     expect(firstGardenProps.panelCameraStore.getSnapshot()).toBeTruthy();
     expect(firstGardenProps.addPlantProps.designer)
       .not.toHaveProperty("panelOpen");
 
+    rerender(<ThreeDGardenMap {...p}
+      resources={buildResourceIndex([fakeDevice()]).index} />);
     let equivalentProps = cloneDeep(p);
     for (let cycle = 0; cycle < 10; cycle++) {
       equivalentProps = cloneDeep(equivalentProps);
@@ -396,20 +514,26 @@ describe("<ThreeDGardenMap />", () => {
     });
   });
 
-  it("keeps garden config stable across bot position updates", () => {
+  it("reuses equivalent plants across scene updates and picks up new edits", () => {
     const p = fakeProps();
     const { rerender } = render(<ThreeDGardenMap {...p} />);
-    const first = lastThreeDGardenProps();
-    p.botPosition = { x: 10, y: 20, z: 30 };
-    rerender(<ThreeDGardenMap {...p} />);
-    const second = lastThreeDGardenProps();
-    expect(second.config).toBe(first.config);
-    expect(second.threeDPlants).toBe(first.threeDPlants);
-    expect(second.addPlantProps).toBe(first.addPlantProps);
-    expect(second.addPlantProps.botPosition)
-      .toEqual({ x: 10, y: 20, z: 30 });
-    expect(second.configPosition).not.toBe(first.configPosition);
-    expect(second.configPosition).toEqual({ x: 2990, y: 1480, z: 30 });
+    const initial = lastThreeDGardenProps();
+    const plants = cloneDeep(p.plants);
+    const readName = jest.fn(() => p.plants[0].body.name);
+    Object.defineProperty(plants[0].body, "name", { get: readName });
+    const resize = (x: number) => rerender(<ThreeDGardenMap {...p}
+      plants={plants} gardenSize={{ ...p.gardenSize, x }} />);
+    resize(3100);
+    expect(lastThreeDGardenProps().plants).toBe(initial.plants);
+    readName.mockClear();
+    resize(3200);
+    expect(readName).not.toHaveBeenCalled();
+    expect(lastThreeDGardenProps().threeDPlants).toBe(initial.threeDPlants);
+
+    const edited = cloneDeep(plants);
+    edited[0].body.name = "New label";
+    rerender(<ThreeDGardenMap {...p} plants={edited} />);
+    expect(lastThreeDGardenProps().threeDPlants[0].label).toEqual("New label");
   });
 
   it("preserves perspective and enables rotation in section view", () => {
@@ -436,14 +560,12 @@ describe("<ThreeDGardenMap />", () => {
 
   it("converts props: negative z", () => {
     const p = fakeProps();
-    p.botPosition = { x: undefined, y: undefined, z: -100 };
     p.negativeZ = true;
     p.plants = [];
     render(<ThreeDGardenMap {...p} />);
     const call = lastThreeDGardenProps();
     expect(call).toEqual(expect.objectContaining({
       config: expect.objectContaining({ negativeZ: true }),
-      configPosition: { x: 3000, y: 1500, z: -100 },
       threeDPlants: [],
       addPlantProps: expect.any(Object),
       ...EMPTY_PROPS,
@@ -589,6 +711,39 @@ describe("<ThreeDGardenMap />", () => {
       addPlantProps: expect.any(Object),
       ...EMPTY_PROPS,
     }));
+  });
+
+  it("renders moisture sensors, active outputs and lights in the scene", () => {
+    const p = fakeProps();
+    const moisture = fakeSensor();
+    moisture.body.type = "soil_moisture";
+    const load = fakeSensor();
+    load.body.type = "current";
+    const other = fakeSensor();
+    other.body.type = "soil_moisture";
+    other.body.pin = 6;
+    p.sensors = [moisture, load, other];
+    const reading = fakeSensorReading();
+    reading.body.mode = ANALOG;
+    moisture.body.pin = reading.body.pin;
+    p.sensorReadings = [reading];
+    p.peripheralValues = [
+      { uuid: "p1", type: "water", pin: 8, value: false },
+      { uuid: "p2", type: "lighting", pin: 7, value: false },
+    ];
+    const view = render(<ThreeDGardenMap {...p} />);
+    const scene = lastThreeDGardenProps();
+    expect(scene.sensors).toEqual([moisture]);
+    expect(scene.peripheralValues).toEqual([p.peripheralValues[1]]);
+    view.rerender(<ThreeDGardenMap {...p}
+      sensors={[moisture]}
+      peripheralValues={[p.peripheralValues[1]]} />);
+    expect(lastThreeDGardenProps()).toBe(scene);
+    view.rerender(<ThreeDGardenMap {...p} sensorReadings={[]} />);
+    expect(lastThreeDGardenProps().sensors).toEqual([]);
+    view.rerender(<ThreeDGardenMap {...p}
+      peripheralValues={[{ ...p.peripheralValues[0], value: true }]} />);
+    expect(lastThreeDGardenProps().config.waterFlow).toBeTruthy();
   });
 
   it("shows active peripherals", () => {

@@ -1,4 +1,6 @@
 import React from "react";
+import { SpringValue } from "@react-spring/core";
+import * as spring from "@react-spring/three";
 import { render } from "@testing-library/react";
 import {
   LegacySolar, LegacySolarProps, Solar, solarPropsEqual, SOLAR_BOUNDS,
@@ -28,12 +30,18 @@ describe("<Solar />", () => {
     expect(container).toContainHTML("solar");
   });
 
-  it("keeps solar mounted during focus transitions", () => {
+  it.each([0, 0.25])("renders fading panels at opacity %s", value => {
+    const useSpring = jest.spyOn(spring, "useSpring").mockReturnValue({
+      opacity: new SpringValue(value),
+    } as never);
     const wrapper = createRenderer(
       <FocusTransitionProvider enabled={true}>
         <LegacySolar {...fakeProps()} />
       </FocusTransitionProvider>,
     );
+    useSpring.mockRestore();
+    const solar = wrapper.root.findByProps({ name: "legacy-solar" });
+    expect(solar.props.visible.get()).toEqual(value > 0);
     expect(wrapper.root.findByProps({ name: "solar-wiring" })).toBeTruthy();
     expect(wrapper.root.findAll(node =>
       node.props.color == "silver")[0].props.depthWrite).toEqual(false);

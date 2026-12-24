@@ -4,8 +4,9 @@ import { t } from "../../i18next_wrapper";
 import { SensorReadingsTableProps, TableRowProps } from "./interfaces";
 import { xyzTableEntry } from "../../logs/components/logs_table";
 import { formatTime } from "../../util";
-import { isUndefined, round } from "lodash";
-import { destroy } from "../../api/crud";
+import { chunk, isUndefined, round } from "lodash";
+import { useInventoryPage } from "../../farm_designer/inventory_list";
+import { deleteReadings } from "../../api/delete_readings";
 
 enum TableColWidth {
   sensor = 120,
@@ -56,13 +57,13 @@ export const TableHeader = () =>
   </table>;
 
 /** Sensor reading. */
-export const TableRow = (props: TableRowProps) => {
+export const TableRow = React.memo((props: TableRowProps) => {
   const {
     sensorReading, timeSettings, period, sensorName, hover, hovered,
   } = props;
   const { uuid, body } = sensorReading;
   const { value, x, y, z, read_at, mode } = body;
-  return <tr key={uuid}
+  return <tr key={uuid} aria-rowindex={props.rowIndex}
     className={`table-row ${period} ${hovered === uuid ? "selected" : ""}`}
     onMouseEnter={() => hover(uuid)}
     onMouseLeave={() => hover(undefined)}>
@@ -85,41 +86,65 @@ export const TableRow = (props: TableRowProps) => {
     <td style={{ width: `${TableColWidth.bin}px` }}>
       <i className={"fa fa-trash fb-icon-button invert"}
         title={t("Delete reading")}
-        onClick={() => props.dispatch(destroy(uuid))} />
+        onClick={() => props.dispatch(deleteReadings([sensorReading]))} />
     </td>
   </tr>;
+});
+
+TableRow.displayName = "TableRow";
+
+const PAGE_SIZE = 25;
+
+const ReadingPage = (props: {
+  first: boolean;
+  count: number;
+  children(): React.ReactNode;
+}) => {
+  const { ref, loaded } = useInventoryPage<HTMLTableSectionElement>(
+    props.first, ".sensor-history-table");
+  // Account for labels wrapping on narrow screens.
+  React.useEffect(() => {
+    const page = ref.current!;
+    if (!props.first || !window.ResizeObserver) { return; }
+    const observer = new ResizeObserver(([entry]) => {
+      page.parentElement?.style.setProperty("--reading-height",
+        entry.contentRect.height / props.count + "px");
+    });
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [ref, props.first, props.count]);
+  const height = `calc(var(--reading-height, 3rem) * ${props.count})`;
+  return <tbody ref={ref}>
+    {loaded
+      ? props.children()
+      : <tr aria-hidden={true} style={{ height }} />}
+  </tbody>;
 };
 
-export class SensorReadingsTable
-  extends React.Component<SensorReadingsTableProps, {}> {
-
-  render() {
-    const sensorNameByPinLookup: { [x: number]: string } = {};
-    this.props.sensors.map(x => {
-      sensorNameByPinLookup[x.body.pin || 0] = x.body.label;
-    });
-    return <div className="sensor-history-table">
-      <TableHeader />
-      <table className="sensor-history-table-contents">
-        <tbody>
-          {(["current", "previous"] as const).map(period => {
-            return this.props.readingsForPeriod(period).reverse()
-              .map(sensorReading => {
-                const pin = sensorReading.body.pin;
-                const sensorName = `${sensorNameByPinLookup[pin]} (pin ${pin})`;
-                return <TableRow
-                  key={sensorReading.uuid}
-                  dispatch={this.props.dispatch}
-                  sensorName={sensorName}
-                  sensorReading={sensorReading}
-                  timeSettings={this.props.timeSettings}
-                  period={period}
-                  hover={this.props.hover}
-                  hovered={this.props.hovered} />;
-              });
+export const SensorReadingsTable = (props: SensorReadingsTableProps) => {
+  const names: Record<number, string> = {};
+  props.sensors.forEach(x => names[x.body.pin || 0] = x.body.label);
+  const rows = (["current", "previous"] as const).flatMap(period =>
+    props.readingsForPeriod(period).map(reading => ({ reading, period })).reverse());
+  return <div className="sensor-history-table">
+    <TableHeader />
+    <table className="sensor-history-table-contents" aria-rowcount={rows.length}>
+      {chunk(rows, PAGE_SIZE).map((page, index) =>
+        <ReadingPage key={index} first={index == 0} count={page.length}>
+          {() => page.map(({ reading, period }, i) => {
+            const { pin } = reading.body;
+            return <TableRow
+              rowIndex={index * PAGE_SIZE + i + 1}
+              key={reading.uuid}
+              dispatch={props.dispatch}
+              sensorName={`${names[pin]} (pin ${pin})`}
+              sensorReading={reading}
+              timeSettings={props.timeSettings}
+              period={period}
+              hover={props.hover}
+              hovered={props.hovered == reading.uuid ? reading.uuid : undefined} />;
           })}
-        </tbody>
-      </table>
-    </div>;
-  }
-}
+        </ReadingPage>)}
+    </table>
+  </div>;
+};

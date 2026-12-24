@@ -8,7 +8,6 @@ import {
   Group as GroupType,
   Color,
   WebGLProgramParametersWithUniforms,
-  InstancedMesh as ThreeInstancedMesh,
   Matrix4,
   Quaternion,
   InstancedBufferAttribute,
@@ -35,7 +34,7 @@ import { perfMeasure } from "../../performance/perf";
 import {
   ThreeDObjectHoverHandler, ThreeDObjectSelectionHandler,
 } from "../selection_types";
-import { SPREAD_SPHERE_SEGMENTS } from "./geometry_detail";
+import { createSpreadLod } from "./spread_lod";
 
 const spreadLayerSpringConfig = {
   tension: 240,
@@ -183,11 +182,6 @@ interface StaticPlantSpreadInstance {
   spread: number;
 }
 
-const newPlantSpreadUpdateState = (): PlantSpreadUpdateState => ({
-  needsInstanceUpdate: true,
-  lastUpdateKey: "",
-});
-
 type PlantSpreadPositionConfig = Pick<Config,
   "bedLengthOuter" | "bedWidthOuter" | "bedXOffset" | "bedYOffset"
   | "columnLength" | "zGantryOffset" | "mirrorX" | "mirrorY">;
@@ -209,24 +203,16 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
     forceWhite,
   } = props;
   const instanceCapacity = Math.max(props.instanceCapacity || 0, plants.length);
-  // eslint-disable-next-line no-null/no-null
-  const instancedRef = React.useRef<ThreeInstancedMesh>(null);
+  const lod = React.useMemo(() => createSpreadLod(), []);
   const tempMatrix = React.useMemo(() => new Matrix4(), []);
   const tempPosition = React.useMemo(() => new Vector3(), []);
   const tempScale = React.useMemo(() => new Vector3(), []);
   const tempQuaternion = React.useMemo(() => new Quaternion(), []);
   const tempColor = React.useMemo(() => new Color(), []);
-  const updateStateRef =
-    React.useRef<PlantSpreadUpdateState>(newPlantSpreadUpdateState());
-  const getUpdateState = () => {
-    const current =
-      updateStateRef.current as Partial<PlantSpreadUpdateState> | undefined;
-    if (typeof current?.needsInstanceUpdate != "boolean" ||
-      typeof current?.lastUpdateKey != "string") {
-      updateStateRef.current = newPlantSpreadUpdateState();
-    }
-    return updateStateRef.current;
-  };
+  const updateStateRef = React.useRef<PlantSpreadUpdateState>({
+    needsInstanceUpdate: true,
+    lastUpdateKey: "",
+  });
   const {
     bedLengthOuter, bedWidthOuter, bedXOffset, bedYOffset,
     columnLength, zGantryOffset, mirrorX, mirrorY,
@@ -258,8 +244,6 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
   const boundsCenter = React.useMemo(getBoundsCenter(config), []);
   // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
   const halfSize = React.useMemo(getHalfSize(config), []);
-  const plantIndexes = React.useMemo(() =>
-    plants.map((_, index) => index), [plants]);
   const zBase = React.useMemo(() =>
     zZeroFunc(positionConfig as Config), [positionConfig]);
   const staticInstances = React.useMemo<StaticPlantSpreadInstance[]>(() =>
@@ -267,8 +251,8 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
       const position = get3DPosition({ x: plant.x, y: plant.y });
       return {
         id: plant.id,
-        x: plant.x,
-        y: plant.y,
+        x: round(plant.x),
+        y: round(plant.y),
         z: zBase + getZ(plant.x, plant.y),
         positionX: position.x,
         positionY: position.y,
@@ -299,36 +283,17 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
     || getMode() == Mode.clickToAdd
     || hasTransientPlant;
 
-  const ensureInstanceColor = React.useCallback((mesh: ThreeInstancedMesh) => {
-    const needsResize = !mesh.instanceColor
-      || mesh.instanceColor.count != instanceCapacity;
-    if (needsResize) {
-      const colors = new Float32Array(instanceCapacity * 3);
-      colors.fill(1);
-      mesh.instanceColor = new InstancedBufferAttribute(colors, 3);
-      if (mesh.geometry) {
-        mesh.geometry.setAttribute("instanceColor", mesh.instanceColor);
-      }
-      mesh.instanceColor.needsUpdate = true;
-      const material = mesh.material;
-      if (Array.isArray(material)) {
-        material.forEach(entry => { entry.needsUpdate = true; });
-      } else if (material) {
-        material.needsUpdate = true;
-      }
-    }
-  }, [instanceCapacity]);
+  // Scene precompilation needs the color attribute before the first frame.
+  const colors = React.useMemo(() => lod.levels.map(() =>
+    new InstancedBufferAttribute(new Float32Array(instanceCapacity * 3), 3)),
+  [lod, instanceCapacity]);
 
   React.useLayoutEffect(() => {
-    const mesh = instancedRef.current;
-    if (!mesh) { return; }
-    ensureInstanceColor(mesh);
-  }, [ensureInstanceColor]);
-
-  React.useEffect(() => {
-    const updateState = getUpdateState();
-    updateState.needsInstanceUpdate = true;
-  }, [activeDragSpread, forceWhite, staticInstances]);
+    updateStateRef.current.needsInstanceUpdate = true;
+  }, [
+    activeDragSpread, forceWhite, instanceCapacity,
+    spreadInstancesVisible, staticInstances,
+  ]);
 
   React.useEffect(() => {
     spreadVisibleRef.current = spreadVisible;
@@ -342,12 +307,12 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
       onChange: result => {
         const value = result.value as { scale?: number };
         spreadScaleRef.current = value.scale ?? (spreadVisible ? 1 : 0);
-        getUpdateState().needsInstanceUpdate = true;
+        updateStateRef.current.needsInstanceUpdate = true;
       },
       onRest: () => {
         const targetVisible = spreadVisibleRef.current;
         spreadScaleRef.current = targetVisible ? 1 : 0;
-        getUpdateState().needsInstanceUpdate = true;
+        updateStateRef.current.needsInstanceUpdate = true;
         if (!targetVisible) {
           setSpreadRendered(false);
         }
@@ -357,17 +322,9 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
 
   // eslint-disable-next-line complexity
   useFrame(state => {
-    const mesh = instancedRef.current;
-    if (!mesh || visible === false) { return; }
-    const updateState = getUpdateState();
+    if (visible === false || !spreadInstancesVisible) { return; }
+    const updateState = updateStateRef.current;
     const clickToAddMode = getMode() == Mode.clickToAdd;
-    const spreadActive = spreadInstancesVisible
-      || editPlantMode
-      || clickToAddMode
-      || hasTransientPlant;
-    if (!spreadActive && !updateState.needsInstanceUpdate) { return; }
-    ensureInstanceColor(mesh);
-    tempQuaternion.copy(state.camera.quaternion);
     const spreadScale = spreadScaleRef.current;
     const active = editPlantMode
       ? {
@@ -391,9 +348,11 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
       activeDragSpread || "",
       activeKey,
     ].join(":");
-    if (!updateState.needsInstanceUpdate &&
-      updateState.lastUpdateKey == updateKey) { return; }
+    const dirty = updateState.needsInstanceUpdate ||
+      updateState.lastUpdateKey != updateKey;
+    if (!lod.begin(state.camera, state.size.height, dirty)) { return; }
     perfMeasure("spreadFrameUpdateMs", () => {
+      const showOverlap = clickToAddMode || editPlantMode;
       const roundedActiveX = round(active.x);
       const roundedActiveY = round(active.y);
       staticInstances.forEach((plant, index) => {
@@ -414,43 +373,37 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
         );
         tempScale.set(scale, scale, scale);
         tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
-        mesh.setMatrixAt(index, tempMatrix);
+        const mesh = lod.add(index, tempPosition, scale);
+        if (!mesh) { return; }
+        const slot = mesh.count++;
+        // Three sorts transparent previews by their cached bounds.
+        if (forceWhite && slot == 0) {
+          mesh.boundingSphere = null; // eslint-disable-line no-null/no-null
+        }
+        mesh.setMatrixAt(slot, tempMatrix);
         if (mesh.setColorAt) {
           let r = 0;
           let g = 1;
           let b = 0;
-          if (forceWhite) {
+          const reach = spreadRadii.active + spreadRadii.inactive;
+          if (forceWhite || (showOverlap && (!plant.id || plantId == plant.id))) {
             r = 1;
-            g = 1;
             b = 1;
-          } else if (clickToAddMode || editPlantMode) {
+          } else if (showOverlap
+            && Math.abs(plant.x - roundedActiveX) < reach
+            && Math.abs(plant.y - roundedActiveY) < reach) {
             const overlap = getSpreadOverlap({
               spreadRadii,
-              activeDragXY: {
-                x: roundedActiveX,
-                y: roundedActiveY,
-                z: 0,
-              },
-              plantXY: {
-                x: round(plant.x),
-                y: round(plant.y),
-                z: 0,
-              },
+              activeDragXY: { x: roundedActiveX, y: roundedActiveY, z: 0 },
+              plantXY: { x: plant.x, y: plant.y, z: 0 },
             });
-            if (plant.id && plantId != plant.id) {
-              [r, g, b] = overlap.color.rgb;
-            } else {
-              r = 1;
-              g = 1;
-              b = 1;
-            }
+            [r, g, b] = overlap.color.rgb;
           }
           tempColor.setRGB(r, g, b);
-          mesh.setColorAt(index, tempColor);
+          mesh.setColorAt(slot, tempColor);
         }
       });
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) { mesh.instanceColor.needsUpdate = true; }
+      lod.finish();
     });
     updateState.needsInstanceUpdate = false;
     updateState.lastUpdateKey = updateKey;
@@ -458,34 +411,49 @@ const PlantSpreadInstancesBase = (props: PlantSpreadInstancesProps) => {
 
   if (!spreadInstancesVisible) { return <></>; }
 
-  return <InstancedMesh
-    name={"plant-spread-instances"}
-    key={`plant-spread-${instanceCapacity}`}
-    ref={instancedRef}
-    args={[undefined, undefined, instanceCapacity]}
-    count={plants.length}
-    userData={{ plantIndexes }}
-    visible={visible}
-    raycast={noRaycast}>
-    <SphereGeometry args={[1, ...SPREAD_SPHERE_SEGMENTS]} />
-    <MeshPhongMaterial
-      color={"white"}
-      side={DoubleSide}
-      transparent={true}
-      opacity={0.4}
-      vertexColors={true}
-      onBeforeCompile={(shader) => {
-        shader.uniforms.uBoundsCenter = { value: boundsCenter };
-        shader.uniforms.uHalfSize = { value: halfSize };
-        shader.uniforms.uOutside = {
-          value: new Color(forceWhite ? "white" : "red"),
-        };
-        shader.uniforms.uMirrorX = { value: config.mirrorX ? -1 : 1 };
-        shader.uniforms.uMirrorY = { value: config.mirrorY ? -1 : 1 };
-        outOfBoundsShaderModification(shader, true);
-      }}
-      depthWrite={false} />
-  </InstancedMesh>;
+  return <>
+    {lod.levels.map(({ segments, ref, indices }, level) =>
+      <InstancedMesh
+        name={"plant-spread-instances"}
+        key={`${segments[0]}-${instanceCapacity}`}
+        ref={ref}
+        args={[undefined, undefined, instanceCapacity]}
+        instanceColor={colors[level]}
+        count={0}
+        frustumCulled={false}
+        userData={{ plantIndexes: indices }}
+        visible={visible}
+        raycast={noRaycast}>
+        <SphereGeometry args={[1, ...segments]} />
+        <MeshPhongMaterial
+          color={"white"}
+          side={DoubleSide}
+          transparent={true}
+          opacity={0.4}
+          vertexColors={true}
+          onBeforeCompile={(shader) => {
+            shader.uniforms.uBoundsCenter = { value: boundsCenter };
+            shader.uniforms.uHalfSize = { value: halfSize };
+            shader.uniforms.uOutside = {
+              value: new Color(forceWhite ? "white" : "red"),
+            };
+            shader.uniforms.uMirrorX = { value: config.mirrorX ? -1 : 1 };
+            shader.uniforms.uMirrorY = { value: config.mirrorY ? -1 : 1 };
+            // Spread spheres don't receive shadows. Outside a spotlight's
+            // beam, skip the Phong calculation for its zero contribution.
+            shader.fragmentShader = "#undef USE_SHADOWMAP\n" +
+              shader.fragmentShader.replace(
+                "#include <lights_phong_pars_fragment>",
+                `#include <lights_phong_pars_fragment>
+                 #if NUM_SPOT_LIGHTS > 0
+                   #undef RE_Direct
+                   #define RE_Direct if (directLight.visible) RE_Direct_BlinnPhong
+                 #endif`);
+            outOfBoundsShaderModification(shader, true);
+          }}
+          depthWrite={false} />
+      </InstancedMesh>)}
+  </>;
 };
 
 export const PlantSpreadInstances = React.memo(PlantSpreadInstancesBase);

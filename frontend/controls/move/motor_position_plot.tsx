@@ -1,10 +1,7 @@
 import React from "react";
 import { Xyz, LocationName, Dictionary, McuParams, McuParamName } from "farmbot";
-import moment from "moment";
 import { fullLocationData, trim } from "../../util";
-import {
-  cloneDeep, max, get, isNumber, isEqual, takeRight, ceil, range,
-} from "lodash";
+import { isNumber, ceil, range } from "lodash";
 import { t } from "../../i18next_wrapper";
 import { ValidLocationData } from "../../util/location";
 import { BotLocationData } from "../../devices/interfaces";
@@ -12,6 +9,7 @@ import { XYZ } from "../../devices/constants";
 
 const HEIGHT = 50;
 const HISTORY_LENGTH_SECONDS = 120;
+const MAX_SAMPLES = 200;
 const BORDER_WIDTH = 15;
 const BORDERS = BORDER_WIDTH * 2;
 const MAX_X = HISTORY_LENGTH_SECONDS;
@@ -37,44 +35,45 @@ type Entry = {
 
 type Paths = Record<EveryLocationName, Record<Xyz, string>>;
 
-const getArray = (): Entry[] =>
-  JSON.parse(get(sessionStorage, MotorPositionHistory.array, "[]") as string);
+// Reuse the parsed snapshot until storage is cleared or replaced.
+let snapshot: { json: string, entries: Entry[] } | undefined;
 
-const getReversedArray = (): Entry[] => cloneDeep(getArray()).reverse();
-
-const getLastEntry = (): Entry | undefined => {
-  const array = getArray();
-  return array[array.length - 1];
+const getArray = (): Entry[] => {
+  const json = sessionStorage.getItem(MotorPositionHistory.array) || "[]";
+  if (snapshot?.json !== json) {
+    snapshot = { json, entries: JSON.parse(json) };
+  }
+  return snapshot.entries;
 };
 
-const findYLimit = (props: PlotContentProps): number => {
-  if (props.load) { return 100; }
-  const array = getArray();
-  const keys = getKeys(props);
-  const arrayAbsMax = max(array.map(entry =>
-    max(keys.map((key: LocationName) =>
-      max(XYZ.map((axis: Xyz) =>
-        Math.abs(entry.locationData[key][axis] || 0) + 1))))));
-  return Math.max(ceil(arrayAbsMax || 0, -2), DEFAULT_Y_MAX);
+const findYLimit = (history: Entry[], keys: LocationName[]) => {
+  let limit = DEFAULT_Y_MAX;
+  for (const { locationData } of history) {
+    for (const key of keys) {
+      for (const axis of XYZ) {
+        limit = Math.max(limit, Math.abs(locationData[key][axis] || 0) + 1);
+      }
+    }
+  }
+  return ceil(limit, -2);
 };
 
 export const updateMotorHistoryArray =
   (rawLocationData: BotLocationData): Entry[] => {
+    const timestamp = Date.now();
+    const history = getArray();
     const locationData = fullLocationData(rawLocationData);
-    const update = { timestamp: moment().valueOf(), locationData };
-    const arr = getArray();
-    const last = getLastEntry();
-    if (update && isNumber(update.locationData.position.x) &&
-      (!last || !isEqual(last.timestamp, update.timestamp))) {
-      arr.push(update);
-    }
-    const newArray = takeRight(arr, 200)
-      .filter(x => {
-        const entryAge = (last ? last.timestamp : moment().valueOf()) - x.timestamp;
-        return entryAge / 1000 <= HISTORY_LENGTH_SECONDS;
-      });
-    sessionStorage.setItem(MotorPositionHistory.array, JSON.stringify(newArray));
-    return newArray;
+    if (!isNumber(locationData.position.x) ||
+      history[history.length - 1]?.timestamp === timestamp) { return history; }
+
+    const cutoff = timestamp - HISTORY_LENGTH_SECONDS * 1000;
+    const entries = history.slice(1 - MAX_SAMPLES)
+      .filter(entry => entry.timestamp >= cutoff);
+    entries.push({ timestamp, locationData });
+    const json = JSON.stringify(entries);
+    sessionStorage.setItem(MotorPositionHistory.array, json);
+    snapshot = { json, entries };
+    return entries;
   };
 
 const newPaths = (): Paths => ({
@@ -93,34 +92,35 @@ const getValue = (key: EveryLocationName, axis: Xyz, entry: Entry) => {
   return value;
 };
 
-const getPaths = (props: PlotContentProps): Paths => {
-  const last = getLastEntry();
+// The axis labels and every trace share one history snapshot and scale.
+const getPlotData = (history: Entry[], props: PlotContentProps) => {
+  const last = history[history.length - 1];
   const keys = getKeys(props);
-  const maxY = findYLimit(props);
-  const plotY = calcY(props);
+  const maxY = props.load ? 100 : findYLimit(history, keys);
+  const plotY = (y: number) => -y / maxY * HEIGHT / (props.load ? 1 : 2);
   const paths = newPaths();
   if (last) {
-    getReversedArray().map(entry => {
-      keys.map((key: EveryLocationName) => {
-        XYZ.map((axis: Xyz) => {
-          const lastPos = getValue(key, axis, last);
+    for (const key of keys) {
+      for (const axis of XYZ) {
+        const lastPos = getValue(key, axis, last);
+        if (!isNumber(lastPos) || !isFinite(lastPos)) { continue; }
+        const yStart = -lastPos / maxY * HEIGHT / 2;
+        let path = `M ${MAX_X},${yStart} `;
+        for (let i = history.length - 1; i >= 0; i--) {
+          const entry = history[i];
           const pos = getValue(key, axis, entry);
-          if (isNumber(lastPos) && isFinite(lastPos)
-            && isNumber(maxY) && isNumber(pos)) {
-            if (!paths[key][axis].startsWith("M")) {
-              const yStart = -lastPos / maxY * HEIGHT / 2;
-              paths[key][axis] = `M ${MAX_X},${yStart} `;
-            }
-            const x = MAX_X - (last.timestamp - entry.timestamp) / 1000;
-            const y = plotY(pos);
-            paths[key][axis] += `L ${x},${y} `;
-          }
-        });
-      });
-    });
+          if (!isNumber(pos)) { continue; }
+          const x = MAX_X - (last.timestamp - entry.timestamp) / 1000;
+          path += `L ${x},${plotY(pos)} `;
+        }
+        paths[key][axis] = path;
+      }
+    }
   }
-  return paths;
+  return { paths, keys, maxY, plotY };
 };
+
+type PlotData = ReturnType<typeof getPlotData>;
 
 const TitleLegend = (props: PlotContentProps) => {
   const { load } = props;
@@ -140,16 +140,9 @@ const TitleLegend = (props: PlotContentProps) => {
   </g>;
 };
 
-const calcY = (props: PlotContentProps) => (y: number) => {
-  const maxY = findYLimit(props);
-  const factor = props.load ? 1 : 2;
-  return -y / maxY * HEIGHT / factor;
-};
-
-const YAxisLabels = (props: PlotContentProps) => {
+const YAxisLabels = (props: PlotContentProps & { plot: PlotData }) => {
   const { load } = props;
-  const maxY = findYLimit(props);
-  const plotY = calcY(props);
+  const { maxY, plotY } = props.plot;
   const positions = load
     ? [maxY, maxY / 4, maxY / 2, maxY * 3 / 4, 0]
     : [maxY, maxY / 2, 0, -maxY / 2, -maxY];
@@ -204,18 +197,13 @@ const getKeys = (props: PlotContentProps) => {
   return keys;
 };
 
-export interface MotorPositionPlotProps {
-  locationData: ValidLocationData;
-  load?: boolean;
-  encoders?: boolean;
+export interface MotorPositionPlotProps extends PlotContentProps {
   firmwareSettings?: McuParams;
 }
 
-const PlotLines = (props: MotorPositionPlotProps) => {
-  const { load, encoders } = props;
-  const keys = getKeys({ load, encoders });
-  const paths = getPaths(props);
-  const plotY = calcY(props);
+const PlotLines = (props: MotorPositionPlotProps & { plot: PlotData }) => {
+  const { load } = props;
+  const { keys, paths, plotY } = props.plot;
   return <g id="plot_lines">
     {keys.map((key: LocationName) =>
       XYZ.map((axis: Xyz) => {
@@ -239,18 +227,22 @@ const PlotLines = (props: MotorPositionPlotProps) => {
   </g>;
 };
 
-export const MotorPositionPlot = (props: MotorPositionPlotProps) => {
+export const MotorPositionPlot = (props: MotorPositionPlotProps) =>
+  <Plot {...props} history={getArray()} />;
+
+const Plot = React.memo((props: MotorPositionPlotProps & { history: Entry[] }) => {
   const svgYMin = props.load ? -HEIGHT : -HEIGHT / 2;
   const yMin = svgYMin - BORDER_WIDTH;
-  const height = props.load ? HEIGHT + BORDERS : HEIGHT + BORDERS;
+  const height = HEIGHT + BORDERS;
   const { load, encoders } = props;
   const plotContentProps = { load, encoders };
+  const plot = getPlotData(props.history, props);
   return <svg
     className="motor-position-plot-border"
     viewBox={trim(`${-BORDER_WIDTH} ${yMin}
       ${HISTORY_LENGTH_SECONDS + BORDERS} ${height}`)}>
     <TitleLegend {...plotContentProps} />
-    <YAxisLabels {...plotContentProps} />
+    <YAxisLabels load={load} plot={plot} />
     <XAxisLabels {...plotContentProps} />
     <svg
       className="motor-position-plot"
@@ -260,7 +252,7 @@ export const MotorPositionPlot = (props: MotorPositionPlotProps) => {
       y={svgYMin}
       viewBox={`0 ${svgYMin} ${HISTORY_LENGTH_SECONDS} ${HEIGHT}`}>
       <PlotBackground {...plotContentProps} />
-      <PlotLines {...props} />
+      <PlotLines {...props} plot={plot} />
     </svg>
   </svg>;
-};
+});

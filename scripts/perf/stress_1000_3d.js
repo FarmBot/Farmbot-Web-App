@@ -595,7 +595,7 @@ const createDemoSession = async (
   const secret = crypto.randomUUID().replaceAll("-", "");
   const page = await browser.newPage();
   await page.goto(`${baseUrl}/demo`, { waitUntil: "domcontentloaded" });
-  await page.addScriptTag({ path: require.resolve("mqtt/dist/mqtt.min.js") });
+  await page.addScriptTag({ path: require.resolve("mqtt/dist/mqtt.min") });
   const session = await page.evaluate(async ({ demoUser, line, value }) => {
     const configResponse = await fetch("/api/global_config");
     const config = await configResponse.json();
@@ -1486,3 +1486,5 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
+
+module.exports = { createDemoSession };

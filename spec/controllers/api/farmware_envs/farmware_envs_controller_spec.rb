@@ -68,11 +68,16 @@ describe Api::FarmwareEnvsController do
 
   it 'deletes all' do
     sign_in user
-    FarmwareEnv.destroy_all
-    FactoryBot.create_list(:farmware_env, 3, device: device)
+    entries = FactoryBot.create_list(:farmware_env, 3, device: device)
+    other = FactoryBot.create(:farmware_env)
+    Transport.current.connection.clear!
     delete :destroy, params: { id: "all" }
     expect(response.status).to eq(200)
-    expect(FarmwareEnv.count).to eq(0)
+    expect(device.farmware_envs.reload).to be_empty
+    expect(FarmwareEnv.exists?(other.id)).to be(true)
+    calls = Transport.current.connection.calls.fetch(:publish)
+    expect(calls.map { |_, options| options[:routing_key] })
+      .to match_array(entries.map { |entry| "bot.device_#{device.id}.#{entry.chan_name}" })
   end
 
   it 'shows' do

@@ -12,11 +12,25 @@ describe Api::SequencesController do
     let(:device) { user.device }
     let(:sequence) { FakeSequence.create(device: device) }
 
+    it "keeps a sequence scheduled in a regimen" do
+      sign_in user
+      regimen = Regimens::Create.run!(device: device, name: "Bed", color: "green",
+                                      regimen_items: [{ time_offset: 0, sequence_id: sequence.id }])
+      delete :destroy, params: { id: sequence.id }
+      expect(response.status).to eq(422)
+      expect(regimen.regimen_items.sole.sequence).to eq(sequence)
+    end
+
     it "destroys a sequence" do
       sign_in user
+      other = FakeSequence.with_parameters(device: device)
       input = { id: sequence.id }
       delete :destroy, params: input
       expect(response.status).to eq(200)
+      expect(PrimaryNode.where(sequence_id: sequence.id)).to be_empty
+      expect(EdgeNode.where(sequence_id: sequence.id)).to be_empty
+      expect(other.primary_nodes).not_to be_empty
+      expect(other.edge_nodes).not_to be_empty
       expect { sequence.reload }
         .to(raise_error(ActiveRecord::RecordNotFound))
     end

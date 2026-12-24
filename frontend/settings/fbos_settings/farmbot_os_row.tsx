@@ -1,6 +1,8 @@
 import React from "react";
 import { Row, Markdown, Popover } from "../../ui";
-import { fetchOsUpdateVersion, OsUpdateButton } from "./os_update_button";
+import {
+  fetchOsUpdateVersion, hasUpdatePlatform, OsUpdateButton,
+} from "./os_update_button";
 import { Position } from "@blueprintjs/core";
 import { FarmbotOsRowProps } from "./interfaces";
 import { FbosDetails } from "./fbos_details";
@@ -36,35 +38,23 @@ export const getOsReleaseNotesForVersion = (
 };
 
 export const FarmbotOsRow = (props: FarmbotOsRowProps) => {
-  const versionRef = React.useRef(
-    props.bot.hardware.informational_settings.controller_version);
-  const channelRef = React.useRef(
-    "" + props.sourceFbosConfig("update_channel").value);
-
   const { dispatch, bot, sourceFbosConfig } = props;
   const { controller_version, target } = bot.hardware.informational_settings;
-  const configChannel = "" + sourceFbosConfig("update_channel").value;
+  const configChannel = sourceFbosConfig("update_channel").value;
+  const versionRef = React.useRef(controller_version);
 
   React.useEffect(() => {
-    const { dispatch } = props;
-    const { target } = props.bot.hardware.informational_settings;
-    dispatch(fetchOsUpdateVersion(target));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  React.useEffect(() => {
-    const versionChange =
-      controller_version && versionRef.current != controller_version;
-    const channelChange = configChannel && channelRef.current != configChannel;
-    if (versionChange || channelChange) {
-      versionRef.current = controller_version;
-      channelRef.current = configChannel;
+    if (hasUpdatePlatform(target)) {
       dispatch(fetchOsUpdateVersion(target));
     }
-    if (versionChange) {
+  }, [dispatch, target, controller_version, configChannel]);
+
+  React.useEffect(() => {
+    if (controller_version && versionRef.current != controller_version) {
+      versionRef.current = controller_version;
       removeToast("EOL");
     }
-  }, [dispatch, controller_version, target, configChannel]);
+  }, [controller_version]);
 
   const releaseNotes = getOsReleaseNotesForVersion(
     props.bot.osReleaseNotes,

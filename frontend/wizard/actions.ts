@@ -3,15 +3,19 @@ import {
   DeviceAccountSettings, WizardStepResult,
 } from "farmbot/dist/resources/api_resources";
 import moment from "moment";
+import { keyBy } from "lodash";
 import { destroy, edit, initSave, save } from "../api/crud";
 import { t } from "../i18next_wrapper";
+
+/** Keep the last result for each slug in selector order. */
+export const wizardStepResultsBySlug = (results: TaggedWizardStepResult[]) =>
+  keyBy(results, result => result.body.slug);
 
 export const addOrUpdateWizardStepResult = (
   wizardStepResults: TaggedWizardStepResult[],
   stepResult: WizardStepResult,
 ) => (dispatch: Function) => {
-  const result = wizardStepResults
-    .filter(result => result.body.slug == stepResult.slug)[0];
+  const result = wizardStepResultsBySlug(wizardStepResults)[stepResult.slug];
   if (result) {
     dispatch(edit(result, stepResult));
     return dispatch(save(result.uuid));

@@ -1,4 +1,5 @@
 import React from "react";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { connect } from "react-redux";
 import { Everything, WeedsPanelState } from "../interfaces";
 import { Panel } from "../farm_designer/panel_header";
@@ -12,22 +13,24 @@ import {
   VisibilityToggle,
 } from "../farm_designer/designer_panel";
 import { t } from "../i18next_wrapper";
-import { TaggedPoint, TaggedPointGroup, TaggedWeedPointer } from "farmbot";
 import {
-  selectAllActivePoints, selectAllPointGroups, selectAllWeedPointers,
-} from "../resources/selectors";
+  SpecialStatus, TaggedPoint, TaggedPointGroup, TaggedWeedPointer,
+} from "farmbot";
+import { getWeedInventory } from "../farm_designer/state_to_props";
 import { WeedInventoryItem } from "./weed_inventory_item";
 import { SearchField } from "../ui/search_field";
 import {
   SortOptions, PointSortMenu, orderedPoints,
 } from "../farm_designer/sort_options";
 import {
-  setWebAppConfigValue, GetWebAppConfigValue, getWebAppConfigValue,
+  setWebAppConfigValue, GetWebAppConfigValue,
 } from "../config_storage/actions";
 import { BooleanSetting } from "../session_keys";
 import { UUID } from "../resources/interfaces";
 import { BooleanConfigKey } from "farmbot/dist/resources/configs/web_app";
-import { edit, save } from "../api/crud";
+import { bulkUpdatePoints } from "../plants/bulk_update";
+import { equals } from "../util/util";
+import type { GetState } from "../redux/interfaces";
 import { Collapse } from "@blueprintjs/core";
 import { PanelSection } from "../plants/plant_inventory";
 import { pointGroupSubset } from "../plants/select_plants";
@@ -54,12 +57,9 @@ interface WeedsState extends SortOptions {
 }
 
 export const mapStateToProps = (props: Everything): WeedsProps => ({
-  weeds: selectAllWeedPointers(props.resources.index),
+  ...getWeedInventory(props.resources.index),
   dispatch: props.dispatch,
   hoveredPoint: props.resources.consumers.farm_designer.hoveredPoint,
-  getConfigValue: getWebAppConfigValue(() => props),
-  groups: selectAllPointGroups(props.resources.index),
-  allPoints: selectAllActivePoints(props.resources.index),
   weedsPanelState: props.app.weedsPanelState,
 });
 
@@ -79,6 +79,33 @@ export interface WeedsSectionProps {
   allWeeds?: TaggedWeedPointer[];
 }
 
+const approveWeeds = (items: TaggedWeedPointer[]) =>
+  async (dispatch: Function, getState: GetState) => {
+    const { references } = getState().resources.index;
+    const pending = items.map(item => references[item.uuid])
+      .filter((weed): weed is TaggedWeedPointer => weed?.kind == "Point"
+        && weed.specialStatus != SpecialStatus.SAVING
+        && weed.body.pointer_type == "Weed"
+        && weed.body.plant_stage == "pending");
+    if (!pending.length) { return; }
+    const rejected = await bulkUpdatePoints(pending, { plant_stage: "active" })(
+      dispatch, getState);
+
+    // Return failed approvals to Pending without overwriting later edits.
+    const current = getState().resources.index.references;
+    const failed = rejected.flatMap(point => {
+      const weed = current[point.uuid];
+      const original = references[point.uuid];
+      return original && weed?.specialStatus == SpecialStatus.DIRTY
+        && equals(weed.body, point.body)
+        ? [original]
+        : [];
+    });
+    if (failed.length) {
+      dispatch({ type: Actions.BATCH_INIT, payload: failed });
+    }
+  };
+
 export const WeedsSection = (props: WeedsSectionProps) => {
   const { layerSetting } = props;
   const rawMaxSize = Math.max(...props.items.map(item => item.body.radius));
@@ -93,15 +120,12 @@ export const WeedsSection = (props: WeedsSectionProps) => {
           <div className={"approval-buttons row"}>
             <button className={"fb-button green"} onClick={e => {
               e.stopPropagation();
-              props.items.map(weed => {
-                props.dispatch(edit(weed, { plant_stage: "active" }));
-                props.dispatch(save(weed.uuid));
-              });
+              props.dispatch(approveWeeds(props.items));
             }}>
               <i className={"fa fa-check"} />{t("all")}
             </button>
             <button className={"fb-button red"}
-              onClick={deleteAllIds("weeds", props.items)}>
+              onClick={deleteAllIds(props.dispatch, "weeds", props.items)}>
               <i className={"fa fa-times"} />{t("all")}
             </button>
           </div>}
@@ -128,13 +152,14 @@ export const WeedsSection = (props: WeedsSectionProps) => {
       </EmptyStateWrapper>}
       {props.items.length == 0 && !noWeeds &&
         <p className={"no-weeds"}>{t(props.emptyStateText)}</p>}
-      {props.items.map(p => <WeedInventoryItem
-        key={p.uuid}
-        tpp={p}
-        maxSize={maxSize}
-        pending={props.category == "pending"}
-        hovered={props.hoveredPoint === p.uuid}
-        dispatch={props.dispatch} />)}
+      <InventoryList items={props.items}
+        renderItem={p => <WeedInventoryItem
+          key={p.uuid}
+          tpp={p}
+          maxSize={maxSize}
+          pending={props.category == "pending"}
+          hovered={props.hoveredPoint === p.uuid}
+          dispatch={props.dispatch} />} />
     </Collapse>
   </div>;
 };
@@ -182,7 +207,7 @@ export class RawWeeds extends React.Component<WeedsProps, WeedsState> {
         {items.length > 0 &&
           <button className={"fb-button red delete"}
             title={t("delete all")}
-            onClick={deleteAllIds("weeds", items)}>
+            onClick={deleteAllIds(this.props.dispatch, "weeds", items)}>
             {t("delete all")}
           </button>}
         <div
@@ -215,7 +240,7 @@ export class RawWeeds extends React.Component<WeedsProps, WeedsState> {
         {items.length > 0 &&
           <button className={"fb-button red delete"}
             title={t("delete all")}
-            onClick={deleteAllIds("weeds", items)}>
+            onClick={deleteAllIds(this.props.dispatch, "weeds", items)}>
             {t("delete all")}
           </button>}
       </div>

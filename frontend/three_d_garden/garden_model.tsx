@@ -1,25 +1,28 @@
+import { GardenHidden, useGardenEscape } from "./visibility";
 import React from "react";
+import { navigateToMap } from "../farm_designer/panel_navigation";
 import { ToolType } from "farmbot/dist/resources/api_resources";
 import { resolveMountPosition } from "../tools/mount_stage";
 import {
-  RootState, ThreeEvent, useFrame, useThree,
+  addEffect, RootState, ThreeEvent, useFrame, useThree,
 } from "@react-three/fiber";
-import {
-  NavigateFunction, useLocation, useNavigate,
-} from "react-router";
+import { NavigateFunction, useLocation } from "react-router";
+import { useStableNavigate } from "../routes_helpers";
 import {
   OrbitControls, PerspectiveCamera,
   Stats,
   Line,
   StatsGl,
-  Billboard,
+  Billboard, useGLTF,
 } from "@react-three/drei";
 import {
   Color,
   DoubleSide,
   Group as ThreeGroup,
+  MeshDepthMaterial,
   type Object3D,
   PerspectiveCamera as ThreePerspectiveCamera,
+  Quaternion,
   Vector3,
 } from "three";
 import {
@@ -29,7 +32,7 @@ import {
   LegacySolar, Sun, ZoomBeacons,
   PlantInstances,
   PlantSpreadInstances,
-  PointInstances, Grid, Clouds, Ground, WeedInstances,
+  PointInstances, Grid, GridLines, Clouds, Ground, WeedInstances,
   ThreeDGardenPlant,
   NorthArrow,
   skyColor,
@@ -47,7 +50,9 @@ import {
   AmbientLight, AxesHelper, Group, Mesh, MeshBasicMaterial,
   Primitive,
 } from "./components";
-import { clamp, isUndefined, kebabCase, range, round, uniq } from "lodash";
+import {
+  clamp, isEqual, isUndefined, kebabCase, once, range, round, uniq,
+} from "lodash";
 import {
   PointType, TaggedGenericPointer, TaggedImage, TaggedPoint, TaggedPointGroup,
   McuParams, TaggedSensor,
@@ -64,7 +69,7 @@ import { BooleanSetting } from "../session_keys";
 import { PeripheralValues } from
   "../farm_designer/map/layers/farmbot/bot_trail";
 import { Actions, Content } from "../constants";
-import { ResourceIndex, SlotWithTool } from "../resources/interfaces";
+import { SlotWithTool } from "../resources/interfaces";
 import {
   applyCameraClippingRange, applyCameraViewOffset, cameraInit,
   cameraPositionForFov, CameraViewOffset, CameraViewport, canonicalCamera,
@@ -76,8 +81,10 @@ import {
   ViewPrismKeyboardKey,
   ViewPrismKeyboardPreset,
 } from "./camera";
-import { filterSoilPoints, getSurface } from "./triangles";
-import { BigDistance, HOVER_OBJECT_MODES, RenderOrder } from "./constants";
+import { filterSoilPoints, getSurface, raycastSoil } from "./triangles";
+import {
+  ASSETS, BigDistance, HOVER_OBJECT_MODES, LIB_DIR, RenderOrder,
+} from "./constants";
 import { getZFunc, serializeTriangles } from "./triangle_functions";
 import { GroupOrderVisual } from "./group_order_visual";
 import { MoistureReadings } from "./garden/moisture_texture";
@@ -104,6 +111,7 @@ import {
   ThreeDDesignerState, ThreeDViewMode,
 } from "../farm_designer/interfaces";
 import { getMode } from "../farm_designer/map/util";
+import { memoizeLast } from "../util/memoize_last";
 import { BotPosition, BotState, UserEnv } from "../devices/interfaces";
 import { MovementState, TimeSettings } from "../interfaces";
 import { Path } from "../internal_urls";
@@ -131,13 +139,13 @@ import type {
 } from "./bot/native_jog_controls";
 import {
   get3DPositionFunc, getGardenPositionFunc, getWorldPositionFunc, threeSpace,
-  zero as zeroFunc, zZero as zZeroFunc,
+  prepareSceneMaterials, zero as zeroFunc, zZero as zZeroFunc,
 } from "./helpers";
 import { clickWasDragged } from "./click_event";
 import { clickMapPlant, selectPoint } from "../farm_designer/map/actions";
 import { POINTER_TYPES } from "../point_groups/criteria/interfaces";
 import { pointsSelectedByGroup } from "../point_groups/criteria/apply";
-import { Text } from "./elements";
+import { SharedLabelMaterial, Text } from "./elements";
 import {
   getToolSlotRenderPosition,
 } from "./bot/components/tool_slot_position";
@@ -145,7 +153,7 @@ import {
   SceneObjects, staticSceneObjects, useSceneObjectPlacement,
 } from "./scene_objects";
 import { copySceneObject } from "../scene_objects/actions";
-import { destroy } from "../api/crud";
+import { deleteSelectedPoints } from "../api/delete_points";
 import { createGroup } from "../point_groups/actions";
 import { error, success } from "../toast/toast";
 import {
@@ -173,6 +181,8 @@ import {
 import { SectionCutFaces } from "./section_cut_faces";
 import { SectionGroundOverlays } from "./section_overlays";
 import { SectionControls } from "./section_controls";
+import { getBotVersion } from "./bot/bot_versions";
+import { prepareGantryLightBatch } from "./bot/gantry_lights";
 import { getBotKinematics } from "./bot/kinematics";
 import {
   BotPositionSnapshotStore, createBotPositionSnapshotStore,
@@ -186,7 +196,7 @@ import { t } from "../i18next_wrapper";
 import { soilHeightPoint } from "../points/soil_height";
 import { STARGAZING_DEFAULT_FOV } from "./stargazing/stargazing_constants";
 import { markConstellationFound } from "./stargazing/stargazing_progress";
-import { ControlCursorProvider } from "./controls";
+import { ControlCursorProvider, noControlRaycast } from "./controls";
 import { CameraFollowController } from "./camera_follow";
 import { UtmFollowController } from "./utm_follow";
 
@@ -540,7 +550,7 @@ export const updateViewPrismCamera = (
 };
 
 export const FarmDesignerViewPrism = (props: FarmDesignerViewPrismProps) => {
-  const { camera, gl, size } = useThree();
+  const { camera, gl, size, invalidate } = useThree();
   const colorElement = typeof Element != "undefined"
     && gl.domElement instanceof Element
     ? gl.domElement
@@ -550,6 +560,20 @@ export const FarmDesignerViewPrism = (props: FarmDesignerViewPrismProps) => {
   const [topCenter] = React.useState(() =>
     new Vector3(...VIEW_PRISM_TOP_CENTER));
   const [rotatedTopCenter] = React.useState(() => new Vector3());
+  // The main canvas keeps animating even when the prism is stationary.
+  React.useEffect(() => {
+    const rotation = new Quaternion();
+    let lastFov: number | undefined;
+    return addEffect(() => {
+      const source = props.bridgeRef.current?.camera;
+      if (source?.fov != lastFov
+        || (source && rotation.angleTo(source.quaternion) > 1e-6)) {
+        if (source) { rotation.copy(source.quaternion); }
+        lastFov = source?.fov;
+        invalidate();
+      }
+    });
+  }, [props.bridgeRef, invalidate]);
   useFrame(() => {
     const sourceCamera = props.bridgeRef.current?.camera;
     if (sourceCamera instanceof ThreePerspectiveCamera) {
@@ -817,7 +841,6 @@ const SceneBoundary = (props: SceneBoundaryProps) => {
 
 export interface GardenModelProps {
   config: Config;
-  resources?: ResourceIndex;
   configPosition: PositionConfig;
   activeFocus: string;
   setActiveFocus(focus: string): void;
@@ -865,6 +888,8 @@ export interface GardenModelProps {
   promo?: boolean;
   panelCamera?: boolean;
   panelCameraStore?: PanelCameraStore;
+  SelectionLayer?: typeof ThreeDObjectSelectionLayer;
+  SectionLayer?: typeof GardenSectionLayer;
   onDetailsRevealStart?(): void;
   onLoadComplete?(): void;
   viewPrismBridgeRef?: React.RefObject<ViewPrismBridge | null>;
@@ -873,6 +898,7 @@ export interface GardenModelProps {
 const EMPTY_GENERIC_POINTERS: TaggedGenericPointer[] = [];
 const EMPTY_WEEDS: TaggedWeedPointer[] = [];
 const EMPTY_POINTS: TaggedPoint[] = [];
+const EMPTY_UUIDS: string[] = [];
 const EMPTY_POINT_GROUPS: TaggedPointGroup[] = [];
 const EMPTY_PLANTS: TaggedPlant[] = [];
 const EMPTY_TOOLS: TaggedTool[] = [];
@@ -1125,7 +1151,8 @@ const StaticGardenLayersBase = (props: StaticGardenLayersProps) => {
   const visibleWeeds = React.useMemo(() => {
     if (showWeeds) { return weeds; }
     return weeds.filter(weed =>
-      weed.body.id == viewedWeedId || weed.uuid == hoveredPointUuid);
+      (viewedWeedId != undefined && weed.body.id == viewedWeedId) ||
+      weed.uuid == hoveredPointUuid);
   }, [hoveredPointUuid, showWeeds, viewedWeedId, weeds]);
   const viewedPointId = viewedSelection?.kind == "point"
     ? viewedSelection.id
@@ -1270,12 +1297,15 @@ const StaticGardenLayersBase = (props: StaticGardenLayersProps) => {
           distance={200}
           animateExit={true}
           hideAfterExit={true}>
-          <FocusVisibilityGroup
-            name={"plant-labels"}
-            visible={plantsVisible && !activeFocus}>
-            {plantLabelNodes}
-          </FocusVisibilityGroup>
+          <SharedLabelMaterial>
+            <FocusVisibilityGroup
+              name={"plant-labels"}
+              visible={plantsVisible && !activeFocus}>
+              {plantLabelNodes}
+            </FocusVisibilityGroup>
+          </SharedLabelMaterial>
           <FocusVisibilityGroup name={"plants"}
+            raycast={bubbleOnly}
             visible={true}
             keepMounted={true}
             onPointerEnter={plantsSelectable ? handlePlantPointerEnter : undefined}
@@ -1371,7 +1401,6 @@ const isStaticGardenLayerIgnoredProp = (
   key: keyof StaticGardenLayersProps,
 ) =>
   key == "markStep"
-  || key == "onSelectObject"
   || key == "onHoverObject"
   || key == "onHoverLabel"
   || key == "onPlantHoverChange";
@@ -1472,6 +1501,7 @@ interface FarmbotLoadInProps {
   mountedToolType: ToolType | undefined;
   navigate?(path: string): void;
   positionStore: BotPositionSnapshotStore;
+  positionPending: boolean;
   onExitRest?(): void;
   onLoadInComplete(): void;
   reveal: boolean;
@@ -1485,6 +1515,7 @@ interface FarmbotLoadInProps {
 const FarmbotLoadIn = (props: FarmbotLoadInProps) =>
   <FallInGroup
     name={"bot-load-in"}
+    dimmedGroup={props.positionPending ? "bot-gantry" : undefined}
     reveal={props.reveal}
     onRest={props.onLoadInComplete}
     onExitRest={props.onExitRest}
@@ -1495,6 +1526,7 @@ const FarmbotLoadIn = (props: FarmbotLoadInProps) =>
     hideAfterExit={true}
     preserveDepthWrite={true}>
     <LazyBot
+      positionPending={props.positionPending}
       axisActions={props.axisActions}
       dispatch={props.dispatch}
       encoderData={props.encoderData}
@@ -1521,12 +1553,50 @@ interface FarmbotLayerProps
   layerVisible: boolean;
   loadProgress: ThreeDLoadProgress;
   markStep: ThreeDLoadProgress["markStep"];
+  peripheralValues?: PeripheralValues;
   showLoadProgress: boolean;
 }
 
 const FarmbotLayer = (props: FarmbotLayerProps) => {
+  const bedReveal = props.loadProgress.isStepAllowed("bed");
+  const v19 = getBotVersion(props.config.kitVersion).number == "v1.9";
+  React.useLayoutEffect(() => {
+    // Fetch these assemblies in parallel while the bed appears. Starting
+    // earlier competes with the ground textures on slower connections.
+    if (!bedReveal) { return; }
+    const { models } = ASSETS;
+    useGLTF.preload(v19 ? models.crossSlideV19 : models.crossSlide, LIB_DIR);
+    useGLTF.preload(v19
+      ? models.gantryWheelPlateV19
+      : models.gantryWheelPlate, LIB_DIR);
+    useGLTF.preload(models.utm, LIB_DIR);
+  }, [bedReveal, v19]);
+
   const { markStep, onExitRest } = props;
   const [loadInComplete, setLoadInComplete] = React.useState(false);
+  const get = useThree(state => state.get);
+  const prepareLights = React.useEffectEvent(
+    (batch: number, depth: MeshDepthMaterial) =>
+      !props.config.light && props.peripheralValues?.some(
+        p => p.type == "lighting" && typeof p.pin == "number") &&
+      prepareGantryLightBatch(get(), props.config.beamLength, batch, depth));
+  React.useEffect(() => {
+    if (!loadInComplete || !props.detailsReveal) { return; }
+    // Give the trail one frame to create its geometry. Spread LED compilation
+    // over several frames before resolving all the uniforms together.
+    const depth = new MeshDepthMaterial();
+    let batch = 0;
+    const prepare = () => {
+      frame = requestAnimationFrame(prepareLights(batch++, depth)
+        ? prepare
+        : () => prepareSceneMaterials(get()));
+    };
+    let frame = requestAnimationFrame(prepare);
+    return () => {
+      cancelAnimationFrame(frame);
+      depth.dispose();
+    };
+  }, [get, loadInComplete, props.detailsReveal]);
   const markFarmbotLoaded = React.useCallback(() => {
     setLoadInComplete(true);
     markStep("farmbot");
@@ -1562,6 +1632,7 @@ const FarmbotLayer = (props: FarmbotLayerProps) => {
         mountedToolType={props.mountedToolType}
         navigate={props.navigate}
         positionStore={props.positionStore}
+        positionPending={props.positionPending}
         onExitRest={markFarmbotHidden}
         onLoadInComplete={markFarmbotLoaded}
         onHoverObject={props.onHoverObject}
@@ -1579,7 +1650,7 @@ interface OptionalFarmbotLayerProps
   visible: boolean;
 }
 
-const OptionalFarmbotLayer = (props: OptionalFarmbotLayerProps) => {
+const OptionalFarmbotLayer = React.memo((props: OptionalFarmbotLayerProps) => {
   const { visible, ...layerProps } = props;
   const [mounted, setMounted] = React.useState(visible);
 
@@ -1606,7 +1677,7 @@ const OptionalFarmbotLayer = (props: OptionalFarmbotLayerProps) => {
     {...layerProps}
     layerVisible={visible}
     onExitRest={handleExitRest} />;
-};
+});
 
 type SceneCursorValue = "grab" | "grabbing" | "pointer" | "crosshair";
 
@@ -1619,6 +1690,10 @@ const isPlantIntersectionObject = (object: Object3D | undefined) => {
   const plantIndexes = object?.userData?.plantIndexes as unknown;
   return Array.isArray(plantIndexes);
 };
+
+// Fiber raycasts interactive children directly and bubbles their hits here.
+// Returning false stops Three from also traversing the entire garden.
+const bubbleOnly = () => false;
 
 const hasPlantIntersection = (event: ThreeEvent<PointerEvent>) =>
   event.intersections.some(intersection =>
@@ -1803,6 +1878,7 @@ const GridHoverTarget = (props: GridHoverTargetProps) => {
   ]);
   return <Mesh
     name={"grid-hover-target"}
+    raycast={raycastSoil}
     geometry={hoverGeometry}
     // eslint-disable-next-line no-null/no-null
     dispose={null}
@@ -1825,7 +1901,7 @@ const GridHoverTarget = (props: GridHoverTargetProps) => {
 interface GridHoverCrosshairsProps {
   config: Config;
   getZ(x: number, y: number): number;
-  position: GridHoverPosition;
+  position?: GridHoverPosition;
 }
 
 const GridHoverCrosshairs = (props: GridHoverCrosshairsProps) => {
@@ -1834,27 +1910,34 @@ const GridHoverCrosshairs = (props: GridHoverCrosshairsProps) => {
     get3DPositionFunc(config), [config]);
   const zero = get3DPosition({ x: 0, y: 0 });
   const extents = get3DPosition({ x: config.botSizeX, y: config.botSizeY });
-  const hover = get3DPosition(position);
+  const hover = position ? get3DPosition(position) : zero;
   const minX = Math.min(zero.x, extents.x);
   const maxX = Math.max(zero.x, extents.x);
   const minY = Math.min(zero.y, extents.y);
   const maxY = Math.max(zero.y, extents.y);
-  const z = zeroFunc(config).z + props.getZ(position.x, position.y) + 6;
-  return <Group name={"grid-hover-crosshairs"}>
-    <Line
+  const z = position
+    ? zeroFunc(config).z + props.getZ(position.x, position.y) + 6
+    : 0;
+  // Use the grid's shader for the crosshairs, including the first hover.
+  const xPoints = React.useMemo(() => [minX, 0, 0, maxX, 0, 0], [minX, maxX]);
+  const yPoints = React.useMemo(() => [0, minY, 0, 0, maxY, 0], [minY, maxY]);
+  return <Group name={"grid-hover-crosshairs"} visible={!!position}>
+    <GridLines
       name={"grid-hover-x-crosshair"}
-      points={[[minX, hover.y, z], [maxX, hover.y, z]]}
+      raycast={noControlRaycast}
+      positions={xPoints}
+      position={[0, hover.y, z]}
       color={"white"}
-      transparent={true}
       opacity={0.75}
-      lineWidth={1.5} />
-    <Line
+      linewidth={1.5} />
+    <GridLines
       name={"grid-hover-y-crosshair"}
-      points={[[hover.x, minY, z], [hover.x, maxY, z]]}
+      raycast={noControlRaycast}
+      positions={yPoints}
+      position={[hover.x, 0, z]}
       color={"white"}
-      transparent={true}
       opacity={0.75}
-      lineWidth={1.5} />
+      linewidth={1.5} />
   </Group>;
 };
 
@@ -1973,6 +2056,7 @@ const fullscreenPhotoViewerIsOpen = () =>
 export const useGardenCameraController = (
   props: GardenCameraControllerProps,
 ) => {
+  const hidden = React.useContext(GardenHidden);
   const followMode = props.cameraFollow || props.utmFollow;
   const {
     width: spaceflightViewportWidth,
@@ -2283,7 +2367,7 @@ export const useGardenCameraController = (
     startingCameraSelector(heading, topDown);
   }, [resetViewPrismKeyboardNavigation, startingCameraSelector]);
   React.useEffect(() => {
-    if (!props.viewPrismBridgeRef
+    if (hidden || !props.viewPrismBridgeRef
       || props.promo
       || followMode
       || props.viewMode != "normal"
@@ -2326,6 +2410,7 @@ export const useGardenCameraController = (
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     cameraPhase,
+    hidden,
     liveCameraState,
     props.cameraFitRadius,
     props.promo,
@@ -2365,7 +2450,7 @@ export const useGardenCameraController = (
     stopCameraFollow,
   ]);
   React.useEffect(() => {
-    if (!followMode || !stopCameraFollow) { return; }
+    if (hidden || !followMode || !stopCameraFollow) { return; }
     const stopFollowOnEscape = (event: KeyboardEvent) => {
       if (event.key == "Escape"
         && !event.repeat
@@ -2379,6 +2464,7 @@ export const useGardenCameraController = (
     return () => window.removeEventListener("keydown", stopFollowOnEscape);
   }, [
     followMode,
+    hidden,
     handleCameraFollowEscape,
     stopCameraFollow,
   ]);
@@ -2509,6 +2595,11 @@ const useGardenSectionController = (
     planes,
     !!props.designer?.threeDSectionClipAll,
   );
+  const get = useThree(state => state.get);
+  React.useLayoutEffect(() => {
+    if (!animated.mounted || !props.modelRoot) { return; }
+    prepareSceneMaterials(get());
+  }, [animated.mounted, get, props.modelRoot]);
   return {
     animated,
     center: renderedSection.center,
@@ -2553,6 +2644,10 @@ interface GardenSectionLayerProps {
   modelRoot: Object3D | undefined;
 }
 
+const MemoSectionControls = React.memo(SectionControls);
+const MemoCutFaces = React.memo(SectionCutFaces);
+const MemoGroundOverlays = React.memo(SectionGroundOverlays);
+
 export const GardenSectionLayer = (props: GardenSectionLayerProps) => {
   const springPosition = useBotPositionSnapshot(props.botPositionStore);
   const renderedBotPosition = props.botSpringActive
@@ -2582,7 +2677,7 @@ export const GardenSectionLayer = (props: GardenSectionLayerProps) => {
 
   return <>
     {animated.mounted && planes[0] &&
-      <SectionCutFaces
+      <MemoCutFaces
         config={props.config}
         configPosition={renderedBotPosition}
         axis={animated.axis}
@@ -2592,13 +2687,13 @@ export const GardenSectionLayer = (props: GardenSectionLayerProps) => {
         opacity={animated.opacity}
         getZ={props.getZ} />}
     {animated.mounted &&
-      <SectionGroundOverlays
+      <MemoGroundOverlays
         config={props.config}
         configPosition={renderedBotPosition}
         sectionOpacity={animated.opacity} />}
     {animated.mounted && props.designer && props.dispatch
       && planes[0] && planes[1] &&
-      <SectionControls
+      <MemoSectionControls
         key={animated.axis}
         config={props.config}
         configPosition={renderedBotPosition}
@@ -2641,6 +2736,8 @@ const routeLocationKey = (
     ? `${selection.x}:${selection.y}:${selection.z}`
     : "";
 
+const selectRouteObject = memoizeLast(routeSelectionFromPath);
+
 export const createGardenRouteSnapshot = (
   pathname: string,
   search: string,
@@ -2653,7 +2750,7 @@ export const createGardenRouteSnapshot = (
   const cropSlug = panel == "plants" && panelItem == "crop_search"
     ? kebabCase(pathParts[designerIndex + 3] || "")
     : "";
-  const selection = routeSelectionFromPath(pathname);
+  const selection = selectRouteObject(pathname);
   const locationSelection =
     routeLocationSelectionFromPath(pathname, search);
   const lastPathPart =
@@ -2987,6 +3084,7 @@ GardenCameraRig.displayName = "GardenCameraRig";
 
 // eslint-disable-next-line complexity
 const GardenModelSceneBase = (props: GardenModelSceneProps) => {
+  const hidden = React.useContext(GardenHidden);
   usePerfRenderCount("GardenModel");
   React.useEffect(() => {
     perfCount("change.GardenModel.route");
@@ -3079,7 +3177,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const exitObjectSelectionMode = React.useCallback(() => {
     if (!objectSelectionMode) { return; }
     dispatch?.(setPanelOpen3D(false));
-    navigate(Path.designer());
+    navigateToMap(navigate);
   }, [dispatch, navigate, objectSelectionMode]);
   const selectionPointType = addPlantProps?.designer.selectionPointType;
   const kindSelectable = (kind: ThreeDObjectSelection["kind"]) =>
@@ -3088,13 +3186,14 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const pointsSelectable = kindSelectable("point");
   const weedsSelectable = kindSelectable("weed");
   const slotsSelectable = kindSelectable("slot");
-  const selectionLookup = React.useMemo(() => createSelectionLookup({
+  // Most edits never need the UUID and ID maps used by multi-selection.
+  const getSelectionLookup = React.useMemo(() => once(() => createSelectionLookup({
     plants,
     points: mapPoints,
     weeds,
     toolSlots,
     sceneObjects: props.sceneObjects || [],
-  }), [
+  })), [
     mapPoints,
     plants,
     props.sceneObjects,
@@ -3102,6 +3201,24 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     weeds,
   ]);
   const multiSelectModifier = useMultiSelectModifier();
+
+  const { bot, botOnline, arduinoBusy, firmwareSettings, movementState } = props;
+  const axisActions = React.useMemo(() =>
+    !objectSelectionMode && dispatch && firmwareSettings
+      ? {
+        arduinoBusy: !!arduinoBusy,
+        botPosition: bot?.hardware.location_data.position || currentBotLocation,
+        botOnline: !!botOnline,
+        dispatch,
+        firmwareSettings,
+        locked: !!bot?.hardware.informational_settings.locked,
+        movementState: movementState || EMPTY_MOVEMENT_STATE,
+        stepSize: bot?.stepSize,
+      }
+      : undefined, [
+    arduinoBusy, bot, botOnline, currentBotLocation, dispatch,
+    firmwareSettings, movementState, objectSelectionMode,
+  ]);
 
   const [hoveredPlant, setHoveredPlant] =
     React.useState<number | undefined>(undefined);
@@ -3430,12 +3547,12 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     selection: ThreeDObjectSelection,
   ) => {
     if (!dispatch) { return false; }
-    const currentSelection = activePopupSelection || routeSelection;
+    const currentSelection = activePopupSelectionRef.current || routeSelection;
     const currentType = selectionPointTypeFor(currentSelection);
     const selectionType = selectionPointTypeFor(selection);
     const currentUuid = currentSelection &&
-      uuidForSelection(selectionLookup, currentSelection);
-    const selectionUuid = uuidForSelection(selectionLookup, selection);
+      uuidForSelection(getSelectionLookup(), currentSelection);
+    const selectionUuid = uuidForSelection(getSelectionLookup(), selection);
     if (!currentUuid || !selectionUuid || currentUuid == selectionUuid) {
       return false;
     }
@@ -3450,93 +3567,11 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     closePopup();
     return true;
   }, [
-    activePopupSelection,
     closePopup,
     dispatch,
     navigate,
     routeSelection,
-    selectionLookup,
-  ]);
-  const mapSelectionGetZ = React.useRef<(x: number, y: number) => number>(
-    () => -config.soilHeight);
-  const onSelectObject = React.useCallback((
-    selection: ThreeDObjectSelection,
-    // eslint-disable-next-line complexity
-  ) => {
-    if (locationSelectionActive()) {
-      const object = resolveSelectedObject({
-        config,
-        configPosition: props.configPosition,
-        currentBotLocation,
-        deviceAccount: props.deviceAccount,
-        getZ: mapSelectionGetZ.current,
-        plants,
-        points: mapPoints,
-        sceneObjects: shadowSceneObjects,
-        toolSlots,
-        weeds,
-      }, selection);
-      if (object && completeMapSelection({
-        selection,
-        coordinate: object.locationCoordinate,
-      })) {
-        setLocationSelection(undefined);
-        setPopupSelection(undefined);
-        return true;
-      }
-    }
-    if (promoPopupDisabled(props.promo, selection)) {
-      setLocationSelection(undefined);
-      setPopupSelection(undefined);
-      return true;
-    }
-    if (objectSelectionMode) {
-      const uuid = uuidForSelection(selectionLookup, selection);
-      if (uuid && selectionKindAllowed(selection.kind, selectionPointType)) {
-        dispatch?.(clickMapPlant(uuid));
-        setLocationSelection(undefined);
-        setPopupSelection(undefined);
-        return true;
-      }
-      return false;
-    }
-    if (multiSelectModifier.current && openMultiSelectPanel(selection)) {
-      return true;
-    }
-    if (selection.kind == "sceneObject"
-      && props.route.editingSceneObject) {
-      setIgnoreNextPopupRouteChange(true);
-      navigate(Path.sceneObjects());
-    }
-    const activeSelection = activePopupSelectionRef.current;
-    if (activeSelection?.kind == selection.kind &&
-      activeSelection.id == selection.id) {
-      closePopup();
-      return true;
-    }
-    setLocationSelection(undefined);
-    setPopupSelection(selection);
-    return true;
-  }, [
-    closePopup,
-    config,
-    currentBotLocation,
-    dispatch,
-    mapPoints,
-    multiSelectModifier,
-    navigate,
-    objectSelectionMode,
-    openMultiSelectPanel,
-    props.promo,
-    props.configPosition,
-    props.deviceAccount,
-    props.route.editingSceneObject,
-    plants,
-    selectionLookup,
-    selectionPointType,
-    shadowSceneObjects,
-    toolSlots,
-    weeds,
+    getSelectionLookup,
   ]);
   const onSelectLocation = React.useCallback((
     selection: ThreeDLocationSelection,
@@ -3608,16 +3643,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     perfMark("garden_model_mounted");
   }, []);
 
-  React.useEffect(() => {
-    if (!activePopupSelection && !activeLocationSelection) { return; }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      closePopup();
-    };
-    window.addEventListener("keydown", closeOnEscape, true);
-    return () => window.removeEventListener("keydown", closeOnEscape, true);
-  }, [activeLocationSelection, activePopupSelection, closePopup]);
+  useGardenEscape(!!(activePopupSelection || activeLocationSelection), closePopup);
 
   React.useEffect(() => {
     if (!detailsReveal || detailsRevealNotified.current) { return; }
@@ -3695,7 +3721,9 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     dispatch(editGtLtCriteria(editedGroup, box));
   }, [dispatch, editedGroup]);
   const areaSelectedUuids = React.useMemo(() => {
-    if (!areaSelection || areaSelection.phase == "firstCorner") { return []; }
+    if (!areaSelection || areaSelection.phase == "firstCorner") {
+      return EMPTY_UUIDS;
+    }
     const selectablePoints = allPoints.map(point => {
       if (point.body.pointer_type != "ToolSlot") { return point; }
       return {
@@ -3788,9 +3816,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
       "Are you sure you want to delete {{count}} selected objects?",
       { count: areaSelectedUuids.length },
     ))) { return; }
-    areaSelectedUuids.forEach(uuid => {
-      void dispatch(destroy(uuid, true));
-    });
+    void dispatch(deleteSelectedPoints(areaSelectedUuids));
     closeAreaSelection();
   }, [areaSelectedUuids, closeAreaSelection, dispatch]);
   const createAreaSelectionGroup = React.useCallback(() => {
@@ -3814,17 +3840,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     navigate,
     sectionDesigner?.openedSavedGarden,
   ]);
-  React.useEffect(() => {
-    if (!areaSelection) { return; }
-    const exitAreaSelectionOnEscape = (event: KeyboardEvent) => {
-      if (event.key != "Escape") { return; }
-      event.preventDefault();
-      closeAreaSelection();
-    };
-    window.addEventListener("keydown", exitAreaSelectionOnEscape, true);
-    return () =>
-      window.removeEventListener("keydown", exitAreaSelectionOnEscape, true);
-  }, [areaSelection, closeAreaSelection]);
+  useGardenEscape(!!areaSelection, closeAreaSelection);
   const selectedObjectSelections = React.useMemo(() => {
     let selectedPoints: string[] | undefined;
     if (areaSelection && areaSelection.phase != "firstCorner") {
@@ -3837,19 +3853,21 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     if (!selectedPoints) { return undefined; }
     const selections: ThreeDObjectSelection[] = [];
     selectedPoints.forEach(uuid => {
-      const selection = selectionForUuid(selectionLookup, uuid);
+      const selection = selectionForUuid(getSelectionLookup(), uuid);
       if (selection) { selections.push(selection); }
     });
     return selections;
   }, [
-    addPlantProps?.designer,
+    addPlantProps?.designer.selectedPoints,
     areaSelectedUuids,
     areaSelection,
     groupSelectedPoints,
-    selectionLookup,
+    getSelectionLookup,
     selectionPanelOpen,
   ]);
   const selectedLocation = props.route.locationSelection;
+  const SectionLayer = props.SectionLayer || GardenSectionLayer;
+  const SelectionLayer = props.SelectionLayer || ThreeDObjectSelectionLayer;
   const hoverDesigner = addPlantProps?.designer;
   const hoverScene: string = hoverDesigner?.featuredScene || config.scene;
   const hoverSelection = React.useMemo(() =>
@@ -3879,13 +3897,12 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const activeGridHoverPosition = gridHoverEnabled
     ? gridHoverPosition
     : undefined;
-  const showGridHoverCrosshairs =
-    gridLoaded
-    && !!activeGridHoverPosition
-    && !cameraDragging
+  const crosshairPosition = !cameraDragging
     && !selectableObjectHovered
     && !areaSelectionModifierPressed
-    && !areaSelection;
+    && !areaSelection
+    ? activeGridHoverPosition
+    : undefined;
   let sceneCursor: SceneCursorValue = "grab";
   if (activeGridHoverPosition) {
     sceneCursor = "crosshair";
@@ -3938,8 +3955,11 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
         config: soilPointConfig,
       })),
     [mapPoints, previewSoilPoints, soilPointConfig]);
+  // Editing point metadata can leave the entire surface unchanged.
+  const surfaceFor = React.useMemo(() => memoizeLast(getSurface, isEqual), []);
   const soilSurface = React.useMemo(() =>
-    perfMeasure("soilSurfaceMs", () => getSurface(soilPoints)), [soilPoints]);
+    perfMeasure("soilSurfaceMs", () => surfaceFor(soilPoints)),
+  [soilPoints, surfaceFor]);
   React.useEffect(() => {
     perfMeasure("soilStorageMs", () => {
       sessionStorage.setItem("soilSurfaceTriangles",
@@ -3949,9 +3969,71 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
   const getZ = React.useMemo(
     () => getZFunc(soilSurface.triangles, -config.soilHeight),
     [soilSurface.triangles, config.soilHeight]);
-  React.useLayoutEffect(() => {
-    mapSelectionGetZ.current = getZ;
-  }, [getZ]);
+
+  // eslint-disable-next-line complexity
+  const selectObject = (selection: ThreeDObjectSelection) => {
+    if (locationSelectionActive()) {
+      const object = resolveSelectedObject({
+        config,
+        configPosition,
+        currentBotLocation,
+        getZ,
+        deviceAccount: props.deviceAccount,
+        plants,
+        points: mapPoints,
+        sceneObjects: shadowSceneObjects,
+        toolSlots,
+        weeds,
+      }, selection);
+      if (object && completeMapSelection({
+        selection,
+        coordinate: object.locationCoordinate,
+      })) {
+        setLocationSelection(undefined);
+        setPopupSelection(undefined);
+        return true;
+      }
+    }
+    if (promoPopupDisabled(props.promo, selection)) {
+      setLocationSelection(undefined);
+      setPopupSelection(undefined);
+      return true;
+    }
+    if (objectSelectionMode) {
+      const uuid = uuidForSelection(getSelectionLookup(), selection);
+      if (uuid && selectionKindAllowed(selection.kind, selectionPointType)) {
+        dispatch?.(clickMapPlant(uuid));
+        setLocationSelection(undefined);
+        setPopupSelection(undefined);
+        return true;
+      }
+      return false;
+    }
+    if (multiSelectModifier.current && openMultiSelectPanel(selection)) {
+      return true;
+    }
+    if (selection.kind == "sceneObject"
+      && props.route.editingSceneObject) {
+      setIgnoreNextPopupRouteChange(true);
+      navigate(Path.sceneObjects());
+    }
+    const activeSelection = activePopupSelectionRef.current;
+    if (activeSelection?.kind == selection.kind &&
+      activeSelection.id == selection.id) {
+      closePopup();
+      return true;
+    }
+    setLocationSelection(undefined);
+    setPopupSelection(selection);
+    return true;
+  };
+  // Keep the click handler stable across all layers, but use the latest
+  // committed scene and selection mode when resolving a pick.
+  const selectObjectRef = React.useRef(selectObject);
+  React.useLayoutEffect(() => { selectObjectRef.current = selectObject; });
+  const onSelectObject = React.useCallback((selection: ThreeDObjectSelection) =>
+    selectObjectRef.current(selection), []);
+
   const addingSceneObject = props.route.addingSceneObject;
   const editingSceneObject = props.route.editingSceneObject;
   const sceneObjectPlacement = useSceneObjectPlacement({
@@ -4064,11 +4146,12 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
     updateSectionNearIndex,
   ]);
   React.useEffect(() => {
-    if (baseConfig.urlCameraPos) { return; }
+    if (!hidden && baseConfig.urlCameraPos) { return; }
     cameraUrlInteractionRef.current = "idle";
     clearCameraUrlSaveTimeout();
   }, [
     baseConfig.urlCameraPos,
+    hidden,
     clearCameraUrlSaveTimeout,
   ]);
   React.useEffect(() => {
@@ -4204,6 +4287,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
       {/* eslint-disable-next-line no-null/no-null */}
       <Group dispose={null}
         ref={setModelRootRef}
+        raycast={config.eventDebug ? ThreeGroup.prototype.raycast : bubbleOnly}
         onPointerMove={handleScenePointerMove}
         onPointerLeave={handleScenePointerLeave}>
         <FPSProbe />
@@ -4260,7 +4344,7 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           complete={detailsReveal} />
         {config.cameraFitDebug &&
           <CameraFitDebug {...activeCameraFit} />}
-        <GardenSectionLayer
+        <SectionLayer
           bridgeRef={sectionBridgeRef}
           botSpringActive={farmbotVisible}
           botPositionStore={botPositionStore}
@@ -4347,7 +4431,9 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           sceneObjectPreview={addingSceneObject
             ? sceneObjectPlacement.preview
             : undefined} />
-        {objectHoverLabelNode}
+        <SharedLabelMaterial preload={gridReveal && config.labelsOnHover}>
+          {objectHoverLabelNode}
+        </SharedLabelMaterial>
         {gridHoverEnabled &&
           <GridHoverTarget
             areaSelectionMode={areaSelectionMode}
@@ -4359,11 +4445,11 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
             onAreaSelect={selectAreaCorner}
             onLocationSelect={onSelectLocation}
             onHoverPositionChange={updateGridHoverPosition} />}
-        {showGridHoverCrosshairs && activeGridHoverPosition &&
+        {gridLoaded && gridHoverEnabled &&
           <GridHoverCrosshairs
             config={config}
             getZ={getZ}
-            position={activeGridHoverPosition} />}
+            position={crosshairPosition} />}
         <GardenAreaSelectionOverlay
           config={config}
           getZ={getZ}
@@ -4400,29 +4486,13 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
             soilSurfaceTriangles={soilSurface.triangles} />}
         <OptionalFarmbotLayer
           activeFocus={props.activeFocus}
-          axisActions={!objectSelectionMode && dispatch &&
-            props.firmwareSettings
-            ? {
-              arduinoBusy: !!props.arduinoBusy,
-              botPosition: props.bot?.hardware.location_data.position ||
-                props.currentBotLocation || {
-                x: undefined,
-                y: undefined,
-                z: undefined,
-              },
-              botOnline: !!props.botOnline,
-              dispatch,
-              firmwareSettings: props.firmwareSettings,
-              locked: !!props.bot?.hardware.informational_settings.locked,
-              movementState: props.movementState || EMPTY_MOVEMENT_STATE,
-              stepSize: props.bot?.stepSize,
-            }
-            : undefined}
+          axisActions={axisActions}
           config={config}
           configPosition={props.configPosition}
           detailsReveal={detailsReveal}
           dispatch={objectSelectionMode ? undefined : dispatch}
           encoderData={props.bot?.hardware.location_data}
+          peripheralValues={props.peripheralValues}
           encoderVisibility={props.encoderVisibility}
           getZ={getZ}
           loadProgress={loadProgress}
@@ -4431,6 +4501,9 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
           mountedToolType={props.mountedToolType}
           navigate={navigate}
           positionStore={botPositionStore}
+          positionPending={!!props.currentBotLocation && ![
+            currentBotLocation.x, currentBotLocation.y, currentBotLocation.z,
+          ].every(Number.isFinite)}
           reveal={farmbotReveal}
           showLoadProgress={props.showFarmbotLayerLoadProgress !== false}
           toolSlots={props.toolSlots}
@@ -4451,11 +4524,11 @@ const GardenModelSceneBase = (props: GardenModelSceneProps) => {
             ? setObjectHoverLabel
             : undefined}
           visible={farmbotVisible} />
-        <ThreeDObjectSelectionLayer
+        <SelectionLayer
           config={config}
-          resources={props.resources}
           getConfigValue={addPlantProps?.getConfigValue}
           configPosition={props.configPosition}
+          botPositionStore={farmbotVisible ? botPositionStore : undefined}
           selection={visualSelection}
           panelSelection={panelVisualSelection}
           panelCameraStore={props.panelCameraStore}
@@ -4622,20 +4695,6 @@ const MemoizedGardenModelScene = React.memo(
 );
 
 MemoizedGardenModelScene.displayName = "MemoizedGardenModelScene";
-
-export const useStableNavigate = () => {
-  const navigate = useNavigate();
-  const navigateRef = React.useRef(navigate);
-  React.useLayoutEffect(() => {
-    navigateRef.current = navigate;
-  }, [navigate]);
-  return React.useCallback(
-    (path: string) => {
-      void navigateRef.current(path);
-    },
-    [],
-  );
-};
 
 export const GardenModel = (props: GardenModelProps) => {
   const routeLocation = useLocation();

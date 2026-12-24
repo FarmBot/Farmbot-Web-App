@@ -115,6 +115,7 @@ describe("splice()", () => {
     step,
     sequence,
     index: 1,
+    dispatch: jest.fn(),
   });
 
   it("adds step", () => {
@@ -147,6 +148,7 @@ describe("splice()", () => {
     const p = fakeProps();
     splice(p);
     expect(crud.overwrite).not.toHaveBeenCalled();
+    expect(p.dispatch).not.toHaveBeenCalled();
   });
 });
 

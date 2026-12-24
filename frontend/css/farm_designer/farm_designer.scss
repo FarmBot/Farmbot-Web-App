@@ -6,6 +6,11 @@
   height: 100vh;
   overflow: scroll;
   scrollbar-width: none;
+  &[inert] {
+    position: fixed;
+    inset: 0;
+    visibility: hidden;
+  }
   .garden-map-legend {
     @media screen and (max-width: $mobile_max_width) {
       &.panel-open,
@@ -73,19 +78,6 @@
   width: 7rem;
   height: 7rem;
   padding: 1rem;
-}
-
-.plant-catalog-image {
-  width: 100%;
-  background-position: center center !important;
-  background-size: cover !important;
-  background-color: $translucent;
-  aspect-ratio: 3 / 2;
-  border-radius: 5px;
-  &.fallback-image {
-    background-size: 50% !important;
-    background-color: $translucent15 !important;
-  }
 }
 
 .thin-search-wrapper {

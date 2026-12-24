@@ -180,13 +180,19 @@ export const SelectedObjectOverlay = (props: SelectedObjectOverlayProps) => {
   const extents = extentsFunc(props.config);
   const [x, y, z] = props.object.worldPosition;
   const lineZ = z + RING_Z_OFFSET;
+  // Translating the lines preserves their geometry and shader between hovers.
+  const xPoints = React.useMemo<[number, number, number][]>(() =>
+    [[zero.x, 0, 0], [extents.x, 0, 0]], [zero.x, extents.x]);
+  const yPoints = React.useMemo<[number, number, number][]>(() =>
+    [[0, zero.y, 0], [0, extents.y, 0]], [zero.y, extents.y]);
   const ringObjects = React.useMemo(() => [props.object], [props.object]);
   return <Group name={"selected-object-overlay"}>
     <SelectedObjectRings objects={ringObjects} />
     {props.showCrosshairs &&
       <Line
         name={"selected-object-x-crosshair"}
-        points={[[zero.x, y, lineZ], [extents.x, y, lineZ]]}
+        points={xPoints}
+        position={[0, y, lineZ]}
         color={"white"}
         transparent={true}
         opacity={0.85}
@@ -194,7 +200,8 @@ export const SelectedObjectOverlay = (props: SelectedObjectOverlayProps) => {
     {props.showCrosshairs &&
       <Line
         name={"selected-object-y-crosshair"}
-        points={[[x, zero.y, lineZ], [x, extents.y, lineZ]]}
+        points={yPoints}
+        position={[x, 0, lineZ]}
         color={"white"}
         transparent={true}
         opacity={0.85}

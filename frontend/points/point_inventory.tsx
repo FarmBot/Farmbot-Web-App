@@ -1,4 +1,5 @@
 import React from "react";
+import { InventoryList } from "../farm_designer/inventory_list";
 import { connect } from "react-redux";
 import { PointInventoryItem } from "./point_inventory_item";
 import { Everything, PointsPanelState } from "../interfaces";
@@ -12,9 +13,7 @@ import {
   LayerVisibilityToggle,
   VisibilityToggle,
 } from "../farm_designer/designer_panel";
-import {
-  selectAllActivePoints, selectAllGenericPointers, selectAllPointGroups,
-} from "../resources/selectors";
+import { getPointInventory } from "../farm_designer/state_to_props";
 import { TaggedGenericPointer, TaggedPoint, TaggedPointGroup } from "farmbot";
 import { t } from "../i18next_wrapper";
 import { SearchField } from "../ui/search_field";
@@ -26,10 +25,9 @@ import {
 } from "lodash";
 import { Collapse } from "@blueprintjs/core";
 import { UUID } from "../resources/interfaces";
-import { deletePoints } from "../api/delete_points";
 import {
   EditSoilHeight,
-  getSoilHeightColor, soilHeightColorQuery, soilHeightPoint, soilHeightQuery,
+  getSoilHeightColor, soilHeightPoint,
 } from "./soil_height";
 import { SourceFbosConfig } from "../devices/interfaces";
 import { validFbosConfig } from "../util";
@@ -46,9 +44,8 @@ import { deleteAllIds } from "../api/delete_points_handler";
 import { NavigationContext } from "../routes_helpers";
 import { GetColor } from "../farm_designer/map/layers/points/interpolation_map";
 import { NavigateFunction } from "react-router";
-import {
-  GetWebAppConfigValue, getWebAppConfigValue,
-} from "../config_storage/actions";
+import { GetWebAppConfigValue } from "../config_storage/actions";
+import { memoizeLast } from "../util/memoize_last";
 import { BooleanSetting } from "../session_keys";
 import { resetDrawnPointDataAction } from "./create_points";
 
@@ -64,7 +61,6 @@ interface PointsSectionProps {
   layerDisabled: boolean;
   hoveredPoint: UUID | undefined;
   dispatch: Function;
-  metaQuery: Record<string, string>;
   getColorOverride?: GetColor;
   averageZ?: number;
   minZ?: number;
@@ -90,12 +86,7 @@ const PointsSection = (props: PointsSectionProps) => {
       </button>}
       {isOpen && <button className={"fb-button red delete"}
         title={t("delete all")}
-        onClick={e => {
-          e.stopPropagation();
-          confirm(t("Delete all {{ count }} points in section?",
-            { count: genericPoints.length })) &&
-            dispatch(deletePoints("points", { meta: props.metaQuery }));
-        }}>
+        onClick={deleteAllIds(dispatch, "points", genericPoints)}>
         {t("delete all")}
       </button>}
       {toggleAction && <VisibilityToggle
@@ -113,12 +104,12 @@ const PointsSection = (props: PointsSectionProps) => {
           minZ={props.minZ}
           maxZ={props.maxZ}
           dispatch={dispatch} />}
-      {genericPoints.map(p => <PointInventoryItem
+      <InventoryList items={genericPoints} renderItem={p => <PointInventoryItem
         key={p.uuid}
         tpp={p}
         colorOverride={props.getColorOverride?.(p.body.z).rgb}
         hovered={props.hoveredPoint === p.uuid}
-        dispatch={dispatch} />)}
+        dispatch={dispatch} />} />
     </Collapse>
   </div>;
 };
@@ -142,23 +133,21 @@ interface PointsState extends SortOptions {
   soilHeightColors: string[];
 }
 
+const selectFbosConfig = memoizeLast(sourceFbosConfigValue);
+
 export function mapStateToProps(props: Everything): PointsProps {
   const { hoveredPoint, gridIds, soilHeightLabels,
   } = props.resources.consumers.farm_designer;
   const fbosConfig = validFbosConfig(getFbosConfig(props.resources.index));
   const { hardware } = props.bot;
   return {
-    genericPoints: selectAllGenericPointers(props.resources.index)
-      .filter(x => x),
+    ...getPointInventory(props.resources.index),
     dispatch: props.dispatch,
     hoveredPoint,
     gridIds,
     soilHeightLabels,
-    sourceFbosConfig: sourceFbosConfigValue(fbosConfig, hardware.configuration),
-    groups: selectAllPointGroups(props.resources.index),
-    allPoints: selectAllActivePoints(props.resources.index),
+    sourceFbosConfig: selectFbosConfig(fbosConfig, hardware.configuration),
     pointsPanelState: props.app.pointsPanelState,
-    getConfigValue: getWebAppConfigValue(() => props),
   };
 }
 
@@ -264,7 +253,7 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             standardPoints.length > 0 &&
             <button className={"fb-button red delete"}
               title={t("delete all")}
-              onClick={deleteAllIds("points", standardPoints)}>
+              onClick={deleteAllIds(dispatch, "points", standardPoints)}>
               {t("delete all")}
             </button>}
           title={t("Points")}>
@@ -274,12 +263,12 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             title={t("No points yet.")}
             text={Content.NO_POINTS}
             colorScheme={"points"}>
-            {standardPoints.map(p =>
-              <PointInventoryItem
+            <InventoryList items={standardPoints}
+              renderItem={p => <PointInventoryItem
                 key={p.uuid}
                 tpp={p}
                 hovered={this.props.hoveredPoint === p.uuid}
-                dispatch={dispatch} />)}
+                dispatch={dispatch} />} />
           </EmptyStateWrapper>
         </PanelSection>
         <PointsSection
@@ -301,7 +290,6 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             type: Actions.TOGGLE_SOIL_HEIGHT_LABELS, payload: undefined
           })}
           genericPoints={sortedSoilHeightPoints}
-          metaQuery={soilHeightQuery}
           getColorOverride={getSoilHeightColor(sortedSoilHeightPoints)}
           averageZ={round(mean(sortedSoilHeightPoints.map(p => p.body.z)))}
           minZ={Math.min(...sortedSoilHeightPoints.map(p => p.body.z))}
@@ -319,7 +307,6 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
               toggleOpen={this.toggleSoilHeightPointColor(color)}
               genericPoints={sortedSoilHeightPoints
                 .filter(p => p.body.meta.color == color)}
-              metaQuery={soilHeightColorQuery(color)}
               getColorOverride={getSoilHeightColor(sortedSoilHeightPoints)}
               averageZ={round(mean(sortedSoilHeightPoints
                 .filter(p => p.body.meta.color == color).map(p => p.body.z)))}
@@ -341,7 +328,6 @@ export class RawPoints extends React.Component<PointsProps, PointsState> {
             })}
             genericPoints={gridPoints}
             layerDisabled={!showPoints}
-            metaQuery={{ gridId }}
             hoveredPoint={this.props.hoveredPoint}
             dispatch={dispatch} />;
         })}

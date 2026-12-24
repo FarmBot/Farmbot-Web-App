@@ -30,56 +30,72 @@ const Y_MAX = 70;
 const svgYMax = () => Y_MAX / (Path.startsWith(Path.plants()) ? 2 : 1);
 
 /** Plot x value normalized to plot extents. */
-const normDay = (data: Curve["data"]) => (day: string | number) =>
-  round(parseInt("" + day) / maxDay(data) * X_MAX, 2);
+const normDay = (data: Curve["data"]) => {
+  const days = maxDay(data);
+  return (day: string | number) => round(parseInt("" + day) / days * X_MAX, 2);
+};
+
+// Keep zero-valued curves visible and draggable.
+const plotMax = (data: Curve["data"]) => maxValue(data) || 100;
 
 /** Plot y value normalized to plot extents. */
-const normValue = (data: Curve["data"]) => (value: number) =>
-  round(svgYMax() - parseInt("" + value) / maxValue(data) * svgYMax(), 2);
+const normValue = (data: Curve["data"]) => {
+  const height = svgYMax();
+  const max = plotMax(data);
+  return (value: number) => round(height - parseInt("" + value) / max * height, 2);
+};
 
 export const CurveSvg = (props: CurveSvgProps) => {
   const { curve, dispatch, editable, hovered, setHovered } = props;
   const { data } = curve.body;
   const normX = normDay(data);
   const normY = normValue(data);
+  const last = maxDay(data) + 1;
   const plotTools: PlotTools = {
+    entries: Object.entries(populatedData(data)),
     normX,
     normY,
     xMax: normX(maxDay(data)),
-    yMax: normY(maxValue(data)),
+    yMax: normY(plotMax(data)),
     xZero: normX(0),
     yZero: normY(0),
   };
   const commonProps = { curve, plotTools };
-  const [dragging, setDragging] = React.useState<string | undefined>(undefined);
+  const [drag, setDrag] = React.useState<{
+    day: string; y: number; value: number; scale: number;
+  }>();
+  const dragging = drag?.day;
   const showHoverEffect = (day: string | undefined) => {
     const dragHover = dragging == day;
     const hoveredDay = hovered == day;
-    const lastDay = day == "" + (maxDay(data) + 1);
+    const lastDay = day == "" + last;
     const greaterThanLast = parseInt("" + hovered) > parseInt("" + day);
     const hover = hoveredDay || (lastDay && greaterThanLast);
     return dragHover || (!dragging && hover);
   };
+  const stopDragging = () => {
+    setDrag(undefined);
+    if (dragging) { props.onDrag?.(); }
+  };
   return <svg className={"curve-svg"} width={"100%"} height={"100%"}
     viewBox={`-15 -10 ${svgXMax(data)} ${svgYMax() + 30}`}
     style={dragging ? { cursor: "grabbing" } : {}}
-    onMouseUp={() => setDragging(undefined)}
-    onMouseLeave={() => setDragging(undefined)}
+    onMouseUp={stopDragging}
+    onMouseLeave={stopDragging}
     onMouseMove={e => {
-      if (!dragging) { return; }
-      const newValue = data[parseInt(dragging)]
-        - round(e.movementY * maxValue(data) / svgYMax() / 3);
-      const value = newValue < 0 ? 0 : newValue;
-      dispatch(editCurve(curve, {
-        data: {
-          ...curve.body.data,
-          [parseInt(dragging)]: value,
-        }
-      }));
+      if (!drag) { return; }
+      const day = parseInt(drag.day);
+      if (!inData(data, day)) { return; }
+      const delta = round((e.clientY - drag.y) * drag.scale);
+      const value = Math.max(0, drag.value - delta);
+      if (value != data[day]) { props.onDrag?.({ uuid: curve.uuid, day, value }); }
     }}>
     <Data {...commonProps} dispatch={dispatch} editable={editable}
       setHovered={setHovered} showHoverEffect={showHoverEffect}
-      setDragging={setDragging} dragging={dragging} />
+      dragging={dragging}
+      startDrag={(day, y) => setDrag({
+        day, y, value: data[parseInt(day)], scale: plotMax(data) / svgYMax() / 3,
+      })} />
     <XAxis {...commonProps} />
     <YAxis {...commonProps} />
     <WarningLines {...commonProps}
@@ -118,6 +134,7 @@ export const CurveSvgWithPopover = (props: CurveSvgWithPopoverProps) => {
       sourceFbosConfig={props.sourceFbosConfig}
       botSize={props.botSize}
       hovered={props.hovered} setHovered={props.setHovered}
+      onDrag={props.onDrag}
       warningLinesContent={warnings}
       setOpen={setOpen}
       editable={props.editable} />
@@ -175,7 +192,7 @@ const Data = (props: DataProps) => {
       </linearGradient>
     </defs>
     <g id={"bars"} stroke={"none"} fill={`url(#${type}-bar-fill)`}>
-      {Object.entries(populatedData(data)).map(bar())}
+      {props.plotTools.entries.map(bar())}
       {bar(true)([
         "" + lastDay,
         interpolateDay(data, maxDay(data), false),
@@ -190,28 +207,12 @@ const Data = (props: DataProps) => {
             return `${prefix}${normX(day)},${normY(value)}`;
           }).join(" ")} />}
     {props.editable &&
-      <g id={"values"}
-        stroke={curveColor(curve)}
-        strokeWidth={0.5}
-        fill={curveColor(curve)}
-        fillOpacity={0.5}>
-        {Object.entries(data)
-          .map(([day, value]) => {
-            return <circle key={day}
-              style={{ cursor: "row-resize" }}
-              onMouseDown={() => props.setDragging(day)}
-              cx={normX(day)}
-              cy={normY(value)}
-              r={1} />;
-          })}
-      </g>}
-    {props.editable &&
       <g id={"other-values"}
         stroke={Color.gray}
         strokeWidth={0.5}
         fill={Color.white}
         fillOpacity={0.5}>
-        {Object.entries(populatedData(data))
+        {props.plotTools.entries
           .map(([day, value]) => {
             if (inData(data, day)) { return; }
             const show = hoveredValue == day && !dragging;
@@ -230,6 +231,22 @@ const Data = (props: DataProps) => {
               r={1.5} />;
           })}
       </g>}
+    {props.editable &&
+      <g id={"values"}
+        stroke={curveColor(curve)}
+        strokeWidth={0.5}
+        fill={curveColor(curve)}
+        fillOpacity={0.5}>
+        {Object.entries(data)
+          .map(([day, value]) => {
+            return <circle key={day}
+              style={{ cursor: "row-resize" }}
+              onMouseDown={e => props.startDrag(day, e.clientY)}
+              cx={normX(day)}
+              cy={normY(value)}
+              r={1} />;
+          })}
+      </g>}
   </g>;
 };
 
@@ -239,6 +256,7 @@ const DataLabels = (props: DataLabelsProps) => {
   const { data, type } = curve.body;
   const label = (plus: string) =>
     ([day, value]: [string, number]) => {
+      if (!showHoverEffect(day)) { return; }
       const xLabel = normX(day);
       const yLabel = normY(value);
       const unit = type == CurveType.water ? "mL" : "mm";
@@ -250,18 +268,17 @@ const DataLabels = (props: DataLabelsProps) => {
       };
       const position = getPosition();
       return <g id={day} key={day}>
-        {showHoverEffect(day) &&
-          <g id={"label"}>
-            <TextInRoundedSvgBox x={xLabel} y={yLabel} radius={1}
-              width={text.length * 2 + 6} height={6} fontSize={4}
-              fill={Color.darkGray} caret={true} position={position}>
-              {text}
-            </TextInRoundedSvgBox>
-          </g>}
+        <g id={"label"}>
+          <TextInRoundedSvgBox x={xLabel} y={yLabel} radius={1}
+            width={text.length * 2 + 6} height={6} fontSize={4}
+            fill={Color.darkGray} caret={true} position={position}>
+            {text}
+          </TextInRoundedSvgBox>
+        </g>
       </g>;
     };
   return <g id={"data-labels"} className={"data-labels"}>
-    {Object.entries(populatedData(data)).map(label(""))}
+    {props.plotTools.entries.map(label(""))}
     {label("+")([
       "" + (maxDay(data) + 1),
       interpolateDay(data, maxDay(data), false),
@@ -295,7 +312,7 @@ const XAxis = (props: XAxisProps) => {
 const YAxis = (props: YAxisProps) => {
   const { data } = props.curve.body;
   const { normY, xMax } = props.plotTools;
-  const thirds = maxValue(data) / 3;
+  const thirds = plotMax(data) / 3;
   const yStep = floor(thirds, 1 - ("" + floor(thirds)).length);
   return <g id={"y-axis"}>
     <g id={"value-labels"}>

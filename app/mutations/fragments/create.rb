@@ -43,20 +43,21 @@ module Fragments
           when COMMENT then node.comment = flat_node.fetch(COMMENT)
           else
             arg_name = ArgName.cached_by_value(k.gsub(US, BLANK))
-            new_standard_pair(fragment: fragment,
-                              arg_set: node.arg_set,
-                              arg_name: arg_name,
-                              node: nodes.fetch(flat_node.fetch(k).value))
+            standard_pairs.push(fragment: fragment,
+                                arg_set: node.arg_set,
+                                arg_name: arg_name,
+                                node: nodes.fetch(flat_node.fetch(k).value))
           end
         end
       end
 
       entry_node.next = nodes.fetch(1)
 
-      Node.transaction do
-        nodes.map(&:save!)
-        primitive_pairs.map(&:save!)
-        standard_pairs.map(&:save!)
+      Node.transaction(requires_new: true) do
+        fragment.save!
+        insert_graph
+        insert_pairs(PrimitivePair, primitive_pairs)
+        insert_pairs(StandardPair, standard_pairs)
       end
       fragment
     end
@@ -74,25 +75,57 @@ module Fragments
           next if k.starts_with?(US)
 
           arg_name = ArgName.cached_by_value(k.gsub(US, BLANK))
-          primitive = primitives.fetch(v) do
-            primitives[v] = Primitive.find_or_create_by(value: v,
-                                                        fragment: fragment)
-          end
-          new_primitive_pair(arg_name: arg_name,
-                             arg_set: arg_set,
-                             primitive: primitive,
-                             fragment: fragment)
+          # The new fragment owns every value. Reuse repeated values locally.
+          primitive = primitives[v] ||= Primitive.new(value: v, fragment: fragment)
+          primitive_pairs.push(arg_name: arg_name,
+                               arg_set: arg_set,
+                               primitive: primitive,
+                               fragment: fragment)
         end
         real_node
       end
     end
 
-    def new_standard_pair(args)
-      standard_pairs.push(StandardPair.new(args))
+    # Reserve IDs before inserting because the node graph can contain cycles.
+    def insert_graph
+      args = nodes.filter_map(&:arg_set)
+      assign_ids(Node, nodes)
+      assign_ids(ArgSet, args)
+      assign_ids(Primitive, primitives.values)
+      node_rows = nodes.map do |node|
+        node.validate!
+        { id: node.id, fragment_id: fragment.id, kind_id: node.kind_id,
+          parent_id: node.parent&.id, next_id: node.next&.id, body_id: node.body&.id,
+          comment: node.comment }
+      end
+      arg_rows = args.map do |arg|
+        { id: arg.id, fragment_id: fragment.id, node_id: arg.node.id }
+      end
+      primitive_rows = primitives.values.map do |primitive|
+        primitive.validate!
+        { id: primitive.id, fragment_id: fragment.id, value: primitive.value }
+      end
+      Node.insert_all!(node_rows, returning: false)
+      ArgSet.insert_all!(arg_rows, returning: false)
+      Primitive.insert_all!(primitive_rows, returning: false)
     end
 
-    def new_primitive_pair(args)
-      primitive_pairs.push(PrimitivePair.new(args))
+    def assign_ids(model, records)
+      return if records.empty?
+
+      model.with_connection do |db|
+        sequence_name = db.quote(model.sequence_name)
+        ids = db.select_values("SELECT nextval(#{sequence_name}) FROM generate_series(1, #{records.size})")
+        records.each_with_index { |record, i| record.id = ids.fetch(i) }
+      end
+    end
+
+    # Only internal links remain once the nodes and values have been saved.
+    def insert_pairs(model, pairs)
+      rows = pairs.map do |pair|
+        pair.to_h { |name, record| ["#{name}_id", record.id] }
+      end
+      model.insert_all!(rows, returning: false)
     end
 
     def primitive_pairs

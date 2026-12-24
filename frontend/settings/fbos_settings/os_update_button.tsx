@@ -102,6 +102,9 @@ const compareWithBotVersion = (
   }
 };
 
+export const hasUpdatePlatform = (target: string | undefined): target is string =>
+  !!target && target != "---";
+
 /** Shows update availability or download progress. Updates FBOS on click. */
 export const OsUpdateButton = (props: OsUpdateButtonProps) => {
   const { bot, botOnline, dispatch } = props;
@@ -126,7 +129,9 @@ export const OsUpdateButton = (props: OsUpdateButtonProps) => {
     className={`fb-button ${buttonStatusProps.color}`}
     title={buttonStatusProps.hoverText}
     disabled={!isJobDone(osUpdateJob) || !botOnline}
-    onPointerEnter={() => dispatch(fetchOsUpdateVersion(target))}
+    onPointerEnter={() => {
+      if (hasUpdatePlatform(target)) { dispatch(fetchOsUpdateVersion(target)); }
+    }}
     onClick={tooOld ? onTooOld(dispatch, navigate) : checkControllerUpdates}>
     {downloadProgress(osUpdateJob) || buttonStatusProps.text}
   </button>;
@@ -162,11 +167,10 @@ const onError = (reason: string) => (dispatch: Function) => {
  */
 export const fetchOsUpdateVersion =
   (target: string | undefined) => (dispatch: Function) => {
-    const platform = target == "---" ? undefined : target;
-    if (!platform) {
+    if (!hasUpdatePlatform(target)) {
       return dispatch(onError(`Platform not available: '${target}'`));
     }
-    return axios.get<{ version: string }>(API.current.releasesPath + platform)
+    return axios.get<{ version: string }>(API.current.releasesPath + target)
       .then(resp => dispatch({
         type: Actions.FETCH_OS_UPDATE_INFO_OK,
         payload: { version: resp.data.version },

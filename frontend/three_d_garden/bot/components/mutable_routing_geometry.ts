@@ -46,7 +46,12 @@ const setPoint = (
 };
 
 class MutableRoutingGeometry extends BufferGeometry {
-  readonly modelEdgeGeometry = new BufferGeometry();
+  readonly modelEdgeGeometry: BufferGeometry;
+
+  constructor() {
+    super();
+    this.modelEdgeGeometry = new BufferGeometry();
+  }
 
   protected setPositions(attribute: BufferAttribute) {
     if (this.hasAttribute("position")) {
@@ -212,6 +217,7 @@ export class MutableBeltGeometry extends MutableRoutingGeometry {
     new Vector3(), new Vector3(), new Vector3(), new Vector3(),
   ];
   private layouts: BeltSegmentLayout[];
+  private rest?: Float32Array;
   private tangent = new Vector3();
 
   constructor(path: BeltPath) {
@@ -291,7 +297,35 @@ export class MutableBeltGeometry extends MutableRoutingGeometry {
     setXYZ(array, offset, startCorners[3]);
   }
 
+  // In the normal travel range, the pulleys translate together and the
+  // two straight runs telescope. On v1.9 Y only the ends move.
+  slide(
+    axis: "x" | "y", distance: number, movingEnds: boolean,
+    createRestPath: () => BeltPath,
+  ) {
+    const position = this.getAttribute("position");
+    const array = position.array as Float32Array;
+    const start = axis == "x" ? 0 : 1;
+    if (!this.rest) {
+      this.update(createRestPath());
+      this.rest = array.slice();
+      // The box encloses the full stroke, the initial tight sphere may not.
+      if (this.boundingSphere) {
+        this.boundingBox?.getBoundingSphere(this.boundingSphere);
+      }
+    }
+    const rest = this.rest;
+    const first = rest[start];
+    const last = rest[array.length - 3 + start];
+    for (let i = start; i < array.length; i += 3) {
+      const end = rest[i] == first || rest[i] == last;
+      if (end == movingEnds) { array[i] = rest[i] + distance; }
+    }
+    position.needsUpdate = true;
+  }
+
   update(path: BeltPath) {
+    this.rest = undefined;
     const segments = path.getSegments();
     if (segments.length !== this.layouts.length || segments.some(
       (segment, index) => segment.maxSteps !== this.layouts[index].steps,

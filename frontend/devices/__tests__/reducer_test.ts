@@ -47,7 +47,8 @@ describe("botReducer", () => {
   });
 
   it("sets and clears the demo busy state", () => {
-    const busy = botReducer(initialState(), {
+    const state = initialState();
+    const busy = botReducer(state, {
       type: Actions.DEMO_SET_BUSY, payload: true,
     });
     expect(busy.hardware.informational_settings.busy).toBeTruthy();
@@ -56,6 +57,8 @@ describe("botReducer", () => {
       type: Actions.DEMO_SET_BUSY, payload: false,
     });
     expect(idle.hardware.informational_settings.busy).toBeFalsy();
+    expect(busy.hardware.informational_settings.busy).toBeTruthy();
+    expect(idle.hardware.location_data).toBe(state.hardware.location_data);
   });
 
   it("changes step size", () => {
@@ -242,6 +245,8 @@ describe("botReducer", () => {
       payload: { pin: 13, mode: "digital", value: 1 },
     };
     const r = botReducer(state, action);
+    expect(state.hardware.pins).toEqual({});
+    expect(r.hardware.jobs).toBe(state.hardware.jobs);
     expect(r.hardware.pins).toEqual({ 13: { value: 1, mode: 0 } });
   });
 
@@ -255,14 +260,22 @@ describe("botReducer", () => {
     expect(r.hardware.pins).toEqual({ 13: { value: 1, mode: 1 } });
   });
 
-  it("sets position", () => {
+  it("updates demo position independently of pins and configuration", () => {
     const state = initialState();
+    state.hardware.pins = { 13: { value: 1, mode: 0 } };
     const action = {
       type: Actions.DEMO_SET_POSITION,
       payload: { x: 1, y: 2, z: 3 },
     };
     const r = botReducer(state, action);
     expect(r.hardware.location_data.position).toEqual({ x: 1, y: 2, z: 3 });
+    expect(state.hardware.location_data.position.x).toBeUndefined();
+    expect(r.hardware.pins).toBe(state.hardware.pins);
+    expect(r.hardware.configuration).toBe(state.hardware.configuration);
+
+    const toggled = botReducer(r, { type: Actions.DEMO_TOGGLE_PIN, payload: 13 });
+    expect(toggled.hardware.pins[13]?.value).toEqual(0);
+    expect(r.hardware.pins[13]?.value).toEqual(1);
   });
 
   it("sets demo state", () => {
@@ -292,6 +305,8 @@ describe("botReducer", () => {
       payload: ["job", { percent: 1, status: "working", time: 50 }],
     };
     const r = botReducer(state, action);
+    expect(state.hardware.jobs).toEqual({});
+    expect(r.hardware.pins).toBe(state.hardware.pins);
     expect(r.hardware.jobs).toEqual({
       job: {
         percent: 1,
@@ -320,6 +335,8 @@ describe("botReducer", () => {
     const state = initialState();
     const action = { type: Actions.DEMO_SET_QUEUE_LENGTH, payload: 5 };
     const r = botReducer(state, action);
+    expect(state.demoQueueLength).toEqual(0);
+    expect(r.hardware).toBe(state.hardware);
     expect(r.demoQueueLength).toEqual(5);
   });
 });

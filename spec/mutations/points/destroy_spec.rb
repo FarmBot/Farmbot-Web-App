@@ -78,7 +78,8 @@ describe Points::Destroy do
     expect(result.errors.message_list).to include(expected)
   end
 
-  it "prevents deletion of points used by farm event fragments" do
+  it "rejects the whole batch when a farm event uses one point" do
+    unused = FactoryBot.create(:generic_pointer, device: device)
     point = FactoryBot.create(:generic_pointer,
                               device: device,
                               x: 4,
@@ -107,13 +108,14 @@ describe Points::Destroy do
                            },
                          ])
 
-    result = Points::Destroy.run(point_ids: [point.id], device: device)
+    ids = [unused.id, point.id]
+    result = Points::Destroy.run(point_ids: ids, device: device)
 
     expect(result.success?).to be(false)
-    expected = "Could not delete point at (4.0, 5.0, 6.0). Item is in use " \
+    expected = "Could not delete point at (4.0, 5.0, 6.0). Items are in use " \
                "by FarmEvent '#{farm_event.fancy_name}'."
     expect(result.errors.message[:whoops]).to eq(expected)
-    expect(Point.exists?(point.id)).to be(true)
+    expect(Point.where(id: ids).count).to eq(2)
   end
 
   it "prevents deletion of points used by regimen fragments" do

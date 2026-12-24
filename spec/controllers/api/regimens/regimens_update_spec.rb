@@ -7,6 +7,35 @@ describe Api::RegimensController do
     let(:user) { FactoryBot.create(:user) }
     let(:sequence) { FakeSequence.create(device: user.device) }
 
+    it "clears the schedule variables from storage, the response and sync" do
+      sign_in user
+      attrs = { name: "Bed", color: "green", regimen_items: [] }
+      body = %w[first second].map do |label|
+        { kind: "variable_declaration", args: {
+          label: label, data_value: { kind: "coordinate", args: { x: 5, y: 5, z: 5 } },
+        } }
+      end
+      record = Regimens::Create.run!(attrs, device: user.device, body: body)
+      fragment = record.reload.fragment
+      expect(fragment.serialize.deep_symbolize_keys.fetch(:body)).to eq(body)
+      expect(fragment.primitives.map(&:value)).to match_array(["first", "second", 5])
+      other = Regimens::Create.run!(attrs.merge(name: "Other"), device: user.device, body: body)
+      Transport.current.connection.clear!
+
+      put :update, params: { id: record.id }, body: attrs.merge(body: []).to_json, format: :json
+
+      expect(response.status).to eq(200)
+      expect(json.fetch(:body)).to eq([])
+      expect(record.reload.fragment).to be_nil
+      [Node, PrimitivePair, StandardPair, Primitive, ArgSet].each do |model|
+        expect(model.where(fragment_id: fragment.id)).to be_empty
+      end
+      expect(Fragments::Show.run!(owner: other.reload).deep_symbolize_keys.fetch(:body)).to eq(body)
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+    end
+
     it "updates an old regimen" do
       sign_in user
 
@@ -30,11 +59,28 @@ describe Api::RegimensController do
           },
         ],
       }
+      Transport.current.connection.clear!
       put :update, body: payload.to_json, params: { id: existing.id }
       expect(response.status).to eq(200)
+      calls = Transport.current.connection.calls.fetch(:publish)
+      expect(calls.length).to eq(1)
+      expect(JSON.parse(calls.first.first, symbolize_names: true).fetch(:body)).to eq(json)
+      expect(json[:regimen_items].pluck(:time_offset)).to match_array(payload["regimen_items"].pluck("time_offset"))
       expect(existing.reload.regimen_items.count).to eq(payload["regimen_items"].length)
       expect(json[:name]).to eq("something new")
       expect(existing.name).to eq("something new")
+    end
+
+    it "clears all items without removing their sequences" do
+      sign_in user
+      attrs = { name: "Bed", color: "green" }
+      item = { sequence_id: sequence.id, time_offset: 0 }
+      regimen = Regimens::Create.run!(attrs.merge(device: user.device, regimen_items: [item]))
+      put :update, body: attrs.merge(regimen_items: []).to_json, params: { id: regimen.id }
+      expect(response.status).to eq(200)
+      expect(json[:regimen_items]).to eq([])
+      expect(regimen.regimen_items.reload).to be_empty
+      expect(Sequence.exists?(sequence.id)).to be(true)
     end
 
     it "changes variable assignments in `body`" do

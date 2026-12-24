@@ -1,4 +1,10 @@
 import React from "react";
+import { MountStage } from "farmbot/dist/resources/api_resources";
+import type { Object3D } from "three";
+import { axisIsMounted } from "../../tools/mount_stage";
+import type { BotPositionSnapshotStore } from "../bot/position_spring";
+import { Group } from "../components";
+import { zDir } from "../helpers";
 import { ThreeDObjectSelectionLayerProps } from "./props";
 import {
   ResolvedLocationObject, ResolvedThreeDObject,
@@ -83,6 +89,34 @@ const useScaledObjectPopupPosition = (object: ResolvedThreeDObject) => {
   return scaledObjectPopupPosition(object, scale);
 };
 
+interface BotPopupAnchorProps {
+  store: BotPositionSnapshotStore;
+  mount: NonNullable<ResolvedThreeDObject["popupMount"]>;
+  zDirection: number;
+  children: React.ReactNode;
+}
+
+// Move only the anchor between reported positions. The popup can still be
+// fading out with an older resolved position when a new report arrives.
+const BotPopupAnchor = (props: BotPopupAnchorProps) => {
+  const ref = React.useRef<Object3D | undefined>(undefined);
+  const { store, mount, zDirection } = props;
+  React.useLayoutEffect(() => {
+    const { stage, position } = mount;
+    const update = () => {
+      const current = store.getSnapshot();
+      ref.current?.position.set(
+        current.x - position.x,
+        axisIsMounted(stage, "y") ? current.y - position.y : 0,
+        axisIsMounted(stage, "z") ? (position.z - current.z) * zDirection : 0,
+      );
+    };
+    update();
+    return store.subscribe(update);
+  }, [store, mount, zDirection]);
+  return <Group ref={ref} name={"bot-popup-anchor"}>{props.children}</Group>;
+};
+
 export const ObjectPopup = (props: ObjectPopupProps) => {
   const popupPosition = useScaledObjectPopupPosition(props.object);
   const coordinates = props.object.kind == "utm"
@@ -97,7 +131,7 @@ export const ObjectPopup = (props: ObjectPopupProps) => {
       ? <ConnectivityPopupContent bot={props.bot} data={connectivity} />
       : <></>;
   }
-  return <ThreeDPopup
+  const popup = <ThreeDPopup
     name={"selected-object-popup"}
     position={popupPosition}
     visible={props.visible}
@@ -129,6 +163,13 @@ export const ObjectPopup = (props: ObjectPopupProps) => {
       <PopupObjectLocationRow {...props} />}
     {popupContent}
   </ThreeDPopup>;
+  const mount = props.object.popupMount;
+  return props.botPositionStore && mount && mount.stage != MountStage.NONE
+    ? <BotPopupAnchor store={props.botPositionStore}
+      mount={mount} zDirection={zDir(props.config)}>
+      {popup}
+    </BotPopupAnchor>
+    : popup;
 };
 
 interface LocationPopupProps extends ThreeDObjectSelectionLayerProps {

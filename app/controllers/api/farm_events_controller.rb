@@ -3,7 +3,7 @@ module Api
     before_action :clean_expired_farm_events, only: [:index]
 
     def index
-      maybe_paginate current_device.farm_events
+      maybe_paginate current_device.farm_events.preload(:fragment)
     end
 
     def show

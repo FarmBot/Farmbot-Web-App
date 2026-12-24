@@ -15,11 +15,11 @@ module Sequences
     end
 
     def execute
-      ActiveRecord::Base.transaction do
+      sequence.with_lock do
         update_sequence
-        unfork
+        sequence.clear_nodes
+        sequence.broadcast!(SecureRandom.uuid)
       end
-      sequence.broadcast!(SecureRandom.uuid)
       Sequences::Show.run!(sequence: sequence)
     end
 
@@ -31,14 +31,6 @@ module Sequences
                        color: maybe_upgrade(:color),
                        description: sequence_version.description,
                        sequence_version_id: sequence_version.id)
-    end
-
-    # If the user previously forked the shared sequence,
-    # we need to destroy the old data to save space since the
-    # fork will no longer be used.
-    def unfork
-      PrimaryNode.where(sequence_id: sequence.id).destroy_all
-      EdgeNode.where(sequence_id: sequence.id).destroy_all
     end
 
     # If a sequence is forked, we want to _NOT_ clobber

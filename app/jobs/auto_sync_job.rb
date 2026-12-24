@@ -3,10 +3,15 @@
 # realtime. See: ApplicationRecord.
 class AutoSyncJob < ApplicationJob
   queue_as :default
+  MAX_AGE_SECONDS = 2.minutes.to_i
 
-  def perform(broadcast_payload, id, channel, created_at_utc_integer)
-    wayback = Time.at(created_at_utc_integer).utc
-    mins = ((wayback - Time.now.utc) / 1.minute).round
-    Transport.current.amqp_send(broadcast_payload, id, channel) if (mins < 2)
+  def perform(*message)
+    self.class.deliver(*message)
+  end
+
+  def self.deliver(broadcast_payload, id, channel, created_at_utc_integer)
+    return if Time.now.to_i - created_at_utc_integer >= MAX_AGE_SECONDS
+
+    Transport.current.amqp_send(broadcast_payload, id, channel)
   end
 end

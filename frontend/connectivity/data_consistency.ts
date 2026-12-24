@@ -1,7 +1,25 @@
+import type { GridItem } from "../resources/interfaces";
 import { getDevice } from "../device";
 import { store } from "../redux/store";
 import { Actions } from "../constants";
 import { set } from "lodash";
+
+// An MQTT delete can arrive before its bulk HTTP request finishes.
+// Collect both confirmations in the same set, then update the garden once.
+export const pendingPointDeletes = new Map<number, Set<number>>();
+export const pendingReadingDeletes = new Map<number, Set<number>>();
+
+// Delayed snapshot broadcasts can arrive after a user edits or deletes a
+// template. Remember the completed request IDs for this browser session.
+export const appliedSnapshots = new Set<string>();
+
+// Collect early grid creation echoes until the grid is indexed together.
+export interface GridWrite {
+  kind: GridItem["kind"];
+  body?: GridItem["body"];
+  deleted?: boolean;
+}
+export const pendingGridSaves = new Map<string, GridWrite>();
 
 interface NonSense {
   last: string;

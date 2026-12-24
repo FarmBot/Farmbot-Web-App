@@ -19,6 +19,28 @@ RSpec.describe "layouts/dashboard.html.erb", type: :view do
     render template: "layouts/dashboard"
   end
 
+  def font_stylesheets
+    Nokogiri::HTML(rendered)
+      .css('head link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]')
+  end
+
+  it "requests both font families with the dashboard stylesheets" do
+    assign(:css_assets, ["/assets/dist/css/_index.css"])
+    render_with_api_host("localhost")
+    expect(font_stylesheets.size).to eq(1)
+    query = Rack::Utils.parse_query(URI(font_stylesheets.first["href"]).query)
+    expect(query["family"].split("|")).to contain_exactly(
+      "Cabin:400,400italic,700,700italic,100,100italic",
+      "Inknut Antiqua:400,400italic,700,700italic,100,100italic"
+    )
+    expect(query["display"]).to eq("swap")
+  end
+
+  it "skips web fonts on pages without app stylesheets" do
+    render_with_api_host("localhost")
+    expect(font_stylesheets).to be_empty
+  end
+
   def manifest_href_from_rendered_html
     Nokogiri::HTML(rendered)
       .at_css('link[rel="manifest"]')

@@ -17,13 +17,14 @@ import {
 } from "../recents";
 import * as commandsModule from "../commands";
 import {
-  fakeFbosConfig, fakeFirmwareConfig, fakePeripheral, fakeSequence,
+  fakeFbosConfig, fakeFirmwareConfig, fakePeripheral, fakePlant, fakeSequence,
 } from "../../__test_support__/fake_state/resources";
 import { buildResourceIndex } from
   "../../__test_support__/resource_index_builder";
 import * as sequenceActions from "../../sequences/actions";
 import * as sequenceVisualization from
   "../../farm_designer/map/sequence_visualization";
+import { Path } from "../../internal_urls";
 import { DeviceSetting } from "../../constants";
 
 describe("<CommandPalette />", () => {
@@ -227,7 +228,86 @@ describe("<CommandPalette />", () => {
     expect(COMMAND_PALETTE_OPEN_EVENT).toEqual("farmbot:open-command-palette");
   });
 
-  it("limits the rendered command catalog", () => {
+  it("opens the current plant after a change between searches", () => {
+    const dispatch = jest.fn();
+    const palette = (id: number) => {
+      const plant = fakePlant();
+      plant.body.name = "Goldenpine";
+      plant.body.id = id;
+      const state = fakeState();
+      state.resources = buildResourceIndex([plant]);
+      return <RawCommandPalette appState={state} dispatch={dispatch} />;
+    };
+    const { getByLabelText, rerender } = render(palette(11));
+    const search = () => {
+      act(openCommandPalette);
+      fireEvent.change(getByLabelText("Search commands"), {
+        target: { value: "Goldenpine" },
+      });
+      return getByLabelText(/^Goldenpine .*: Open$/);
+    };
+    expect(search()).toBeEnabled();
+    fireEvent.click(getByLabelText("Close command palette"));
+    rerender(palette(12));
+    fireEvent.click(search());
+    expect(mockNavigate).toHaveBeenCalledWith(Path.plants(12));
+  });
+
+  it("refreshes matching resources while a search is open", () => {
+    const catalog = (name: string) => [{
+      id: "plant:1", name, englishName: name,
+      group: "resources" as const, execute: jest.fn(),
+    }];
+    const build = jest.spyOn(commandsModule, "buildCommands")
+      .mockReturnValue(catalog("Basil"));
+    const dispatch = jest.fn();
+    const palette = () => <MemoryRouter>
+      <RawCommandPalette appState={fakeState()} dispatch={dispatch}
+        initialOpen={true} />
+    </MemoryRouter>;
+    const { getByLabelText, getByRole, rerender } = render(palette());
+    fireEvent.change(getByLabelText("Search commands"), {
+      target: { value: "basil" },
+    });
+    expect(getByRole("option")).toHaveTextContent("Basil");
+    const refreshed = catalog("Thai Basil");
+    build.mockReturnValue(refreshed);
+    rerender(palette());
+    expect(getByRole("option")).toHaveTextContent("Thai Basil");
+    const input = getByLabelText("Search commands");
+    expect(input).toHaveValue("basil");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(refreshed[0].execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a valid action when a live update removes the selection", () => {
+    const go = { id: "go", name: "Go", englishName: "Go", execute: jest.fn() };
+    const open = {
+      id: "open", name: "Open", englishName: "Open", execute: jest.fn(),
+    };
+    const command = {
+      id: "plant:1", name: "Basil", englishName: "Basil",
+      group: "resources" as const, actions: [go, open], execute: go.execute,
+    };
+    const build = jest.spyOn(commandsModule, "buildCommands")
+      .mockReturnValue([command]);
+    const palette = () => <MemoryRouter>
+      <RawCommandPalette appState={fakeState()} dispatch={jest.fn()}
+        initialOpen={true} />
+    </MemoryRouter>;
+    const { getByLabelText, rerender } = render(palette());
+    const input = getByLabelText("Search commands");
+    fireEvent.keyDown(input, { key: "ArrowRight" });
+    build.mockReturnValue([{
+      ...command, actions: [{ ...go, unavailable: "Offline" }],
+    }]);
+    rerender(palette());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(go.execute).not.toHaveBeenCalled();
+    expect(open.execute).not.toHaveBeenCalled();
+  });
+
+  it("limits results and scrolls the selection into view when filtering", () => {
     jest.spyOn(commandsModule, "buildCommands").mockReturnValue(
       range(COMMAND_PALETTE_RESULT_LIMIT + 1).map(index => ({
         id: `command-${index}`,
@@ -237,13 +317,19 @@ describe("<CommandPalette />", () => {
         execute: jest.fn(),
       })),
     );
-    const { container } = render(<MemoryRouter>
+    const { container, getByLabelText } = render(<MemoryRouter>
       <RawCommandPalette appState={fakeState()} dispatch={jest.fn()}
         initialOpen={true} />
     </MemoryRouter>);
 
-    expect(container.querySelectorAll(".command-palette-option"))
-      .toHaveLength(COMMAND_PALETTE_RESULT_LIMIT);
+    const options = container.querySelectorAll<HTMLElement>("[role=option]");
+    expect(options).toHaveLength(COMMAND_PALETTE_RESULT_LIMIT);
+    const first = options[0];
+    first.scrollIntoView = jest.fn();
+    const search = getByLabelText("Search commands");
+    fireEvent.change(search, { target: { value: "Command" } });
+    expect(first).toHaveAttribute("aria-selected", "true");
+    expect(first.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
 
   it("renders stacked icons and selects commands and actions on hover", () => {
@@ -459,17 +545,25 @@ describe("<CommandPalette />", () => {
 
   it("ignores Redux updates that do not affect commands", () => {
     const state = fakeState();
+    localStorage.removeItem("myBotIs");
+    state.bot.hardware.location_data.position = { x: 0, y: 0, z: 0 };
     const telemetryUpdate = {
       ...state,
       bot: {
         ...state.bot,
         hardware: {
           ...state.bot.hardware,
-          location_data: { ...state.bot.hardware.location_data },
+          location_data: {
+            ...state.bot.hardware.location_data,
+            position: { x: 210, y: 100, z: -70 },
+          },
         },
       },
     };
+    expect(commandPaletteStateEqual(telemetryUpdate, state)).toEqual(true);
+    state.bot.hardware.location_data.position.y = undefined;
     expect(commandPaletteStateEqual(telemetryUpdate, state)).toEqual(false);
+    expect(commandPaletteStateEqual(state, telemetryUpdate)).toEqual(false);
     expect(commandPaletteStateEqual({
       ...state,
       app: { ...state.app },

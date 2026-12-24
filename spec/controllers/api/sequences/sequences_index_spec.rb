@@ -11,6 +11,19 @@ describe Api::SequencesController do
 
     let(:user) { FactoryBot.create(:user) }
 
+    it "streams each sequence's own steps for the signed-in device" do
+      sign_in user
+      FakeSequence.create
+      steps = [100, 200].map do |ms|
+        [{ kind: "wait", args: { milliseconds: ms } }]
+      end
+      sequences = steps.map { |body| FakeSequence.create(device: user.device, body: body) }
+
+      get :index
+      expect(json.pluck(:id)).to eq(sequences.map(&:id))
+      expect(json.pluck(:body)).to eq(steps)
+    end
+
     it 'lists all sequences for a user' do
       PinBinding.destroy_all
       Sequence.destroy_all

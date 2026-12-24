@@ -24,9 +24,7 @@ cd "$project_root"
 graph_json="$(mktemp)"
 trap 'rm -f "$graph_json"' EXIT
 
-"$project_root/node_modules/.bin/madge" \
-  --json \
-  "frontend/$target" > "$graph_json"
+bun "$project_root/scripts/graphs/dependencies.ts" "$source_dir" > "$graph_json"
 
 bun "$project_root/scripts/graphs/color_by_directory.ts" \
   "$graph_json" \

@@ -1,5 +1,6 @@
 import React from "react";
 import { store } from "../redux/store";
+import type { GetState } from "../redux/interfaces";
 import { SettingsPanelState } from "../interfaces";
 import { toggleControlPanel, bulkToggleControlPanel } from "./toggle_section";
 import { getUrlQuery, urlFriendly } from "../util";
@@ -410,7 +411,7 @@ const compareValues = (settingName: DeviceSetting) =>
 
 /** Open a panel if a setting in that panel is highlighted. */
 export const maybeOpenPanel = (panelKey: "settings" | "photos" = "settings") =>
-  (dispatch: Function) => {
+  (dispatch: Function, getState: GetState) => {
     if (getUrlQuery("only") || getUrlQuery("search")) {
       dispatch(bulkToggleControlPanel(true));
       return;
@@ -421,6 +422,10 @@ export const maybeOpenPanel = (panelKey: "settings" | "photos" = "settings") =>
     if (!urlFriendlySettingName) { return; }
     if (panelKey == "settings") {
       const panel = URL_FRIENDLY_LOOKUP[urlFriendlySettingName];
+      const sections = getState().app.settingsPanelState;
+      if (sections[panel] && Object.values(sections).filter(Boolean).length == 1) {
+        return;
+      }
       dispatch(bulkToggleControlPanel(false));
       dispatch(toggleControlPanel(panel));
     }
@@ -440,7 +445,16 @@ export interface HighlightProps {
   pathPrefix?(path?: string): string;
 }
 
+// Leave filtered sections as they are. This preserves open forms and avoids
+// mounting controls inside closed sections when search expands the results.
+const SectionContents = React.memo((props: {
+  filtered: boolean;
+  children: React.ReactNode;
+}) => <>{!props.filtered && props.children}</>,
+(_prev, next) => next.filtered);
+
 interface HighlightBodyProps extends HighlightProps {
+  filtered: boolean;
   highlightMatch: boolean;
   hidden: boolean;
 }
@@ -476,7 +490,9 @@ const HighlightBody = (props: HighlightBodyProps) => {
         onClick={() => {
           navigate(linkToSetting(props.settingName, props.pathPrefix));
         }} />}
-    {props.children}
+    <SectionContents filtered={props.filtered}>
+      {props.children}
+    </SectionContents>
   </div>;
 };
 
@@ -531,12 +547,14 @@ export const Highlight = (props: HighlightProps) => {
     ? `${location.pathname}:${location.search}:${location.hash}`
     : "no-highlight";
 
+  const filtered = !!searchTerm && !searchMatch();
   return <HighlightBody
     key={highlightKey}
     {...props}
     settingName={settingName}
     highlightMatch={!!highlightMatch}
-    hidden={searchTerm ? !searchMatch() : hidden()} />;
+    filtered={!!isSectionHeader && filtered}
+    hidden={searchTerm ? filtered : hidden()} />;
 };
 
 export const linkToSetting =

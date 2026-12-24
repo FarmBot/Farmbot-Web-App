@@ -7,6 +7,23 @@ describe Api::FarmEventsController do
 
     let(:user) { FactoryBot.create(:user) }
 
+    it "returns the scheduled parameters and cleans up orphaned fragments" do
+      sign_in user
+      events = FactoryBot.create_list(:farm_event, 2, device: user.device, end_time: 1.year.from_now)
+      body = [{ kind: "parameter_application", args: {
+        label: "location", data_value: { kind: "coordinate", args: { x: 1, y: 2, z: 3 } },
+      } }]
+      events.each do |event|
+        Fragment.from_celery(owner: event, device: user.device,
+                             kind: "internal_farm_event", args: {}, body: body)
+      end
+      events.last.delete
+
+      get :index
+      expect(json.pluck(:body)).to eq([body])
+      expect(user.device.fragments.pluck(:owner_id)).to eq([events.first.id])
+    end
+
     it 'lists all farm_events for a user' do
       sign_in user
       farm_events    = FactoryBot.create_list(:farm_event,

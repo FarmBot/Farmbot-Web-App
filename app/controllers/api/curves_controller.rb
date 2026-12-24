@@ -17,7 +17,8 @@ module Api
     end
 
     def destroy
-      mutate Curves::Destroy.run(curve: curve, device: current_device)
+      # Keep the in-use check and delete atomic with point assignments.
+      mutate(current_device.with_lock { Curves::Destroy.run(curve: curve, device: current_device) })
     end
 
     private

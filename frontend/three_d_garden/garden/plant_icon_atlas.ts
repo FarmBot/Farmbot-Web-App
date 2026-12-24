@@ -1,3 +1,6 @@
+import React from "react";
+import { useLoader } from "@react-three/fiber";
+import { Texture, TextureLoader } from "three";
 import {
   PLANT_ICON_ATLAS_CELL_HEIGHT,
   PLANT_ICON_ATLAS_CELL_WIDTH,
@@ -18,7 +21,6 @@ import {
   PROMO_PLANT_ICON_ATLAS_TEXTURE_WIDTH,
   PROMO_PLANT_ICON_ATLAS_URL,
 } from "./generated_promo_plant_icon_atlas";
-import { Texture } from "three";
 
 export interface PlantIconAtlasFrame {
   atlasUrl: string;
@@ -113,6 +115,22 @@ export const PLANT_ICON_ATLAS = buildPlantIconAtlas(fullPlantIconAtlas);
 export const PROMO_PLANT_ICON_ATLAS =
   buildPlantIconAtlas(promoPlantIconAtlas);
 
+// Each unbatched species costs one draw call. A handful of 500px icons
+// uses much less texture memory than either atlas, even for thousands of plants.
+export const INDIVIDUAL_ICONS: PlantIconAtlas = {};
+const MAX_INDIVIDUAL_ICONS = 4;
+// A few more draws are worth avoiding the 326 MiB full atlas with mipmaps.
+const MAX_EXTRA_ICONS = 16;
+
+export const gardenPlantIconAtlas = (plants: readonly { icon: string }[]) => {
+  const icons = new Set(plants.map(plant => plant.icon));
+  if (icons.size <= MAX_INDIVIDUAL_ICONS) { return INDIVIDUAL_ICONS; }
+  const extraIcons = [...icons].filter(icon => !PROMO_PLANT_ICON_ATLAS[icon]);
+  return extraIcons.length <= MAX_EXTRA_ICONS
+    ? PROMO_PLANT_ICON_ATLAS
+    : PLANT_ICON_ATLAS;
+};
+
 export const getPlantIconTextureUrl = (
   icon: string,
   atlas: PlantIconAtlas = PLANT_ICON_ATLAS,
@@ -144,12 +162,20 @@ export const getPlantIconTexture = (
   atlas: PlantIconAtlas = PLANT_ICON_ATLAS,
 ) => {
   const transform = getPlantIconTextureTransform(icon, atlas);
-  if (!transform) { return baseTexture; }
+  const texture = baseTexture.clone();
+  if (transform) {
+    texture.offset.set(...transform.offset);
+    texture.repeat.set(...transform.repeat);
+  }
+  return texture;
+};
 
-  const atlasTexture = baseTexture.clone();
-  atlasTexture.offset?.set(transform.offset[0], transform.offset[1]);
-  atlasTexture.repeat?.set(transform.repeat[0], transform.repeat[1]);
-  atlasTexture.needsUpdate = true;
-
-  return atlasTexture;
+// Keep the loader's image cached. Three shares the GPU allocation between
+// clones of the same source and frees it when the last one is disposed.
+export const usePlantIconTexture = (icon: string, atlas = INDIVIDUAL_ICONS) => {
+  const source = useLoader(TextureLoader, getPlantIconTextureUrl(icon, atlas));
+  const texture = React.useMemo(() => getPlantIconTexture(source, icon, atlas),
+    [source, icon, atlas]);
+  React.useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
 };

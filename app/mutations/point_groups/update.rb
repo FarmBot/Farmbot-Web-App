@@ -25,11 +25,9 @@ module PointGroups
     def execute
       PointGroup.auto_sync_debounce do
         PointGroup.transaction do
-          PointGroupItem.transaction do
-            maybe_reconcile_points
-            point_group.update!(update_attributes)
-            point_group.reload # <= Because PointGroupItem caching?
-          end
+          maybe_reconcile_points
+          point_group.update!(update_attributes)
+          point_group.reload
         end
       end
     end
@@ -47,23 +45,11 @@ module PointGroups
       # []  means "reset"
       return if point_ids.nil?
 
-      # STEP 0: Setup
-      @old_point_ids = Set.new(point_group.point_group_items.pluck(:point_id))
-      @new_point_ids = Set.new(point_ids)
-      @dont_delete = @new_point_ids & @old_point_ids
-      @do_delete = (@old_point_ids - @dont_delete).to_a
-
-      # STEP 1: "Garbage Collection" of PGIs that are no longer used.
-      PointGroupItem
-        .where(point_group_id: point_group.id)
-        .where(point_id: @do_delete)
-        .destroy_all
-
-      # STEP 2: Create missing PGIs
-      @do_create = (@new_point_ids - @dont_delete)
-      PointGroupItem.create!(@do_create.to_a.uniq.map do |point_id|
-        { point_id: point_id, point_group_id: point_group.id }
-      end)
+      items = point_group.point_group_items
+      current_ids = items.pluck(:point_id)
+      removed = current_ids - point_ids
+      items.where(point_id: removed).delete_all if removed.any?
+      add_members(point_group, point_ids - current_ids)
     end
   end
 end

@@ -8,7 +8,7 @@ import {
   fakePoint,
   fakeWeed,
 } from "../../__test_support__/fake_state/resources";
-import * as crud from "../../api/crud";
+import * as bulk from "../bulk_update";
 import {
   EditPlantStatus,
   PlantStatusBulkUpdateProps,
@@ -38,14 +38,14 @@ import { BIProps } from "../../ui/blurable_input";
 import { ColorPickerProps } from "../../ui/color_picker";
 import { DropDownItem } from "../../ui/fb_select";
 
+let updateSpy: jest.SpyInstance;
 let fbSelectSpy: jest.SpyInstance;
 let blurableInputSpy: jest.SpyInstance;
 let colorPickerSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(crud, "edit").mockImplementation(jest.fn());
-  jest.spyOn(crud, "save").mockImplementation(jest.fn());
+  updateSpy = jest.spyOn(bulk, "bulkUpdatePoints");
   fbSelectSpy = jest.spyOn(ui, "FBSelect")
     .mockImplementation(((props: FBSelectProps) => {
       const value = props.selectedItem ? String(props.selectedItem.value) : "";
@@ -81,6 +81,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  updateSpy.mockRestore();
   fbSelectSpy.mockRestore();
   blurableInputSpy.mockRestore();
   colorPickerSpy.mockRestore();
@@ -135,7 +136,7 @@ describe("<PlantStatusBulkUpdate />", () => {
     fireEvent.change(container.querySelector(".mock-fb-select") as Element,
       { target: { value: "planted" } });
     expect(window.confirm).toHaveBeenCalled();
-    expect(crud.edit).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("updates plant statuses", () => {
@@ -151,12 +152,8 @@ describe("<PlantStatusBulkUpdate />", () => {
       { target: { value: "planted" } });
     expect(window.confirm).toHaveBeenCalledWith(
       "Change status to 'planted' for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, {
-      plant_stage: "planted",
-      planted_at: expect.stringContaining("Z"),
-    });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, {
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], {
       plant_stage: "planted",
       planted_at: expect.stringContaining("Z"),
     });
@@ -176,9 +173,10 @@ describe("<PlantStatusBulkUpdate />", () => {
       { target: { value: "removed" } });
     expect(window.confirm).toHaveBeenCalledWith(
       "Change status to 'removed' for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(weed1, { plant_stage: "removed" });
-    expect(crud.edit).toHaveBeenCalledWith(weed2, { plant_stage: "removed" });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([weed1, weed2], {
+      plant_stage: "removed",
+    });
   });
 });
 
@@ -203,7 +201,7 @@ describe("<PlantDateBulkUpdate />", () => {
       { target: { value: "2017-05-29T05:00:00.000Z" } });
     fireEvent.blur(input);
     expect(window.confirm).toHaveBeenCalled();
-    expect(crud.edit).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("updates plant dates", () => {
@@ -221,11 +219,8 @@ describe("<PlantDateBulkUpdate />", () => {
     fireEvent.blur(input);
     expect(window.confirm).toHaveBeenCalledWith(
       "Change start date to 2017-05-29 for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, {
-      planted_at: "2017-05-29T05:00:00.000Z",
-    });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, {
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], {
       planted_at: "2017-05-29T05:00:00.000Z",
     });
   });
@@ -247,7 +242,7 @@ describe("<PlantDateBulkUpdate />", () => {
     const input = container.querySelector(".mock-blurable-input") as Element;
     fireEvent.change(input, { target: { value: "2017-05-29" } });
     fireEvent.blur(input);
-    expect(crud.edit).toHaveBeenCalledWith(plant, { planted_at: plantedAt });
+    expect(updateSpy).toHaveBeenCalledWith([plant], { planted_at: plantedAt });
   });
 });
 
@@ -270,7 +265,7 @@ describe("<PointSizeBulkUpdate />", () => {
     fireEvent.change(input, { target: { value: "1" } });
     fireEvent.blur(input);
     expect(window.confirm).toHaveBeenCalled();
-    expect(crud.edit).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("updates plant sizes", () => {
@@ -287,9 +282,8 @@ describe("<PointSizeBulkUpdate />", () => {
     fireEvent.blur(input);
     expect(window.confirm).toHaveBeenCalledWith(
       "Change radius to 1mm for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, { radius: 1 });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, { radius: 1 });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], { radius: 1 });
   });
 });
 
@@ -314,9 +308,8 @@ describe("<PlantDepthBulkUpdate />", () => {
     fireEvent.blur(input);
     expect(window.confirm).toHaveBeenCalledWith(
       "Change depth to 1mm for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, { depth: 1 });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, { depth: 1 });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], { depth: 1 });
   });
 });
 
@@ -333,22 +326,22 @@ describe("<PlantCurveBulkUpdate />", () => {
     };
   };
 
-  it("updates plant curves", () => {
+  it("updates each selected plant's curve once in inventory order", () => {
     const p = fakeProps();
     const plant1 = fakePlant();
     const plant2 = fakePlant();
     const plant3 = fakePlant();
-    p.allPoints = [plant1, plant2, plant3];
-    p.selected = [plant1.uuid, plant2.uuid];
+    const weed = fakeWeed();
+    p.allPoints = [plant1, weed, plant2, plant3];
+    p.selected = [plant2.uuid, "missing", weed.uuid, plant1.uuid, plant2.uuid];
     const { container } = render(<PlantCurveBulkUpdate {...p} />);
     window.confirm = jest.fn(() => true);
     fireEvent.change(container.querySelector(".mock-fb-select") as Element,
       { target: { value: "1" } });
     expect(window.confirm).toHaveBeenCalledWith(
       "Change Water curve for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, { water_curve_id: 1 });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, { water_curve_id: 1 });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], { water_curve_id: 1 });
   });
 
   it("updates plant curves to None", () => {
@@ -364,11 +357,8 @@ describe("<PlantCurveBulkUpdate />", () => {
       { target: { value: "" } });
     expect(window.confirm).toHaveBeenCalledWith(
       "Change Water curve for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, {
-      water_curve_id: undefined,
-    });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, {
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], {
       water_curve_id: undefined,
     });
   });
@@ -406,7 +396,7 @@ describe("<PointColorBulkUpdate />", () => {
     window.confirm = jest.fn(() => false);
     fireEvent.click(container.querySelector(".mock-color-picker") as Element);
     expect(window.confirm).toHaveBeenCalled();
-    expect(crud.edit).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("updates point colors", () => {
@@ -421,9 +411,10 @@ describe("<PointColorBulkUpdate />", () => {
     fireEvent.click(container.querySelector(".mock-color-picker") as Element);
     expect(window.confirm).toHaveBeenCalledWith(
       "Change color to green for 2 items?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(point1, { meta: { color: "green" } });
-    expect(crud.edit).toHaveBeenCalledWith(point2, { meta: { color: "green" } });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([point1, point2], {
+      meta: { color: "green" },
+    });
   });
 });
 
@@ -446,7 +437,7 @@ describe("<PlantSlugBulkUpdate />", () => {
     window.confirm = jest.fn(() => false);
     fireEvent.click(screen.getByRole("button", { name: "apply" }));
     expect(window.confirm).toHaveBeenCalled();
-    expect(crud.edit).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("sets bulk plant slug", () => {
@@ -474,12 +465,8 @@ describe("<PlantSlugBulkUpdate />", () => {
     fireEvent.click(screen.getByRole("button", { name: "apply" }));
     expect(window.confirm).toHaveBeenCalledWith(
       "Change crop type to slug for 2 plants?");
-    expect(crud.edit).toHaveBeenCalledTimes(2);
-    expect(crud.edit).toHaveBeenCalledWith(plant1, {
-      openfarm_slug: "slug",
-      name: "Slug",
-    });
-    expect(crud.edit).toHaveBeenCalledWith(plant2, {
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith([plant1, plant2], {
       openfarm_slug: "slug",
       name: "Slug",
     });

@@ -11,6 +11,8 @@ import {
 } from "farmbot";
 import { SensorState } from "./interfaces";
 import { Everything, TimeSettings } from "../interfaces";
+import { memoizeLast } from "../util/memoize_last";
+import { ResourceIndex } from "../resources/interfaces";
 import { getFbosConfig } from "../resources/getters";
 import {
   getFwHardwareValue,
@@ -33,17 +35,25 @@ export interface DesignerSensorsProps {
   timeSettings: TimeSettings;
 }
 
-export const mapStateToProps = (props: Everything): DesignerSensorsProps => {
-  return {
-    dispatch: props.dispatch,
-    bot: props.bot,
-    sensors: uniq(selectAllSensors(props.resources.index)),
-    peripherals: uniq(selectAllPeripherals(props.resources.index)),
-    sensorReadings: selectAllSensorReadings(props.resources.index),
-    timeSettings: maybeGetTimeSettings(props.resources.index),
-    firmwareHardware: getFwHardwareValue(getFbosConfig(props.resources.index)),
-  };
-};
+const readings = memoizeLast(selectAllSensorReadings, ([a], [b]) =>
+  a.byKind.SensorReading === b.byKind.SensorReading);
+const timeSettings = memoizeLast(maybeGetTimeSettings, ([a], [b]) =>
+  a.byKind.Device === b.byKind.Device &&
+  a.byKind.WebAppConfig === b.byKind.WebAppConfig);
+
+const sensorData = memoizeLast((index: ResourceIndex) => ({
+  sensors: uniq(selectAllSensors(index)),
+  peripherals: uniq(selectAllPeripherals(index)),
+  sensorReadings: readings(index),
+  timeSettings: timeSettings(index),
+  firmwareHardware: getFwHardwareValue(getFbosConfig(index)),
+}));
+
+export const mapStateToProps = (props: Everything): DesignerSensorsProps => ({
+  dispatch: props.dispatch,
+  bot: props.bot,
+  ...sensorData(props.resources.index),
+});
 
 export class RawDesignerSensors
   extends React.Component<DesignerSensorsProps, SensorState> {

@@ -7,7 +7,7 @@ import {
 import { TaggedSensor, TaggedSensorReading } from "farmbot";
 import { threeSpace, zZero } from "../helpers";
 import {
-  generateData, getInterpolationData, type InterpolationData,
+  generateData, type InterpolationData,
 } from "../../farm_designer/map/layers/points/interpolation_data";
 import {
   filterMoistureReadings,
@@ -106,7 +106,7 @@ const MoistureSurfaceBase = (props: MoistureSurfaceProps) => {
     if (!props.showMoistureMap) { return []; }
     const { readings: moistureReadings } =
       filterMoistureReadings(props.sensorReadings, props.sensors);
-    generateData({
+    return generateData({
       kind: "SensorReading",
       points: moistureReadings,
       gridSize: {
@@ -116,7 +116,6 @@ const MoistureSurfaceBase = (props: MoistureSurfaceProps) => {
       getColor: getMoistureColor,
       options,
     });
-    return getInterpolationData("SensorReading");
   }), [
     bedLengthOuter,
     bedWidthOuter,

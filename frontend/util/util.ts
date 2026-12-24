@@ -6,7 +6,6 @@ import type {
   ResourceName,
 } from "farmbot";
 import {
-  sortBy,
   merge,
   isNumber,
 } from "lodash";
@@ -40,7 +39,8 @@ export function betterCompact<T>(input: (T | undefined)[]): T[] {
 
 /** Sorts a list of tagged resources. Unsaved resource get put on the end. */
 export function sortResourcesById<T extends TaggedResource>(input: T[]): T[] {
-  return sortBy(input, (x) => x.body.id || Infinity);
+  return input.slice().sort((a, b) =>
+    (a.body.id || Infinity) - (b.body.id || Infinity));
 }
 
 /**
@@ -150,6 +150,12 @@ export const parseIntInput = (input: string): number => {
   const int = parseInt("" + parseFloat(input).toFixed(1), 10);
   return int === 0 ? 0 : int;
 };
+
+// Parse Rails timestamps directly and keep Moment for other date formats.
+export const parseTimestamp = (value: string) =>
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)
+    ? Date.parse(value)
+    : moment(value).valueOf();
 
 export const timeFormatString =
   (timeSettings: TimeSettings | undefined): string => {

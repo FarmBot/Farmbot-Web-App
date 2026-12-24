@@ -2,7 +2,7 @@ import { Everything } from "../interfaces";
 import { Store, EnvName } from "./interfaces";
 import { all } from "../resources/selectors";
 import { getWebAppConfig } from "../resources/getters";
-import { TaggedResource, TaggedWebAppConfig } from "farmbot";
+import { ResourceIndex } from "../resources/interfaces";
 
 export function stopThem(event: BeforeUnloadEvent) {
   event.preventDefault();
@@ -10,42 +10,22 @@ export function stopThem(event: BeforeUnloadEvent) {
 }
 
 /** Determine when to notify users about unsaved changes (stop auto-discard). */
-const shouldStop =
-  (allResources: TaggedResource[], config: TaggedWebAppConfig | undefined) => {
-    const loggedIn = !!localStorage.getItem("session");
-    const discardUnsaved = config?.body.discard_unsaved;
-    const sequenceResources = allResources.filter(r => r.kind === "Sequence");
-    const discardUnsavedSequences = config?.body.discard_unsaved_sequences;
-
-    /**
-     * For the unsaved notification to show, a user must:
-     *   be logged in,
-     *   have at least some unsaved resources,
-     *   not have chosen to discard all unsaved changes,
-     * and either:
-     *   have an unsaved non-sequence resource,
-     *   or
-     *   not have chosen to discard unsaved sequence changes.
-     */
-    return loggedIn && areSomeDirty(allResources) && !discardUnsaved &&
-      (!areSomeDirty(sequenceResources) || !discardUnsavedSequences);
-  };
-
-/** Are any of the provided resources `dirty` (unsaved)? */
-const areSomeDirty = (resources: TaggedResource[]) => {
-  const dirty = resources.filter(r => !!r.specialStatus);
-  const total = dirty.length;
-  return total !== 0;
+const shouldStop = (index: ResourceIndex) => {
+  const config = getWebAppConfig(index)?.body;
+  if (!localStorage.getItem("session") || config?.discard_unsaved) {
+    return false;
+  }
+  const resources = all(index);
+  Object.values(index.savingGrids || {}).forEach(grid => resources.push(...grid));
+  const dirty = resources.filter(r => r.specialStatus);
+  return dirty.length > 0 &&
+    !(config?.discard_unsaved_sequences && dirty.some(r => r.kind == "Sequence"));
 };
 
 /** Subscribe to the store. Stop the user from exiting if any part of the
  * state tree contains `dirty` resources that can't be discarded. */
 export function unsavedCheck(state: Everything) {
-  const { index } = state.resources;
-  const resources = all(index);
-  const conf = getWebAppConfig(index);
-
-  shouldStop(resources, conf)
+  shouldStop(state.resources.index)
     ? window.addEventListener("beforeunload", stopThem)
     : window.removeEventListener("beforeunload", stopThem);
 }
