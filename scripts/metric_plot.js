@@ -134,9 +134,14 @@ function buildMetricPlotSvg(samples, options = {}) {
     const yMinSample = values.length ? Math.min(...values) : 0;
     const defaultMinValue = values.length ? yMinSample : 0;
     const minValue = Number.isFinite(yMinOverride) ? yMinOverride : defaultMinValue;
-    const yMaxSample = values.length > 1
-        ? [...values].sort((a, b) => b - a)[1]
-        : maxSample;
+    let yMaxSample = maxSample;
+    if (options.useHighestSample) {
+        yMaxSample = values.length
+            ? Math.max(...values)
+            : 0;
+    } else if (values.length > 1) {
+        yMaxSample = [...values].sort((a, b) => b - a)[1];
+    }
     const defaultMaxValue = roundedAxisMax(yMaxSample, yMaxBaseline);
     const maxValue = Number.isFinite(yMaxOverride) ? yMaxOverride : defaultMaxValue;
     const valueRange = maxValue - minValue || 1;
@@ -468,6 +473,7 @@ const inferCsvPlot = ({ headers, rows }, filename = '') => {
             yMin: 0,
             yMaxBaseline: 200,
             yTickInterval: 100,
+            useHighestSample: true,
             decimalValues: false,
             samples: rows.map((row, index) => sampleFor(row, index, 'fps')),
             historyBoundaryIndex: historyBoundaryIndexFor(rows),
