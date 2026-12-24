@@ -1,4 +1,5 @@
 import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { FBSelect, FBSelectProps } from "../new_fb_select";
 
 const renderedElement = (props: FBSelectProps) =>
@@ -94,5 +95,22 @@ describe("<FBSelect />", () => {
     expect(instance.shouldComponentUpdate(p)).toBeFalsy();
     expect(instance.shouldComponentUpdate({ ...p, itemListFilter: jest.fn() }))
       .toBeTruthy();
+  });
+
+  it("calls the latest onChange after a re-render it skipped", () => {
+    const list = [
+      { label: "Box", value: "box" },
+      { label: "Cylinder", value: "cylinder" },
+    ];
+    const firstOnChange = jest.fn();
+    const secondOnChange = jest.fn();
+    const { rerender } = render(<FBSelect list={list}
+      selectedItem={list[0]} onChange={firstOnChange} />);
+    rerender(<FBSelect list={list}
+      selectedItem={list[0]} onChange={secondOnChange} />);
+    fireEvent.click(screen.getByText("Box"));
+    fireEvent.click(screen.getByText("Cylinder"));
+    expect(firstOnChange).not.toHaveBeenCalled();
+    expect(secondOnChange).toHaveBeenCalledWith(list[1]);
   });
 });
