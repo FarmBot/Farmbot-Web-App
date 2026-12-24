@@ -41,6 +41,11 @@ export class FBSelect extends React.Component<FBSelectProps, {}> {
     }
   }
 
+  /** Always call the latest `onChange` prop. `shouldComponentUpdate` ignores
+   * function props, so passing `this.props.onChange` straight through would
+   * leave FilterSearch with the callback from an earlier render. */
+  onChange = (selection: DropDownItem) => this.props.onChange(selection);
+
   shouldComponentUpdate(nextProps: FBSelectProps) {
     return this.props.itemListFilter !== nextProps.itemListFilter ||
       !equals(this.props, nextProps);

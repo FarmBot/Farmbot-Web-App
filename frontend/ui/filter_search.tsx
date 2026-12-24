@@ -67,6 +67,14 @@ export class FilterSearch
     resetOnSelect: false,
   };
 
+  componentDidUpdate(prevProps: FilterSearchProps) {
+    const prev = prevProps.selectedItem;
+    const next = this.props.selectedItem;
+    if (prev?.value !== next?.value || prev?.label !== next?.label) {
+      this.setState({ item: next });
+    }
+  }
+
   render() {
     const { item, query = "", ...flags } = this.state;
     const items = this.props.itemListFilter
