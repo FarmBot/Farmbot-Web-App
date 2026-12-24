@@ -13,6 +13,7 @@ import { WizardSectionSlug, WizardStepSlug } from "./data";
 export interface SetupWizardProps extends WizardOutcomeComponentProps {
   timeSettings: TimeSettings;
   firmwareHardware: FirmwareHardware | undefined;
+  wizardDataLoaded: boolean;
   wizardStepResults: TaggedWizardStepResult[];
   device: TaggedDevice | undefined;
 }

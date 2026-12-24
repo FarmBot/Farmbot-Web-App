@@ -41,6 +41,16 @@ describe("setupProgressString()", () => {
       .toEqual(100);
   });
 
+  it("uses the displayed answer when duplicate results disagree", () => {
+    const earlier = fakeWizardStepResult();
+    earlier.body.slug = WizardStepSlug.intro;
+    earlier.body.answer = true;
+    const latest = fakeWizardStepResult();
+    latest.body.slug = earlier.body.slug;
+    expect(setupProgress([earlier, latest], { firmwareHardware: "arduino" }))
+      .toEqual(0);
+  });
+
   it("doesn't count steps missing from the current list", () => {
     const expressSlugs: string[] =
       WIZARD_STEP_SLUGS({ firmwareHardware: "express_k11" });

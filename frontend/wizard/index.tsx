@@ -2,7 +2,8 @@ import React from "react";
 import { connect } from "react-redux";
 import { t } from "../i18next_wrapper";
 import { Collapse } from "@blueprintjs/core";
-import { every, isUndefined, noop, some } from "lodash";
+import { every, isUndefined, mapValues, noop, some } from "lodash";
+import { SpecialStatus } from "farmbot";
 import {
   DesignerPanel, DesignerPanelContent, DesignerPanelTop,
 } from "../farm_designer/designer_panel";
@@ -12,7 +13,6 @@ import { Saucer } from "../ui";
 import {
   WIZARD_SECTIONS, WIZARD_STEP_SLUGS,
   WIZARD_STEPS, WizardSectionSlug, WizardStepSlug, setupProgressString,
-  answeredStepSlugs,
 } from "./data";
 import {
   SetupWizardProps, WizardHeaderProps, WizardResults,
@@ -32,6 +32,7 @@ import {
   destroyAllWizardStepResults,
   completeSetup,
   resetSetup,
+  wizardStepResultsBySlug,
 } from "./actions";
 
 export const mapStateToProps = (props: Everything): SetupWizardProps => ({
@@ -41,6 +42,8 @@ export const mapStateToProps = (props: Everything): SetupWizardProps => ({
   timeSettings: maybeGetTimeSettings(props.resources.index),
   getConfigValue: getWebAppConfigValue(() => props),
   firmwareHardware: getFwHardwareValue(getFbosConfig(props.resources.index)),
+  wizardDataLoaded: props.resources.loaded.includes("FbosConfig")
+    && props.resources.loaded.includes("WizardStepResult"),
   wizardStepResults: selectAllWizardStepResults(props.resources.index),
   device: maybeGetDevice(props.resources.index),
 });
@@ -54,12 +57,21 @@ export const RawSetupWizard = (props: SetupWizardProps) => {
   const wizardSteps = WIZARD_STEPS(stepDataProps);
   const wizardStepSlugs = WIZARD_STEP_SLUGS(stepDataProps);
 
-  const results: WizardResults =
-    props.wizardStepResults
-      .reduce((acc, result) => {
-        acc[result.body.slug as WizardStepSlug] = result.body;
-        return acc;
-      }, {} as WizardResults);
+  const resultsBySlug = wizardStepResultsBySlug(props.wizardStepResults);
+  const results: WizardResults = mapValues(resultsBySlug, result => result.body);
+  const { device, dispatch } = props;
+  const shouldCompleteSetup = props.wizardDataLoaded
+    && !device?.body.setup_completed_at
+    && wizardStepSlugs.every(slug => {
+      const result = resultsBySlug[slug];
+      return result?.body.answer && result.specialStatus === SpecialStatus.SAVED;
+    });
+
+  React.useEffect(() => {
+    if (device && shouldCompleteSetup) {
+      dispatch(completeSetup(device));
+    }
+  }, [device, dispatch, shouldCompleteSetup]);
 
   const [currentlyOpenStep, setCurrentlyOpenStep] =
     React.useState<WizardStepSlug | undefined>(wizardStepSlugs
@@ -122,14 +134,8 @@ export const RawSetupWizard = (props: SetupWizardProps) => {
             [stepSection(nextStepSlug)]: true,
           });
         }
-        const updatedResults = props.wizardStepResults
-          .map(result => result.body)
-          .filter(result => result.slug != stepResult.slug)
-          .concat(stepResult);
-        answeredStepSlugs(updatedResults, stepDataProps).length
-          == wizardSteps.length
-          && props.dispatch(completeSetup(props.device));
-      });
+      })
+      .catch(noop);
   };
 
   const getNextStepSlug = (stepSlug: WizardStepSlug) => {
